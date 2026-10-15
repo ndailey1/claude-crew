@@ -72,7 +72,64 @@ export type AgentEvent =
   | { type: 'permission'; request: PermissionRequest | null }
   | { type: 'rate_limit'; rateLimit: RateLimit }
 
+export type AccessMode = 'default' | 'acceptEdits' | 'auto' | 'plan'
+export type Personality = 'balanced' | 'terse' | 'friendly' | 'thorough' | 'bold'
+
+export const ACCESS_MODES: { id: AccessMode; label: string; hint: string }[] = [
+  { id: 'default', label: 'Ask the CEO', hint: 'Risky actions wait for your approval' },
+  {
+    id: 'acceptEdits',
+    label: 'Auto-approve edits',
+    hint: 'File edits go through; commands still ask'
+  },
+  { id: 'auto', label: 'Auto', hint: 'A classifier approves safe actions and asks when unsure' },
+  { id: 'plan', label: 'Plan only', hint: 'Can read and plan, but never changes anything' }
+]
+
+export const PERSONALITIES: { id: Personality; label: string; prompt: string }[] = [
+  { id: 'balanced', label: 'Balanced', prompt: '' },
+  { id: 'terse', label: 'Terse', prompt: 'Be extremely concise in every message.' },
+  { id: 'friendly', label: 'Friendly', prompt: 'Be warm and upbeat when you communicate.' },
+  {
+    id: 'thorough',
+    label: 'Thorough',
+    prompt: 'Be meticulous: verify your work and explain important trade-offs.'
+  },
+  {
+    id: 'bold',
+    label: 'Bold',
+    prompt: 'Bias toward action and make reasonable calls without asking.'
+  }
+]
+
+export const TOOL_GROUPS: { id: string; label: string; tools: string[] }[] = [
+  { id: 'shell', label: 'Shell commands', tools: ['Bash'] },
+  { id: 'edit', label: 'Edit files', tools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] },
+  { id: 'web', label: 'Web access', tools: ['WebFetch', 'WebSearch'] },
+  { id: 'agents', label: 'Spawn subagents', tools: ['Task', 'Agent'] }
+]
+
+export interface AgentSettings {
+  name: string
+  role: string
+  team: TeamId
+  accent: number
+  purpose: string
+  instructions: string
+  model: string | null
+  access: AccessMode
+  blockedTools: string[]
+  personality: Personality
+}
+
+export interface ModelOption {
+  value: string
+  label: string
+  description: string
+}
+
 export interface AgentSnapshot {
+  settings: AgentSettings
   agent: AgentInfo
   subagents: AgentInfo[]
   log: LogEntry[]

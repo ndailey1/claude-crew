@@ -1,4 +1,11 @@
-import type { CrewEvent, CrewSnapshot, NewAgentInput, PermissionDecision } from '../shared/types'
+import type {
+  AgentSettings,
+  CrewEvent,
+  CrewSnapshot,
+  ModelOption,
+  NewAgentInput,
+  PermissionDecision
+} from '../shared/types'
 
 interface CrewApi {
   snapshot(): Promise<CrewSnapshot>
@@ -8,6 +15,8 @@ interface CrewApi {
   reset(id: string): Promise<void>
   respond(id: string, requestId: string, decision: PermissionDecision): Promise<void>
   addAgent(input: NewAgentInput): Promise<string>
+  updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
+  models(): Promise<ModelOption[]>
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>

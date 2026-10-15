@@ -3,7 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Crew, isTeam } from './crew'
-import type { CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
+import type { AgentSettings, CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 let crew: Crew
@@ -59,6 +59,10 @@ function registerIpc(): void {
   ipcMain.handle('crew:briefing', () => {
     void crew.startBriefing().catch(() => undefined)
   })
+  ipcMain.handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) =>
+    crew.update(id, patch)
+  )
+  ipcMain.handle('crew:models', () => crew.models())
   ipcMain.handle('crew:remove', (_, id: string) => crew.remove(id))
   ipcMain.handle('crew:pickWorkdir', async (_, id: string) => {
     if (!mainWindow) return null

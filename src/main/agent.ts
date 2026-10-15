@@ -4,6 +4,7 @@ import type { PermissionResult, PermissionUpdate, SDKMessage } from '@anthropic-
 import type {
   AgentEvent,
   AgentInfo,
+  AccessMode,
   AgentSnapshot,
   AgentStatus,
   ToolRef,
@@ -27,7 +28,12 @@ export interface AgentConfig {
   workdir: string
   team: TeamId
   accent: number
+  model: string | null
+  access: AccessMode
+  blockedTools: string[]
 }
+
+export type SessionSnapshot = Omit<AgentSnapshot, 'settings'>
 
 interface Subagent {
   info: AgentInfo
@@ -107,7 +113,7 @@ export class AgentSession {
     }
   }
 
-  snapshot(): AgentSnapshot {
+  snapshot(): SessionSnapshot {
     return {
       agent: this.info,
       subagents: this.subagentList(),
@@ -118,6 +124,12 @@ export class AgentSession {
 
   get busy(): boolean {
     return this.abort !== null
+  }
+
+  // Takes effect from the next task; the running one keeps its options.
+  applyConfig(config: AgentConfig): void {
+    this.config = { ...config, workdir: this.config.workdir }
+    this.update({ name: config.name, role: config.role, team: config.team, accent: config.accent })
   }
 
   setWorkdir(workdir: string): void {
@@ -150,7 +162,9 @@ export class AgentSession {
           cwd: this.config.workdir,
           resume: this.info.sessionId ?? undefined,
           abortController: this.abort,
-          permissionMode: 'default',
+          permissionMode: this.config.access,
+          model: this.config.model ?? undefined,
+          disallowedTools: this.config.blockedTools,
           systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },
           canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
             this.requestPermission(toolName, input, signal, suggestions, agentID)
@@ -224,6 +238,7 @@ export class AgentSession {
           cwd: this.config.workdir,
           resume: this.info.sessionId,
           forkSession: true,
+          model: this.config.model ?? undefined,
           maxTurns: 1,
           allowedTools: [],
           systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },

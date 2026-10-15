@@ -4,6 +4,7 @@ import { CrewList } from './components/CrewList'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
 import { BriefingPanel } from './components/BriefingPanel'
+import { ConfigPanel } from './components/ConfigPanel'
 import { World } from './world/World'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
@@ -66,7 +67,7 @@ function App(): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
-  const [tab, setTab] = useState<'comms' | 'briefing'>('comms')
+  const [tab, setTab] = useState<'comms' | 'config' | 'briefing'>('comms')
   const palette = PALETTES[paletteIdx]
 
   useEffect(() => {
@@ -115,6 +116,9 @@ function App(): React.JSX.Element {
       <button className={tab === 'comms' ? 'on' : ''} onClick={() => setTab('comms')}>
         Comms
       </button>
+      <button className={tab === 'config' ? 'on' : ''} onClick={() => setTab('config')}>
+        Config
+      </button>
       <button className={tab === 'briefing' ? 'on' : ''} onClick={() => setTab('briefing')}>
         Briefing{briefingLive ? ' ●' : ''}
       </button>
@@ -146,7 +150,7 @@ function App(): React.JSX.Element {
           palette={palette}
           onSelect={(id) => {
             setSelected(id)
-            setTab('comms')
+            setTab((t) => (t === 'briefing' ? 'comms' : t))
           }}
           onAdd={() => setAdding(true)}
           playing={view.mode === 'play'}
@@ -158,7 +162,7 @@ function App(): React.JSX.Element {
           selectedId={selectedId}
           onSelect={(id) => {
             setSelected(id)
-            setTab('comms')
+            setTab((t) => (t === 'briefing' ? 'comms' : t))
           }}
           view={view}
           onView={setView}
@@ -170,6 +174,8 @@ function App(): React.JSX.Element {
         />
         {tab === 'briefing' ? (
           <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
+        ) : tab === 'config' && current ? (
+          <ConfigPanel key={current.agent.id} snapshot={current} palette={palette} tabs={tabs} />
         ) : current ? (
           <Comms
             snapshot={current}

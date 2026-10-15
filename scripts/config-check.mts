@@ -1,0 +1,68 @@
+import { _electron as electron } from 'playwright'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const shots = process.env.SHOTS ?? resolve('sandbox/shots')
+const app = await electron.launch({ args: [resolve('out/main/index.js')] })
+const page = await app.firstWindow()
+await page.setViewportSize({ width: 1440, height: 900 })
+await page.waitForSelector('.comms-agent')
+
+await page.click('.crew-row:has-text("Researcher")')
+await page.click('.tabs button:has-text("Config")')
+for (const title of ['Purpose', 'Personality', 'Model', 'Access'])
+  await page.click(`.config-card-head:has-text("${title}")`)
+
+await page.waitForFunction(
+  () => document.querySelectorAll('.config-card select option').length > 1,
+  null,
+  {
+    timeout: 60_000
+  }
+)
+const options = await page.locator('.config-card:has-text("Model") select option').allInnerTexts()
+console.log('[c1] models offered:', options.join(' | '))
+
+const haiku = await page.evaluate(() => {
+  const opts = [...document.querySelectorAll<HTMLOptionElement>('.config-card select option')]
+  return opts.find((o) => /haiku/i.test(o.textContent ?? '') || /haiku/i.test(o.value))?.value ?? ''
+})
+await page.fill('.config-card:has-text("Purpose") textarea', 'Find answers fast and cite sources')
+await page.click('.choice-grid button:has-text("Terse")')
+if (haiku) await page.selectOption('.config-card:has-text("Model") select', haiku)
+await page.check('.check-list label:has-text("Shell commands") input')
+await page.screenshot({ path: `${shots}/11-config-edit.png` })
+await page.click('.config-foot button:has-text("Save")')
+await page.waitForSelector('.config-foot .saved')
+console.log('[c2] save status:', await page.locator('.config-foot .saved').innerText())
+
+const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+const stored = JSON.parse(readFileSync(join(userData, 'crew.json'), 'utf8')).find(
+  (a: { id: string }) => a.id === 'researcher'
+)
+console.log('[c3] persisted:', {
+  purpose: stored.purpose,
+  personality: stored.personality,
+  model: stored.model,
+  blockedTools: stored.blockedTools
+})
+
+await page.click('.tabs button:has-text("Comms")')
+await page.fill('.composer textarea', 'Reply with exactly one word: ok')
+await page.click('button:has-text("Send task")')
+await page.locator('.crew-row:has-text("Researcher") .crew-status:has-text("Done")').waitFor({
+  timeout: 120_000
+})
+console.log('[c4] model used:', await page.locator('.comms-meta .muted').innerText())
+
+// Restore defaults so other tests aren't affected.
+await page.click('.tabs button:has-text("Config")')
+await page.evaluate(() =>
+  window.api.updateAgent('researcher', {
+    purpose: '',
+    personality: 'balanced',
+    model: null,
+    blockedTools: []
+  })
+)
+await app.close()

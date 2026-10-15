@@ -5,7 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { AgentSession, type AgentConfig } from './agent'
 import {
+  ACCESS_MODES,
+  PERSONALITIES,
   TEAMS,
+  type AgentSettings,
+  type ModelOption,
   type AgentSnapshot,
   type Briefing,
   type CrewEvent,
@@ -15,9 +19,17 @@ import {
   type TeamId
 } from '../shared/types'
 
-type StoredAgent = Omit<AgentConfig, 'persona'> & { instructions: string }
+type StoredAgent = AgentSettings & { id: string; workdir: string }
 
-const DEFAULT_CREW: Omit<StoredAgent, 'workdir'>[] = [
+const SETTING_DEFAULTS = {
+  purpose: '',
+  model: null,
+  access: 'default',
+  blockedTools: [],
+  personality: 'balanced'
+} satisfies Partial<AgentSettings>
+
+const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>[] = [
   {
     id: 'engineer',
     name: 'Engineer',
@@ -62,14 +74,44 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir'>[] = [
   }
 ]
 
+function settingsOf(a: StoredAgent): AgentSettings {
+  const {
+    name,
+    role,
+    team,
+    accent,
+    purpose,
+    instructions,
+    model,
+    access,
+    blockedTools,
+    personality
+  } = a
+  return {
+    name,
+    role,
+    team,
+    accent,
+    purpose,
+    instructions,
+    model,
+    access,
+    blockedTools,
+    personality
+  }
+}
+
 function persona(a: StoredAgent): string {
   const team = TEAMS.find((t) => t.id === a.team)?.name ?? a.team
+  const style = PERSONALITIES.find((p) => p.id === a.personality)?.prompt ?? ''
   return [
     `You are "${a.name}", the ${a.role} on the ${team} team of a Claude Crew — a team of agents managed from a desktop dashboard.`,
     'The CEO (the user) is your boss and the top of the chain of command; you report to them.',
     'The CEO watches your progress live and approves risky actions from the dashboard.',
     'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
-    a.instructions
+    a.purpose && `Your purpose: ${a.purpose}`,
+    a.instructions,
+    style
   ]
     .filter(Boolean)
     .join(' ')
@@ -81,6 +123,7 @@ export class Crew {
   private file = join(app.getPath('userData'), 'crew.json')
   private briefingFile = join(app.getPath('userData'), 'briefing.json')
   private briefing: Briefing | null = null
+  private modelList: Promise<ModelOption[]> | null = null
 
   constructor(private emit: (event: CrewEvent) => void) {
     this.agents = this.load()
@@ -94,6 +137,57 @@ export class Crew {
     } catch {
       this.briefing = null
     }
+  }
+
+  update(id: string, patch: Partial<AgentSettings>): void {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent) throw new Error(`Unknown agent: ${id}`)
+    const next: StoredAgent = { ...agent, ...patch, id, workdir: agent.workdir }
+    next.name = next.name.trim().slice(0, 12)
+    if (!next.name) throw new Error('Agent needs a name')
+    if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
+    if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
+    if (!PERSONALITIES.some((p) => p.id === next.personality))
+      throw new Error('Unknown personality')
+    next.model = next.model?.trim() || null
+    Object.assign(agent, next)
+    this.session(id).applyConfig(this.config(agent))
+    this.save()
+    this.emitRoster()
+  }
+
+  // Models the signed-in account can use, read once from the Agent SDK.
+  models(): Promise<ModelOption[]> {
+    this.modelList ??= (async () => {
+      const { query } = await import('@anthropic-ai/claude-agent-sdk')
+      const abort = new AbortController()
+      // A prompt stream that never sends anything, so the session just answers metadata calls.
+      const silent = {
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<never>>((resolve) =>
+              abort.signal.addEventListener('abort', () =>
+                resolve({ done: true, value: undefined })
+              )
+            )
+        })
+      }
+      const q = query({ prompt: silent, options: { abortController: abort } })
+      try {
+        const list = await q.supportedModels()
+        return list.map((m) => ({
+          value: m.value,
+          label: m.displayName,
+          description: m.description
+        }))
+      } finally {
+        abort.abort()
+      }
+    })().catch(() => {
+      this.modelList = null
+      return []
+    })
+    return this.modelList
   }
 
   snapshot(): CrewSnapshot {
@@ -173,7 +267,8 @@ export class Crew {
       team: input.team,
       accent: this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
       instructions: input.instructions.trim(),
-      workdir: this.defaultWorkdir(id)
+      workdir: this.defaultWorkdir(id),
+      ...SETTING_DEFAULTS
     }
     this.agents.push(agent)
     this.start(agent)
@@ -201,16 +296,30 @@ export class Crew {
     return s
   }
 
+  private config(a: StoredAgent): AgentConfig {
+    return {
+      id: a.id,
+      name: a.name,
+      role: a.role,
+      team: a.team,
+      accent: a.accent,
+      workdir: a.workdir,
+      model: a.model,
+      access: a.access,
+      blockedTools: a.blockedTools,
+      persona: persona(a)
+    }
+  }
+
   private start(a: StoredAgent): void {
-    const config: AgentConfig = { ...a, persona: persona(a) }
     this.sessions.set(
       a.id,
-      new AgentSession(config, (event) => this.emit({ agentId: a.id, ...event }))
+      new AgentSession(this.config(a), (event) => this.emit({ agentId: a.id, ...event }))
     )
   }
 
   private agentSnapshots(): AgentSnapshot[] {
-    return this.agents.map((a) => this.session(a.id).snapshot())
+    return this.agents.map((a) => ({ ...this.session(a.id).snapshot(), settings: settingsOf(a) }))
   }
 
   private emitRoster(): void {
@@ -225,12 +334,17 @@ export class Crew {
     if (existsSync(this.file)) {
       try {
         const stored = JSON.parse(readFileSync(this.file, 'utf8')) as StoredAgent[]
-        if (Array.isArray(stored) && stored.length) return stored
+        if (Array.isArray(stored) && stored.length)
+          return stored.map((a) => ({ ...SETTING_DEFAULTS, ...a }))
       } catch {
         copyFileSync(this.file, `${this.file}.bak`)
       }
     }
-    const crew = DEFAULT_CREW.map((a) => ({ ...a, workdir: this.defaultWorkdir(a.id) }))
+    const crew: StoredAgent[] = DEFAULT_CREW.map((a) => ({
+      ...a,
+      ...SETTING_DEFAULTS,
+      workdir: this.defaultWorkdir(a.id)
+    }))
     this.agents = crew
     this.save()
     return crew

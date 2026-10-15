@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
+import type { AgentSettings, CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
 
 const api = {
   snapshot: () => ipcRenderer.invoke('crew:snapshot'),
@@ -10,6 +10,9 @@ const api = {
     ipcRenderer.invoke('crew:respond', id, requestId, decision),
   addAgent: (input: NewAgentInput) => ipcRenderer.invoke('crew:add', input),
   startBriefing: () => ipcRenderer.invoke('crew:briefing'),
+  updateAgent: (id: string, patch: Partial<AgentSettings>) =>
+    ipcRenderer.invoke('crew:update', id, patch),
+  models: () => ipcRenderer.invoke('crew:models'),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
