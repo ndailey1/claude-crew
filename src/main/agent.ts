@@ -4,6 +4,7 @@ import type { PermissionResult, PermissionUpdate, SDKMessage } from '@anthropic-
 import type {
   AgentEvent,
   AgentInfo,
+  AgentSnapshot,
   AgentStatus,
   ToolRef,
   LogEntry,
@@ -25,6 +26,7 @@ export interface AgentConfig {
   persona: string
   workdir: string
   team: TeamId
+  accent: number
 }
 
 interface Subagent {
@@ -95,16 +97,12 @@ export class AgentSession {
       tool: null,
       activity: 'Waiting for a task',
       team: config.team,
-      parentId: null
+      parentId: null,
+      accent: config.accent
     }
   }
 
-  snapshot(): {
-    agent: AgentInfo
-    subagents: AgentInfo[]
-    log: LogEntry[]
-    permission: PermissionRequest | null
-  } {
+  snapshot(): AgentSnapshot {
     return {
       agent: this.info,
       subagents: this.subagentList(),
@@ -387,7 +385,8 @@ export class AgentSession {
         tool: null,
         activity: 'Starting…',
         team: (type && SUBAGENT_TEAMS[type]) || this.config.team,
-        parentId: this.info.id
+        parentId: this.info.id,
+        accent: this.config.accent + 1 + this.subs.size
       }
     })
     this.emitSubs()

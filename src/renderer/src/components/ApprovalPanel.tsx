@@ -40,7 +40,7 @@ export function ApprovalPanel({ request, onDecide }: Props): React.JSX.Element {
       <div className="approval-head">
         <span className="approval-badge">Approval needed</span>
         <span>
-          Engineer wants to use <strong className="mono">{request.toolName}</strong>
+          {request.agentName} wants to use <strong className="mono">{request.toolName}</strong>
         </span>
       </div>
       <Preview request={request} />

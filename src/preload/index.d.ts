@@ -1,25 +1,16 @@
-import type {
-  AgentEvent,
-  AgentInfo,
-  LogEntry,
-  PermissionDecision,
-  PermissionRequest
-} from '../shared/types'
+import type { AgentSnapshot, CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
 
 interface CrewApi {
-  snapshot(): Promise<{
-    agent: AgentInfo
-    subagents: AgentInfo[]
-    log: LogEntry[]
-    permission: PermissionRequest | null
-  }>
-  run(prompt: string): Promise<void>
-  stop(): Promise<void>
-  reset(): Promise<void>
-  respond(requestId: string, decision: PermissionDecision): Promise<void>
-  pickWorkdir(): Promise<string | null>
+  snapshot(): Promise<AgentSnapshot[]>
+  run(id: string, prompt: string): Promise<void>
+  stop(id: string): Promise<void>
+  reset(id: string): Promise<void>
+  respond(id: string, requestId: string, decision: PermissionDecision): Promise<void>
+  addAgent(input: NewAgentInput): Promise<string>
+  removeAgent(id: string): Promise<void>
+  pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
-  onEvent(cb: (event: AgentEvent) => void): () => void
+  onEvent(cb: (event: CrewEvent) => void): () => void
 }
 
 declare global {

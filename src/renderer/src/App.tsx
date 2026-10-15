@@ -1,13 +1,25 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
-import { AgentCard } from './components/AgentCard'
-import { Feed } from './components/Feed'
-import { ApprovalPanel } from './components/ApprovalPanel'
+import { CrewList } from './components/CrewList'
+import { Comms } from './components/Comms'
+import { AddAgentDialog } from './components/AddAgentDialog'
 import { World } from './world/World'
+import { PALETTES } from './world/palette'
 import type { PermissionDecision, RateLimit } from '../../shared/types'
 
+const PALETTE_KEY = 'crew.palette'
+
+function loadPalette(): number {
+  try {
+    const i = Number(localStorage.getItem(PALETTE_KEY))
+    return Number.isInteger(i) && i >= 0 && i < PALETTES.length ? i : 0
+  } catch {
+    return 0
+  }
+}
+
 function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.Element {
-  if (!rateLimit) return <div className="usage muted">Plan usage: no data yet</div>
+  if (!rateLimit) return <div className="chip muted">Plan usage · no data yet</div>
   const pct = rateLimit.utilization !== undefined ? Math.round(rateLimit.utilization * 100) : null
   const label = rateLimit.type?.replace(/_/g, ' ') ?? 'plan'
   const resets = rateLimit.resetsAt
@@ -18,10 +30,10 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
     : null
   return (
     <div
-      className={`usage usage-${rateLimit.status}`}
+      className={`chip usage usage-${rateLimit.status}`}
       title={resets ? `Resets at ${resets}` : undefined}
     >
-      <span>{label} limit</span>
+      <span className="chip-label">{label} limit</span>
       {pct !== null ? (
         <>
           <span className="meter">
@@ -30,55 +42,51 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
           <span className="mono">{pct}%</span>
         </>
       ) : (
-        <span className="mono">{rateLimit.status.replace('_', ' ')}</span>
+        <span className="chip-value">{rateLimit.status.replace('_', ' ')}</span>
       )}
     </div>
   )
 }
 
 function App(): React.JSX.Element {
-  const [state, resync] = useCrew()
-  const [draft, setDraft] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const { agent, subagents, log, permission, rateLimit } = state
-  const agents = useMemo(() => (agent ? [agent, ...subagents] : []), [agent, subagents])
-  const decide = useCallback(
-    (d: PermissionDecision) => {
-      if (permission) window.api.respond(permission.id, d)
-    },
-    [permission]
+  const [state] = useCrew()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [paletteIdx, setPaletteIdx] = useState(loadPalette)
+  const palette = PALETTES[paletteIdx]
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PALETTE_KEY, String(paletteIdx))
+    } catch {
+      // storage unavailable; palette just won't persist
+    }
+  }, [paletteIdx])
+
+  const crew = useMemo(() => state.order.map((id) => state.byId[id]), [state])
+  const selectedId = selected && state.byId[selected] ? selected : (state.order[0] ?? null)
+  const current = selectedId ? state.byId[selectedId] : null
+
+  const everyone = useMemo(() => crew.flatMap((a) => [a.agent, ...a.subagents]), [crew])
+
+  // The world's YES/NO prompt answers the selected agent's request first, else the oldest one.
+  const asking = current?.permission ? current : crew.find((a) => a.permission)
+  const askingId = asking?.agent.id
+  const askingRequest = asking?.permission ?? null
+
+  const decideFor = useCallback(
+    (agentId: string, requestId: string) => (d: PermissionDecision) =>
+      void window.api.respond(agentId, requestId, d),
+    []
+  )
+  const worldDecide = useMemo(
+    () => (askingId && askingRequest ? decideFor(askingId, askingRequest.id) : () => undefined),
+    [askingId, askingRequest, decideFor]
   )
 
-  if (!agent) return <div className="loading">Connecting to crew…</div>
+  if (!state.loaded) return <div className="loading">Assembling the crew…</div>
 
-  const busy = agent.running
-
-  const errorText = (err: unknown): string =>
-    (err instanceof Error ? err.message : String(err)).replace(
-      /^Error invoking remote method '[^']+': (Error: )?/,
-      ''
-    )
-
-  const submit = async (): Promise<void> => {
-    const prompt = draft.trim()
-    if (!prompt || busy) return
-    setError(null)
-    try {
-      await window.api.run(prompt)
-      setDraft('')
-    } catch (err) {
-      setError(errorText(err))
-    }
-  }
-
-  const guard = (fn: () => Promise<unknown>) => async () => {
-    setError(null)
-    try {
-      await fn()
-    } catch (err) {
-      setError(errorText(err))
-    }
-  }
+  const working = crew.filter((a) => a.agent.running).length
 
   return (
     <div className="app">
@@ -87,66 +95,54 @@ function App(): React.JSX.Element {
           <span className="brand-mark" />
           CLAUDE CREW
         </div>
-        <UsageMeter rateLimit={rateLimit} />
+        <div className="topbar-right">
+          <div className="chip">
+            <span className="chip-label">Crew</span>
+            <span className="chip-value">
+              {crew.length} · {working} working
+            </span>
+          </div>
+          <UsageMeter rateLimit={state.rateLimit} />
+        </div>
       </header>
 
       <main className="layout">
-        <aside className="sidebar">
-          <World agents={agents} permission={permission} onDecide={decide} />
-          <AgentCard
-            agent={agent}
-            busy={busy}
-            onPickWorkdir={guard(() => window.api.pickWorkdir())}
-            onOpenWorkdir={() => window.api.openPath(agent.workdir)}
-            onReset={guard(async () => {
-              await window.api.reset()
-              await resync()
-            })}
+        <CrewList
+          agents={crew}
+          selectedId={selectedId}
+          palette={palette}
+          onSelect={setSelected}
+          onAdd={() => setAdding(true)}
+        />
+        <World
+          agents={everyone}
+          selectedId={selectedId}
+          onSelect={setSelected}
+          approvalId={askingRequest?.id ?? null}
+          onDecide={worldDecide}
+          palette={palette}
+          onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
+        />
+        {current ? (
+          <Comms
+            snapshot={current}
+            palette={palette}
+            onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
           />
-        </aside>
-
-        <section className="console">
-          <Feed log={log} />
-          {permission && <ApprovalPanel request={permission} onDecide={decide} />}
-          <form
-            className="composer"
-            onSubmit={(e) => {
-              e.preventDefault()
-              submit()
-            }}
-          >
-            {error && <div className="composer-error">{error}</div>}
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault()
-                  submit()
-                }
-              }}
-              placeholder={
-                agent.sessionId
-                  ? 'Follow up with the Engineer… (⌘↵ to send)'
-                  : 'Give the Engineer a task… (⌘↵ to send)'
-              }
-              rows={3}
-              disabled={busy}
-            />
-            <div className="composer-actions">
-              {busy ? (
-                <button type="button" className="danger" onClick={() => window.api.stop()}>
-                  Stop
-                </button>
-              ) : (
-                <button type="submit" className="primary" disabled={!draft.trim()}>
-                  Send task
-                </button>
-              )}
-            </div>
-          </form>
-        </section>
+        ) : (
+          <aside className="panel comms-panel empty">No crew yet. Add an agent to begin.</aside>
+        )}
       </main>
+
+      {adding && (
+        <AddAgentDialog
+          onClose={() => setAdding(false)}
+          onCreated={(id) => {
+            setAdding(false)
+            setSelected(id)
+          }}
+        />
+      )}
     </div>
   )
 }

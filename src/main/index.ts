@@ -1,23 +1,23 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
-import { join, resolve } from 'path'
+import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { AgentSession } from './agent'
-import type { AgentEvent, PermissionDecision } from '../shared/types'
+import { Crew, isTeam } from './crew'
+import type { CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
-let agent: AgentSession
+let crew: Crew
 
-function send(event: AgentEvent): void {
-  mainWindow?.webContents.send('agent:event', event)
+function send(event: CrewEvent): void {
+  mainWindow?.webContents.send('crew:event', event)
 }
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1240,
+    width: 1440,
     height: 900,
-    minWidth: 1080,
-    minHeight: 560,
+    minWidth: 1180,
+    minHeight: 680,
     show: false,
     backgroundColor: '#0d1117',
     titleBarStyle: 'hiddenInset',
@@ -45,24 +45,26 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('agent:snapshot', () => agent.snapshot())
-  ipcMain.handle('agent:run', (_, prompt: string) => {
-    if (agent.busy) throw new Error('Agent is already working on a task')
-    void agent.run(prompt)
-  })
-  ipcMain.handle('agent:stop', () => agent.stop())
-  ipcMain.handle('agent:reset', () => agent.resetSession())
-  ipcMain.handle('agent:respond', (_, requestId: string, decision: PermissionDecision) =>
-    agent.respond(requestId, decision)
+  ipcMain.handle('crew:snapshot', () => crew.snapshot())
+  ipcMain.handle('crew:run', (_, id: string, prompt: string) => crew.run(id, prompt))
+  ipcMain.handle('crew:stop', (_, id: string) => crew.stop(id))
+  ipcMain.handle('crew:reset', (_, id: string) => crew.reset(id))
+  ipcMain.handle('crew:respond', (_, id: string, requestId: string, decision: PermissionDecision) =>
+    crew.respond(id, requestId, decision)
   )
-  ipcMain.handle('agent:pickWorkdir', async () => {
+  ipcMain.handle('crew:add', (_, input: NewAgentInput) => {
+    if (!isTeam(input?.team)) throw new Error('Unknown team')
+    return crew.add(input)
+  })
+  ipcMain.handle('crew:remove', (_, id: string) => crew.remove(id))
+  ipcMain.handle('crew:pickWorkdir', async (_, id: string) => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory', 'createDirectory'],
       title: 'Choose a working directory for this agent'
     })
     if (result.canceled || !result.filePaths[0]) return null
-    agent.setWorkdir(result.filePaths[0])
+    crew.setWorkdir(id, result.filePaths[0])
     return result.filePaths[0]
   })
   ipcMain.handle('shell:openPath', (_, path: string) => shell.openPath(path))
@@ -75,24 +77,7 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  const workdir = is.dev
-    ? resolve('sandbox/engineer')
-    : join(app.getPath('userData'), 'workspaces', 'engineer')
-
-  agent = new AgentSession(
-    {
-      id: 'engineer',
-      name: 'Engineer',
-      role: 'Software engineer',
-      persona:
-        'You are "Engineer", a member of a Claude Crew team managed from a desktop dashboard. ' +
-        'The user watches your progress live and approves risky actions from the dashboard. ' +
-        'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
-      workdir,
-      team: 'engineering'
-    },
-    send
-  )
+  crew = new Crew(send)
 
   registerIpc()
   createWindow()
@@ -102,7 +87,7 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', () => agent?.stop())
+app.on('before-quit', () => crew?.stopAll())
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

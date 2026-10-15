@@ -3,6 +3,14 @@ export type AgentStatus =
 
 export type TeamId = 'engineering' | 'research' | 'product' | 'ops' | 'design'
 
+export const TEAMS: { id: TeamId; name: string }[] = [
+  { id: 'engineering', name: 'Engineering' },
+  { id: 'research', name: 'Research' },
+  { id: 'product', name: 'Product' },
+  { id: 'ops', name: 'Ops' },
+  { id: 'design', name: 'Design' }
+]
+
 export interface ToolRef {
   name: string
   summary: string
@@ -21,6 +29,7 @@ export interface AgentInfo {
   activity: string
   team: TeamId
   parentId: string | null
+  accent: number
 }
 
 export interface PermissionRequest {
@@ -61,5 +70,22 @@ export type AgentEvent =
   | { type: 'log'; entry: LogEntry }
   | { type: 'permission'; request: PermissionRequest | null }
   | { type: 'rate_limit'; rateLimit: RateLimit }
+
+export interface AgentSnapshot {
+  agent: AgentInfo
+  subagents: AgentInfo[]
+  log: LogEntry[]
+  permission: PermissionRequest | null
+}
+
+export type CrewEvent =
+  ({ agentId: string } & AgentEvent) | { type: 'roster'; agents: AgentSnapshot[] }
+
+export interface NewAgentInput {
+  name: string
+  role: string
+  team: TeamId
+  instructions: string
+}
 
 export type PermissionDecision = 'allow' | 'always' | 'deny'

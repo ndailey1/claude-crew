@@ -1,5 +1,6 @@
 import type { AgentInfo } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
+import { drawText, textWidth } from './font'
 import { bake, EMOTES, SPRITES, type Emote } from './sprites'
 import {
   BOSS,
@@ -106,7 +107,8 @@ function roomRect(id: RoomId): Rect {
 export class WorldEngine {
   private view: CanvasRenderingContext2D
   private world: CanvasRenderingContext2D
-  private scale: number
+  private selected: string | null = null
+  private hovered: string | null = null
   private chars = new Map<string, Character>()
   private palette: Palette = PALETTES[0]
   private mode: View = { mode: 'map' }
@@ -120,9 +122,6 @@ export class WorldEngine {
     private onAction: (agent: AgentInfo, action: WorldAction) => void,
     private onRoom: (room: RoomId | null) => void
   ) {
-    this.scale = Math.max(1, Math.round(window.devicePixelRatio || 1))
-    canvas.width = WIDTH * this.scale
-    canvas.height = HEIGHT * this.scale
     this.view = canvas.getContext('2d')!
     const offscreen = document.createElement('canvas')
     offscreen.width = WIDTH
@@ -153,6 +152,41 @@ export class WorldEngine {
 
   setView(view: View): void {
     this.mode = view
+  }
+
+  setSelected(id: string | null): void {
+    this.selected = id
+  }
+
+  setHovered(id: string | null): void {
+    this.hovered = id
+  }
+
+  // Fill the stage; snap to whole device pixels per world pixel when that costs <10% of the size.
+  resize(availW: number, availH: number): { width: number; height: number } {
+    const dpr = window.devicePixelRatio || 1
+    const fit = Math.min(availW / WIDTH, availH / HEIGHT)
+    const whole = Math.floor(fit * dpr)
+    const snap = whole >= 1 && whole / (fit * dpr) >= 0.9
+    const scale = snap ? whole / dpr : fit
+    const k = Math.max(1, snap ? whole : Math.ceil(fit * dpr))
+    const canvas = this.view.canvas
+    canvas.width = WIDTH * k
+    canvas.height = HEIGHT * k
+    return { width: Math.floor(WIDTH * scale), height: Math.floor(HEIGHT * scale) }
+  }
+
+  characterAt(fx: number, fy: number): AgentInfo | null {
+    const wx = this.cam.x + fx * this.cam.w
+    const wy = this.cam.y + fy * this.cam.h
+    let hit: Character | null = null
+    for (const c of this.chars.values()) {
+      const { px, py } = this.position(c)
+      if (wx >= px && wx < px + TILE && wy >= py && wy < py + TILE + 8) {
+        if (!hit || this.position(hit).py < py) hit = c
+      }
+    }
+    return hit?.info ?? null
   }
 
   roomAtPoint(fx: number, fy: number): RoomId | null {
@@ -190,7 +224,7 @@ export class WorldEngine {
   }
 
   private spawn(info: AgentInfo, now: number): void {
-    const accent = [...this.chars.values()].reduce((m, c) => Math.max(m, c.accent + 1), 0)
+    const accent = info.accent
     const c: Character = {
       id: info.id,
       name: info.name,
@@ -218,7 +252,7 @@ export class WorldEngine {
     }
     const start = info.parentId
       ? this.pickSlot(c, slotsFor('lobby', 'entrance'))
-      : { x: ROOM_W + 4 + (accent % 3), y: ROOM_H + 2, dir: 'down' as Dir, tag: '' }
+      : { x: ROOM_W + 2 + (accent % 6), y: ROOM_H + 2, dir: 'down' as Dir, tag: '' }
     c.x = c.nx = start.x
     c.y = c.ny = start.y
     this.chars.set(info.id, c)
@@ -445,6 +479,7 @@ export class WorldEngine {
       sprites.push({ y: fy, draw: () => this.drawCharacter(c, now) })
     }
     sprites.sort((a, b) => a.y - b.y).forEach((s) => s.draw())
+    for (const c of this.chars.values()) this.drawTag(c, now)
 
     const v = this.view
     v.imageSmoothingEnabled = false
@@ -461,13 +496,42 @@ export class WorldEngine {
     )
   }
 
+  private position(c: Character, now = performance.now()): { px: number; py: number } {
+    const working = c.arrived && c.action.kind === 'tool'
+    const bob = working && Math.floor(now / 250) % 2 ? -1 : 0
+    return {
+      px: Math.round((c.x + (c.nx - c.x) * c.progress) * TILE),
+      py: Math.round((c.y + (c.ny - c.y) * c.progress) * TILE) - 4 + bob
+    }
+  }
+
+  private drawTag(c: Character, now: number): void {
+    const ctx = this.world
+    const pal = this.palette
+    const { px, py } = this.position(c, now)
+    const focused = c.id === this.selected || c.id === this.hovered
+    const label = c.name.toUpperCase()
+    const w = textWidth(label) + 4
+    const tx = px + 8 - Math.floor(w / 2)
+    const ty = py + 17
+    ctx.fillStyle = focused ? pal.brand : pal.shades[3]
+    ctx.fillRect(tx, ty, w, 9)
+    drawText(ctx, label, tx + 2, ty + 2, pal.shades[0])
+
+    if (c.id === this.selected) {
+      const lift = Math.floor(now / 300) % 2
+      const top = (c.emote ? py - 13 : py) - 6 - lift
+      ctx.fillStyle = pal.brand
+      ctx.fillRect(px + 5, top, 6, 1)
+      ctx.fillRect(px + 6, top + 1, 4, 1)
+      ctx.fillRect(px + 7, top + 2, 2, 1)
+    }
+  }
+
   private drawCharacter(c: Character, now: number): void {
     const ctx = this.world
     const pal = this.palette
-    const px = Math.round((c.x + (c.nx - c.x) * c.progress) * TILE)
-    const working = c.arrived && c.action.kind === 'tool'
-    const bob = working && Math.floor(now / 250) % 2 ? -1 : 0
-    const py = Math.round((c.y + (c.ny - c.y) * c.progress) * TILE) - 4 + bob
+    const { px, py } = this.position(c, now)
     const stepping = this.moving(c) && c.progress > 0.2 && c.progress < 0.8
     const accent = pal.accents[c.accent % pal.accents.length]
 

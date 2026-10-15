@@ -33,7 +33,7 @@ function ToolCall({
   )
 }
 
-export function Feed({ log }: { log: LogEntry[] }): React.JSX.Element {
+export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   const results = useMemo(() => {
     const map = new Map<string, ToolResult>()
@@ -49,7 +49,7 @@ export function Feed({ log }: { log: LogEntry[] }): React.JSX.Element {
     return (
       <div className="feed empty">
         <p>No activity yet.</p>
-        <p className="hint">Give the Engineer a task below to get started.</p>
+        <p className="hint">Give {name} a task below to get started.</p>
       </div>
     )
   }
@@ -68,7 +68,9 @@ export function Feed({ log }: { log: LogEntry[] }): React.JSX.Element {
           case 'text':
             return (
               <div key={i} className="entry text">
-                <div className="entry-meta">Engineer · {time(e.ts)}</div>
+                <div className="entry-meta">
+                  {name} · {time(e.ts)}
+                </div>
                 <div className="prose">
                   <Markdown remarkPlugins={[remarkGfm]}>{e.text}</Markdown>
                 </div>

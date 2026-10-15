@@ -1,5 +1,6 @@
 import type { TeamId } from '../../../shared/types'
 import type { Palette, RoomTheme } from './palette'
+import { drawText } from './font'
 import { bake, SPRITES } from './sprites'
 
 export const TILE = 16
@@ -283,14 +284,6 @@ const TREES: Record<string, [number, number][]> = {
   ]
 }
 
-// 3x5 pixel glyphs spelling CREW for the hangout's neon sign
-const NEON_TEXT = [
-  ['###', '#..', '#..', '#..', '###'],
-  ['##.', '#.#', '##.', '#.#', '#.#'],
-  ['###', '#..', '##.', '#..', '###'],
-  ['#.#', '#.#', '#.#', '###', '#.#']
-]
-
 const SCRIBBLES = [
   [4, 4, 10],
   [4, 6, 16],
@@ -464,13 +457,7 @@ export function drawOffice(
     // Neon sign
     r(ox + 99, oy + 3, 30, 8, c3)
     const neon = tick(700) % 6 === 0 ? pal.brandDark : pal.brand
-    NEON_TEXT.forEach((glyph, i) =>
-      glyph.forEach((row, gy) =>
-        [...row].forEach((px, gx) => {
-          if (px === '#') r(ox + 106 + i * 4 + gx, oy + 4 + gy, 1, 1, neon)
-        })
-      )
-    )
+    drawText(ctx, 'CREW', ox + 106, oy + 4, neon)
 
     // Arcade cabinets
     for (let i = 0; i < 2; i++) {

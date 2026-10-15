@@ -1,19 +1,21 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AgentEvent, PermissionDecision } from '../shared/types'
+import type { CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
 
 const api = {
-  snapshot: () => ipcRenderer.invoke('agent:snapshot'),
-  run: (prompt: string) => ipcRenderer.invoke('agent:run', prompt),
-  stop: () => ipcRenderer.invoke('agent:stop'),
-  reset: () => ipcRenderer.invoke('agent:reset'),
-  respond: (requestId: string, decision: PermissionDecision) =>
-    ipcRenderer.invoke('agent:respond', requestId, decision),
-  pickWorkdir: () => ipcRenderer.invoke('agent:pickWorkdir'),
+  snapshot: () => ipcRenderer.invoke('crew:snapshot'),
+  run: (id: string, prompt: string) => ipcRenderer.invoke('crew:run', id, prompt),
+  stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
+  reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
+  respond: (id: string, requestId: string, decision: PermissionDecision) =>
+    ipcRenderer.invoke('crew:respond', id, requestId, decision),
+  addAgent: (input: NewAgentInput) => ipcRenderer.invoke('crew:add', input),
+  removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
+  pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
-  onEvent: (cb: (event: AgentEvent) => void) => {
-    const listener = (_: IpcRendererEvent, event: AgentEvent): void => cb(event)
-    ipcRenderer.on('agent:event', listener)
-    return () => ipcRenderer.removeListener('agent:event', listener)
+  onEvent: (cb: (event: CrewEvent) => void) => {
+    const listener = (_: IpcRendererEvent, event: CrewEvent): void => cb(event)
+    ipcRenderer.on('crew:event', listener)
+    return () => ipcRenderer.removeListener('crew:event', listener)
   }
 }
 

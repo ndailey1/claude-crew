@@ -1,67 +1,57 @@
 import { useEffect, useReducer } from 'react'
-import type {
-  AgentEvent,
-  AgentInfo,
-  LogEntry,
-  PermissionRequest,
-  RateLimit
-} from '../../shared/types'
+import type { AgentSnapshot, CrewEvent, RateLimit } from '../../shared/types'
 
 export interface CrewState {
-  agent: AgentInfo | null
-  subagents: AgentInfo[]
-  log: LogEntry[]
-  permission: PermissionRequest | null
+  order: string[]
+  byId: Record<string, AgentSnapshot>
   rateLimit: RateLimit | null
+  loaded: boolean
 }
 
-type Action =
-  | {
-      type: 'snapshot'
-      agent: AgentInfo
-      subagents: AgentInfo[]
-      log: LogEntry[]
-      permission: PermissionRequest | null
-    }
-  | { type: 'event'; event: AgentEvent }
+type Action = { type: 'roster'; agents: AgentSnapshot[] } | { type: 'event'; event: CrewEvent }
 
 function reducer(state: CrewState, action: Action): CrewState {
-  if (action.type === 'snapshot') {
+  if (action.type === 'roster') {
     return {
       ...state,
-      agent: action.agent,
-      subagents: action.subagents,
-      log: action.log,
-      permission: action.permission
+      loaded: true,
+      order: action.agents.map((a) => a.agent.id),
+      byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
   }
   const e = action.event
+  if (e.type === 'roster') return reducer(state, { type: 'roster', agents: e.agents })
+  if (e.type === 'rate_limit') return { ...state, rateLimit: e.rateLimit }
+  const current = state.byId[e.agentId]
+  if (!current) return state
+  let next: AgentSnapshot
   switch (e.type) {
     case 'agent':
-      return { ...state, agent: e.agent }
+      next = { ...current, agent: e.agent }
+      break
     case 'subagents':
-      return { ...state, subagents: e.subagents }
+      next = { ...current, subagents: e.subagents }
+      break
     case 'log':
-      return { ...state, log: [...state.log, e.entry] }
+      next = { ...current, log: [...current.log, e.entry] }
+      break
     case 'permission':
-      return { ...state, permission: e.request }
-    case 'rate_limit':
-      return { ...state, rateLimit: e.rateLimit }
+      next = { ...current, permission: e.request }
+      break
   }
+  return { ...state, byId: { ...state.byId, [e.agentId]: next } }
 }
 
 export function useCrew(): [CrewState, () => Promise<void>] {
   const [state, dispatch] = useReducer(reducer, {
-    agent: null,
-    subagents: [],
-    log: [],
-    permission: null,
-    rateLimit: null
+    order: [],
+    byId: {},
+    rateLimit: null,
+    loaded: false
   })
 
   const resync = async (): Promise<void> => {
-    const snap = await window.api.snapshot()
-    dispatch({ type: 'snapshot', ...snap })
+    dispatch({ type: 'roster', agents: await window.api.snapshot() })
   }
 
   useEffect(() => {

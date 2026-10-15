@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import type { AgentInfo, PermissionDecision, PermissionRequest } from '../../../shared/types'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AgentInfo, PermissionDecision } from '../../../shared/types'
 import { WorldEngine, type View, type WorldAction } from './engine'
 import { ROOMS, room, type RoomId } from './office'
-import { PALETTES } from './palette'
+import type { Palette } from './palette'
 
-const PALETTE_KEY = 'crew.palette'
 const VIEW_KEY = 'crew.view'
-const LINE_CHARS = 26
+const LINE_CHARS = 30
+const TEXTBOX_SPACE = 80
 
 function toolLabel(tool = 'TOOL'): string {
   return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
@@ -50,21 +50,6 @@ function loadView(): View {
   }
 }
 
-function loadPalette(): number {
-  try {
-    const i = Number(localStorage.getItem(PALETTE_KEY))
-    return Number.isInteger(i) && i >= 0 && i < PALETTES.length ? i : 0
-  } catch {
-    return 0
-  }
-}
-
-interface Props {
-  agents: AgentInfo[]
-  permission: PermissionRequest | null
-  onDecide: (decision: PermissionDecision) => void
-}
-
 function TypedText({ text, showMore }: { text: string; showMore: boolean }): React.JSX.Element {
   const [shown, setShown] = useState(0)
 
@@ -93,7 +78,7 @@ function YesNoMenu({ onDecide }: { onDecide: (d: PermissionDecision) => void }):
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault()
         setCursor((c) => (c === 0 ? 1 : 0))
@@ -125,16 +110,35 @@ function YesNoMenu({ onDecide }: { onDecide: (d: PermissionDecision) => void }):
   )
 }
 
-export function World({ agents, permission, onDecide }: Props): React.JSX.Element {
+interface Props {
+  agents: AgentInfo[]
+  selectedId: string | null
+  onSelect: (id: string) => void
+  approvalId: string | null
+  onDecide: (decision: PermissionDecision) => void
+  palette: Palette
+  onCyclePalette: () => void
+}
+
+export function World({
+  agents,
+  selectedId,
+  onSelect,
+  approvalId,
+  onDecide,
+  palette,
+  onCyclePalette
+}: Props): React.JSX.Element {
+  const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<WorldEngine | null>(null)
   const [message, setMessage] = useState('')
-  const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
   const [shownRoom, setShownRoom] = useState<RoomId | null>(null)
-  const palette = PALETTES[paletteIdx]
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [hovering, setHovering] = useState(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const engine = new WorldEngine(
       canvasRef.current!,
       (agent, action) => setMessage(dialogue(agent, action)),
@@ -143,7 +147,17 @@ export function World({ agents, permission, onDecide }: Props): React.JSX.Elemen
     engineRef.current = engine
     engine.start()
     if (location.hash.includes('debug')) Object.assign(window, { __crewWorld: engine })
-    return () => engine.stop()
+
+    const stage = stageRef.current!
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setSize(engine.resize(width, height - TEXTBOX_SPACE))
+    })
+    observer.observe(stage)
+    return () => {
+      observer.disconnect()
+      engine.stop()
+    }
   }, [])
 
   useEffect(() => {
@@ -152,12 +166,11 @@ export function World({ agents, permission, onDecide }: Props): React.JSX.Elemen
 
   useEffect(() => {
     engineRef.current?.setPalette(palette)
-    try {
-      localStorage.setItem(PALETTE_KEY, String(paletteIdx))
-    } catch {
-      // storage unavailable; palette just won't persist
-    }
-  }, [palette, paletteIdx])
+  }, [palette])
+
+  useEffect(() => {
+    engineRef.current?.setSelected(selectedId)
+  }, [selectedId])
 
   useEffect(() => {
     engineRef.current?.setView(view)
@@ -168,30 +181,49 @@ export function World({ agents, permission, onDecide }: Props): React.JSX.Elemen
     }
   }, [view])
 
-  const onCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>): void => {
-    if (view.mode !== 'map') return setView({ mode: 'map' })
+  const pointer = (e: React.MouseEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect()
-    const target = engineRef.current?.roomAtPoint(
-      (e.clientX - rect.left) / rect.width,
-      (e.clientY - rect.top) / rect.height
-    )
+    return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height]
+  }
+
+  const onMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
+    const hit = engineRef.current?.characterAt(...pointer(e)) ?? null
+    engineRef.current?.setHovered(hit?.id ?? null)
+    setHovering(!!hit)
+  }
+
+  const onClick = (e: React.MouseEvent<HTMLCanvasElement>): void => {
+    const engine = engineRef.current
+    if (!engine) return
+    const [fx, fy] = pointer(e)
+    const hit = engine.characterAt(fx, fy)
+    if (hit) return onSelect(hit.parentId ?? hit.id)
+    if (view.mode !== 'map') return setView({ mode: 'map' })
+    const target = engine.roomAtPoint(fx, fy)
     if (target) setView({ mode: 'room', room: target })
   }
 
-  const running = agents.some((a) => a.running)
   const [s0, s1, s2, s3] = palette.shades
+  const working = agents.filter((a) => a.running).length
 
   return (
-    <div className="gb-shell">
-      <div className="gb-bezel">
-        <div className="gb-power">
-          <span className={`gb-led ${running ? 'on' : ''}`} />
-          {running ? 'WORKING' : 'POWER'}
-        </div>
+    <section className="panel cam-panel">
+      <header className="panel-head">
+        <span>
+          CAM · {shownRoom ? room(shownRoom).name : 'Office'}
+          {view.mode === 'follow' ? ' · follow' : ''}
+        </span>
+        <span className={`live ${working ? 'on' : ''}`}>
+          {working ? `${working} working` : 'live'}
+        </span>
+      </header>
+
+      <div className="cam-stage" ref={stageRef}>
         <div
-          className="gb-screen"
+          className="cam-unit"
           style={
             {
+              width: size.width,
               '--gb0': s0,
               '--gb1': s1,
               '--gb2': s2,
@@ -199,53 +231,57 @@ export function World({ agents, permission, onDecide }: Props): React.JSX.Elemen
             } as React.CSSProperties
           }
         >
-          <canvas
-            ref={canvasRef}
-            className={`gb-canvas ${view.mode === 'map' ? 'zoomable' : ''}`}
-            onClick={onCanvasClick}
-            title={
-              view.mode === 'map' ? 'Click a room to zoom in' : 'Click to see the whole office'
-            }
-          />
-          <div className="gb-labels">
-            {shownRoom === null
-              ? ROOMS.filter((r) => r.name).map((r) => (
+          <div className="cam-screen" style={{ width: size.width, height: size.height }}>
+            <canvas
+              ref={canvasRef}
+              className={`cam-canvas ${hovering ? 'pick' : view.mode === 'map' ? 'zoomable' : ''}`}
+              style={{ width: size.width, height: size.height }}
+              onClick={onClick}
+              onMouseMove={onMove}
+              onMouseLeave={() => {
+                engineRef.current?.setHovered(null)
+                setHovering(false)
+              }}
+            />
+            {shownRoom === null && (
+              <div className="cam-labels">
+                {ROOMS.filter((r) => r.name).map((r) => (
                   <span
                     key={r.id}
-                    className="gb-label"
+                    className="cam-label"
                     style={{ left: `${(r.cx / 3) * 100}%`, top: `${(r.cy / 3) * 100}%` }}
                   >
                     {r.name}
                   </span>
-                ))
-              : view.mode !== 'map' && (
-                  <span className="gb-label" style={{ left: 0, top: 0 }}>
-                    {room(shownRoom).name}
-                    {view.mode === 'follow' ? ' · follow' : ''}
-                  </span>
-                )}
+                ))}
+              </div>
+            )}
+            {approvalId && <YesNoMenu key={approvalId} onDecide={onDecide} />}
           </div>
-          {permission && <YesNoMenu key={permission.id} onDecide={onDecide} />}
-          <TypedText key={message} text={message} showMore={!permission} />
+          <TypedText key={message} text={message} showMore={!approvalId && !!message} />
         </div>
       </div>
-      <div className="gb-footer">
-        <span className="gb-brand">Claude Crew</span>
-        <button
-          className="gb-select"
-          onClick={() => setView(view.mode === 'map' ? { mode: 'follow' } : { mode: 'map' })}
-          title="Toggle between the whole office and following the active agent"
-        >
-          START · {view.mode === 'map' ? 'Map' : view.mode === 'follow' ? 'Follow' : 'Room'}
+
+      <footer className="panel-foot">
+        <div className="seg">
+          <button
+            className={view.mode === 'map' ? 'on' : ''}
+            onClick={() => setView({ mode: 'map' })}
+          >
+            Map
+          </button>
+          <button
+            className={view.mode === 'follow' ? 'on' : ''}
+            onClick={() => setView({ mode: 'follow' })}
+          >
+            Follow
+          </button>
+        </div>
+        <span className="hint">Click a crew member to talk · click a room to zoom</span>
+        <button onClick={onCyclePalette} title="Change palette">
+          Palette · {palette.name}
         </button>
-        <button
-          className="gb-select"
-          onClick={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
-          title="Change palette"
-        >
-          SELECT · {palette.name}
-        </button>
-      </div>
-    </div>
+      </footer>
+    </section>
   )
 }

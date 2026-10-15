@@ -1,0 +1,86 @@
+import type { AgentInfo, AgentSnapshot } from '../../../shared/types'
+import type { Palette } from '../world/palette'
+import { Avatar } from './Avatar'
+import { STATUS_LABEL } from './status'
+
+function Row({
+  agent,
+  palette,
+  selected,
+  sub,
+  onClick
+}: {
+  agent: AgentInfo
+  palette: Palette
+  selected?: boolean
+  sub?: boolean
+  onClick?: () => void
+}): React.JSX.Element {
+  return (
+    <button
+      className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''}`}
+      onClick={onClick}
+      title={agent.activity}
+    >
+      <Avatar accent={agent.accent} palette={palette} size={sub ? 24 : 32} />
+      <span className="crew-meta">
+        <span className="crew-name">{agent.name}</span>
+        <span className="crew-status">
+          <span className="dot" />
+          {STATUS_LABEL[agent.status]}
+          {!sub && <span className="crew-team"> · {agent.team}</span>}
+        </span>
+      </span>
+      {agent.status === 'waiting_approval' && <span className="crew-alert">!</span>}
+    </button>
+  )
+}
+
+interface Props {
+  agents: AgentSnapshot[]
+  selectedId: string | null
+  palette: Palette
+  onSelect: (id: string) => void
+  onAdd: () => void
+}
+
+export function CrewList({
+  agents,
+  selectedId,
+  palette,
+  onSelect,
+  onAdd
+}: Props): React.JSX.Element {
+  const working = agents.filter((a) => a.agent.running).length
+  return (
+    <aside className="panel crew-panel">
+      <header className="panel-head">
+        <span>Crew</span>
+        <button className="ghost" onClick={onAdd}>
+          + Add agent
+        </button>
+      </header>
+      <div className="crew-list">
+        {agents.map(({ agent, subagents }) => (
+          <div key={agent.id}>
+            <Row
+              agent={agent}
+              palette={palette}
+              selected={agent.id === selectedId}
+              onClick={() => onSelect(agent.id)}
+            />
+            {subagents.map((s) => (
+              <Row key={s.id} agent={s} palette={palette} sub onClick={() => onSelect(agent.id)} />
+            ))}
+          </div>
+        ))}
+      </div>
+      <footer className="panel-foot crew-foot">
+        <span>
+          <span className={`dot ${working ? 'on' : ''}`} /> {working} working
+        </span>
+        <span>{agents.length - working} idle</span>
+      </footer>
+    </aside>
+  )
+}

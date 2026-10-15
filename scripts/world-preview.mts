@@ -2,9 +2,12 @@ import { _electron as electron } from 'playwright'
 import { resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
-const app = await electron.launch({ args: [resolve('out/main/index.js')] })
+const app = await electron.launch({
+  args: [resolve('out/main/index.js'), '--force-device-scale-factor=2']
+})
 const page = await app.firstWindow()
-await page.waitForSelector('.gb-shell')
+await page.setViewportSize({ width: 1440, height: 900 })
+await page.waitForSelector('.cam-screen')
 await page.evaluate(() => {
   location.hash = 'debug'
   location.reload()
@@ -41,12 +44,12 @@ async function world(fn: string, arg: unknown): Promise<void> {
 async function sync(agents: Fake[]): Promise<void> {
   await world(
     'sync',
-    agents.map((a) => ({ ...base, tool: null, parentId: null, ...a }))
+    agents.map((a, i) => ({ ...base, tool: null, parentId: null, accent: i, ...a }))
   )
 }
 async function shot(file: string, wait: number): Promise<void> {
   await page.waitForTimeout(wait)
-  await page.locator('.gb-shell').screenshot({ path: `${shots}/${file}.png` })
+  await page.locator('.cam-screen').screenshot({ path: `${shots}/${file}.png` })
 }
 
 const crew: Fake[] = [
@@ -83,8 +86,11 @@ const crew: Fake[] = [
   { id: 'sre', name: 'SRE', team: 'ops', status: 'idle' }
 ]
 
-for (let i = 0; i < 3 && !(await page.locator('.gb-select', { hasText: 'Color' }).count()); i++)
-  await page.locator('.gb-select', { hasText: 'SELECT' }).click()
+for (let i = 0; i < 3; i++) {
+  const palette = page.locator('.cam-panel .panel-foot > button')
+  if ((await palette.innerText()).toUpperCase().includes('COLOR')) break
+  await palette.click()
+}
 await world('setView', { mode: 'map' })
 await sync(crew)
 await shot('m1-map', 6000)

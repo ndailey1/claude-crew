@@ -7,8 +7,8 @@ rmSync(resolve('sandbox/engineer'), { recursive: true, force: true })
 
 const app = await electron.launch({ args: [resolve('out/main/index.js')] })
 const page = await app.firstWindow()
-await page.setViewportSize({ width: 1200, height: 800 })
-await page.waitForSelector('.agent-card')
+await page.setViewportSize({ width: 1440, height: 900 })
+await page.waitForSelector('.comms-agent')
 await page.screenshot({ path: `${shots}/1-idle.png` })
 
 async function runTask(page: Page, prompt: string, decide: string, tag: string): Promise<string[]> {
@@ -76,6 +76,54 @@ console.log(
 await page.screenshot({ path: `${shots}/4-stopped.png` })
 
 console.log('[world] textbox:', await page.locator('.gb-textbox').innerText())
+
+// Clicking a character in the office selects that agent
+await page.evaluate(() => {
+  location.hash = 'debug'
+  location.reload()
+})
+await page.waitForFunction(() => '__crewWorld' in window)
+await page.click('.seg button:text-is("Map")')
+await page.waitForTimeout(2500)
+const canvas = page.locator('.cam-canvas')
+const box = (await canvas.boundingBox())!
+const spot = await page.evaluate(() => {
+  const w = (
+    window as unknown as {
+      __crewWorld: { characterAt(x: number, y: number): { id: string } | null }
+    }
+  ).__crewWorld
+  for (let y = 0; y < 1; y += 0.01)
+    for (let x = 0; x < 1; x += 0.005) if (w.characterAt(x, y)?.id === 'researcher') return [x, y]
+  return null
+})
+if (!spot) throw new Error('Researcher not found on the map')
+await page.mouse.click(box.x + spot[0] * box.width, box.y + spot[1] * box.height)
+console.log('[6] clicked character -> comms shows:', await page.locator('.comms-name').innerText())
+
+// Two agents working at the same time
+await page.click('.crew-row:has-text("Engineer")')
+await page.fill('.composer textarea', 'Reply with just the word: go')
+await page.click('button:has-text("Send task")')
+await page.click('.crew-row:has-text("Researcher")')
+await page.fill('.composer textarea', 'Reply with just the word: ready')
+await page.click('button:has-text("Send task")')
+await page.waitForTimeout(1500)
+console.log(
+  '[7] crew chip while both run:',
+  await page.locator('.topbar .chip').first().innerText()
+)
+await page
+  .locator('.crew-row:has-text("Researcher") .crew-status:has-text("Done")')
+  .waitFor({ timeout: 120_000 })
+await page
+  .locator('.crew-row:has-text("Engineer") .crew-status:has-text("Done")')
+  .waitFor({ timeout: 120_000 })
+console.log(
+  '[7] researcher said:',
+  (await page.locator('.entry.text .prose').allInnerTexts()).at(-1)
+)
+await page.screenshot({ path: `${shots}/7-two-agents.png` })
 
 const texts = await page.locator('.entry.text .prose').allInnerTexts()
 console.log('[final agent text]', texts.at(-1))

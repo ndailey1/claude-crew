@@ -1,0 +1,141 @@
+import { useState } from 'react'
+import type { AgentSnapshot, PermissionDecision } from '../../../shared/types'
+import type { Palette } from '../world/palette'
+import { ApprovalPanel } from './ApprovalPanel'
+import { Avatar } from './Avatar'
+import { STATUS_LABEL } from './status'
+import { Feed } from './Feed'
+
+const errorText = (err: unknown): string =>
+  (err instanceof Error ? err.message : String(err)).replace(
+    /^Error invoking remote method '[^']+': (Error: )?/,
+    ''
+  )
+
+interface Props {
+  snapshot: AgentSnapshot
+  palette: Palette
+  onDecide: (decision: PermissionDecision) => void
+}
+
+export function Comms({ snapshot, palette, onDecide }: Props): React.JSX.Element {
+  const { agent, log, permission } = snapshot
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
+  const error = failure?.id === agent.id ? failure.text : null
+  const draft = drafts[agent.id] ?? ''
+  const busy = agent.running
+
+  const attempt = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    setFailure(null)
+    try {
+      await fn()
+      return true
+    } catch (err) {
+      setFailure({ id: agent.id, text: errorText(err) })
+      return false
+    }
+  }
+
+  const submit = async (): Promise<void> => {
+    const prompt = draft.trim()
+    if (!prompt || busy) return
+    if (await attempt(() => window.api.run(agent.id, prompt))) {
+      setDrafts((d) => ({ ...d, [agent.id]: '' }))
+    }
+  }
+
+  const remove = (): void => {
+    if (!confirm(`Remove ${agent.name} from the crew? Their working directory is left untouched.`))
+      return
+    void attempt(() => window.api.removeAgent(agent.id))
+  }
+
+  return (
+    <aside className="panel comms-panel">
+      <header className="panel-head">
+        <span>Comms</span>
+        <span className={`live ${busy ? 'on' : ''}`}>{busy ? 'on task' : 'online'}</span>
+      </header>
+
+      <div className={`comms-agent status-${agent.status}`}>
+        <Avatar accent={agent.accent} palette={palette} size={40} />
+        <div className="comms-id">
+          <div className="comms-name">{agent.name}</div>
+          <div className="comms-role">
+            {agent.role} · {agent.team}
+          </div>
+        </div>
+        <span className="status-pill">
+          <span className="dot" />
+          {STATUS_LABEL[agent.status]}
+        </span>
+      </div>
+
+      <div className="comms-meta">
+        <button
+          className="link mono"
+          onClick={() => window.api.openPath(agent.workdir)}
+          title="Open in Finder"
+        >
+          {agent.workdir}
+        </button>
+        <div className="comms-actions">
+          <button
+            disabled={busy}
+            onClick={() => void attempt(() => window.api.pickWorkdir(agent.id))}
+          >
+            Workdir
+          </button>
+          <button disabled={busy} onClick={() => void attempt(() => window.api.reset(agent.id))}>
+            New session
+          </button>
+          <button className="danger" disabled={busy} onClick={remove}>
+            Remove
+          </button>
+        </div>
+        <div className="mono muted">
+          {agent.model ?? 'model —'} · session{' '}
+          {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
+        </div>
+      </div>
+
+      <Feed log={log} name={agent.name} />
+      {permission && <ApprovalPanel request={permission} onDecide={onDecide} />}
+
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        {error && <div className="composer-error">{error}</div>}
+        <textarea
+          value={draft}
+          onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              void submit()
+            }
+          }}
+          placeholder={`${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`}
+          rows={3}
+          disabled={busy}
+        />
+        <div className="composer-actions">
+          {busy ? (
+            <button type="button" className="danger" onClick={() => window.api.stop(agent.id)}>
+              Stop
+            </button>
+          ) : (
+            <button type="submit" className="primary" disabled={!draft.trim()}>
+              Send task
+            </button>
+          )}
+        </div>
+      </form>
+    </aside>
+  )
+}
