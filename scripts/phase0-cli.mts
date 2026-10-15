@@ -6,7 +6,9 @@ import { resolve } from 'node:path'
 const workdir = resolve('sandbox/phase0-cli')
 mkdirSync(workdir, { recursive: true })
 
-const prompt = process.argv[2] ?? 'List the files in the current directory, then create hello.txt containing "hello from claude crew".'
+const prompt =
+  process.argv[2] ??
+  'List the files in the current directory, then create hello.txt containing "hello from claude crew".'
 
 const child = spawn(
   'claude',
@@ -25,7 +27,8 @@ rl.on('line', (line) => {
     case 'assistant':
       for (const block of msg.message.content) {
         if (block.type === 'text') console.log(`[text] ${block.text}`)
-        else if (block.type === 'tool_use') console.log(`[tool_use] ${block.name} ${JSON.stringify(block.input).slice(0, 120)}`)
+        else if (block.type === 'tool_use')
+          console.log(`[tool_use] ${block.name} ${JSON.stringify(block.input).slice(0, 120)}`)
       }
       break
     case 'result':

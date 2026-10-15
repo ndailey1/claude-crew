@@ -1,14 +1,26 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { join, resolve } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { AgentSession } from './agent'
+import type { AgentEvent, PermissionDecision } from '../shared/types'
+
+let mainWindow: BrowserWindow | null = null
+let agent: AgentSession
+
+function send(event: AgentEvent): void {
+  mainWindow?.webContents.send('agent:event', event)
+}
 
 function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    minWidth: 860,
+    minHeight: 560,
     show: false,
+    backgroundColor: '#0d1117',
+    titleBarStyle: 'hiddenInset',
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -17,17 +29,14 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => (mainWindow = null))
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -35,40 +44,65 @@ function createWindow(): void {
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+function registerIpc(): void {
+  ipcMain.handle('agent:snapshot', () => agent.snapshot())
+  ipcMain.handle('agent:run', (_, prompt: string) => {
+    if (agent.busy) throw new Error('Agent is already working on a task')
+    void agent.run(prompt)
+  })
+  ipcMain.handle('agent:stop', () => agent.stop())
+  ipcMain.handle('agent:reset', () => agent.resetSession())
+  ipcMain.handle('agent:respond', (_, requestId: string, decision: PermissionDecision) =>
+    agent.respond(requestId, decision)
+  )
+  ipcMain.handle('agent:pickWorkdir', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory', 'createDirectory'],
+      title: 'Choose a working directory for this agent'
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    agent.setWorkdir(result.filePaths[0])
+    return result.filePaths[0]
+  })
+  ipcMain.handle('shell:openPath', (_, path: string) => shell.openPath(path))
+}
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
+app.whenReady().then(() => {
+  electronApp.setAppUserModelId('com.claudecrew')
+
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  const workdir = is.dev
+    ? resolve('sandbox/engineer')
+    : join(app.getPath('userData'), 'workspaces', 'engineer')
 
+  agent = new AgentSession(
+    {
+      id: 'engineer',
+      name: 'Engineer',
+      role: 'Software engineer',
+      persona:
+        'You are "Engineer", a member of a Claude Crew team managed from a desktop dashboard. ' +
+        'The user watches your progress live and approves risky actions from the dashboard. ' +
+        'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
+      workdir
+    },
+    send
+  )
+
+  registerIpc()
   createWindow()
 
   app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+app.on('before-quit', () => agent?.stop())
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

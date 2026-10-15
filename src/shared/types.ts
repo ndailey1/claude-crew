@@ -1,0 +1,52 @@
+export type AgentStatus =
+  'idle' | 'thinking' | 'running_tool' | 'waiting_approval' | 'done' | 'failed'
+
+export interface AgentInfo {
+  id: string
+  name: string
+  role: string
+  workdir: string
+  model: string | null
+  sessionId: string | null
+  status: AgentStatus
+  running: boolean
+  activity: string
+}
+
+export interface PermissionRequest {
+  id: string
+  toolName: string
+  input: Record<string, unknown>
+  canAlwaysAllow: boolean
+}
+
+export interface RateLimit {
+  status: 'allowed' | 'allowed_warning' | 'rejected'
+  type?: string
+  utilization?: number
+  resetsAt?: number
+}
+
+export interface TaskResult {
+  ok: boolean
+  durationMs: number
+  turns: number
+  text: string
+}
+
+export type LogEntry =
+  | { kind: 'task'; ts: number; text: string }
+  | { kind: 'text'; ts: number; text: string }
+  | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
+  | { kind: 'tool_result'; ts: number; toolUseId: string; isError: boolean; text: string }
+  | { kind: 'permission'; ts: number; toolName: string; decision: 'allow' | 'always' | 'deny' }
+  | { kind: 'result'; ts: number; result: TaskResult }
+  | { kind: 'error'; ts: number; text: string }
+
+export type AgentEvent =
+  | { type: 'agent'; agent: AgentInfo }
+  | { type: 'log'; entry: LogEntry }
+  | { type: 'permission'; request: PermissionRequest | null }
+  | { type: 'rate_limit'; rateLimit: RateLimit }
+
+export type PermissionDecision = 'allow' | 'always' | 'deny'

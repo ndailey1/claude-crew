@@ -1,0 +1,112 @@
+import { useEffect, useMemo, useRef } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import type { LogEntry } from '../../../shared/types'
+
+type ToolResult = Extract<LogEntry, { kind: 'tool_result' }>
+
+function time(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  })
+}
+
+function ToolCall({
+  entry,
+  result
+}: {
+  entry: Extract<LogEntry, { kind: 'tool_use' }>
+  result?: ToolResult
+}): React.JSX.Element {
+  const state = !result ? 'pending' : result.isError ? 'error' : 'ok'
+  return (
+    <details className={`entry tool tool-${state}`}>
+      <summary>
+        <span className="tool-name">{entry.name}</span>
+        <span className="tool-summary mono">{entry.summary}</span>
+        <span className="tool-state">{state === 'pending' ? '…' : state === 'ok' ? '✓' : '✕'}</span>
+      </summary>
+      {result && <pre className="tool-output mono">{result.text || '(no output)'}</pre>}
+    </details>
+  )
+}
+
+export function Feed({ log }: { log: LogEntry[] }): React.JSX.Element {
+  const endRef = useRef<HTMLDivElement>(null)
+  const results = useMemo(() => {
+    const map = new Map<string, ToolResult>()
+    for (const e of log) if (e.kind === 'tool_result') map.set(e.toolUseId, e)
+    return map
+  }, [log])
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [log.length])
+
+  if (log.length === 0) {
+    return (
+      <div className="feed empty">
+        <p>No activity yet.</p>
+        <p className="hint">Give the Engineer a task below to get started.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="feed">
+      {log.map((e, i) => {
+        switch (e.kind) {
+          case 'task':
+            return (
+              <div key={i} className="entry task">
+                <div className="entry-meta">You · {time(e.ts)}</div>
+                <div className="bubble">{e.text}</div>
+              </div>
+            )
+          case 'text':
+            return (
+              <div key={i} className="entry text">
+                <div className="entry-meta">Engineer · {time(e.ts)}</div>
+                <div className="prose">
+                  <Markdown remarkPlugins={[remarkGfm]}>{e.text}</Markdown>
+                </div>
+              </div>
+            )
+          case 'tool_use':
+            return <ToolCall key={i} entry={e} result={results.get(e.toolUseId)} />
+          case 'tool_result':
+            return null
+          case 'permission':
+            return (
+              <div key={i} className={`entry note decision-${e.decision}`}>
+                {e.decision === 'deny'
+                  ? 'Denied'
+                  : e.decision === 'always'
+                    ? 'Always allowed'
+                    : 'Allowed'}{' '}
+                <span className="mono">{e.toolName}</span>
+              </div>
+            )
+          case 'result':
+            return (
+              <div key={i} className={`entry result ${e.result.ok ? 'ok' : 'fail'}`}>
+                <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
+                <span className="mono">
+                  {(e.result.durationMs / 1000).toFixed(1)}s · {e.result.turns} turns
+                </span>
+              </div>
+            )
+          case 'error':
+            return (
+              <div key={i} className="entry error">
+                {e.text}
+              </div>
+            )
+        }
+      })}
+      <div ref={endRef} />
+    </div>
+  )
+}
