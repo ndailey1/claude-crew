@@ -42,6 +42,8 @@ interface Props {
   palette: Palette
   onSelect: (id: string) => void
   onAdd: () => void
+  playing: boolean
+  onCeo: () => void
 }
 
 export function CrewList({
@@ -49,7 +51,9 @@ export function CrewList({
   selectedId,
   palette,
   onSelect,
-  onAdd
+  onAdd,
+  playing,
+  onCeo
 }: Props): React.JSX.Element {
   const working = agents.filter((a) => a.agent.running).length
   return (
@@ -61,6 +65,20 @@ export function CrewList({
         </button>
       </header>
       <div className="crew-list">
+        <button
+          className={`crew-row ceo-row ${playing ? 'selected' : ''}`}
+          onClick={onCeo}
+          title={playing ? 'Stop playing as the CEO' : 'Play as the CEO (P)'}
+        >
+          <Avatar accent={0} color={palette.ceo} crown palette={palette} size={32} />
+          <span className="crew-meta">
+            <span className="crew-name">CEO · You</span>
+            <span className="crew-status">
+              <span className="dot" />
+              {playing ? 'On the floor' : 'Overseeing'}
+            </span>
+          </span>
+        </button>
         {agents.map(({ agent, subagents }) => (
           <div key={agent.id}>
             <Row

@@ -1,8 +1,9 @@
-import type { AgentSnapshot, CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
+import type { CrewEvent, CrewSnapshot, NewAgentInput, PermissionDecision } from '../shared/types'
 
 interface CrewApi {
-  snapshot(): Promise<AgentSnapshot[]>
-  run(id: string, prompt: string): Promise<void>
+  snapshot(): Promise<CrewSnapshot>
+  run(id: string, prompt: string): Promise<number>
+  startBriefing(): Promise<void>
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
   respond(id: string, requestId: string, decision: PermissionDecision): Promise<void>

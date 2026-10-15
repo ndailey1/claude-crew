@@ -32,7 +32,7 @@ export interface Palette {
   rack: string
   pcBody: string
   grass: string
-  grassDark: string
+  ceo: string
   pongTable: string
   brand: string
   brandDark: string
@@ -70,11 +70,11 @@ function fourShade(name: string, s: [string, string, string, string]): Palette {
     rack: s[2],
     pcBody: s[1],
     grass: s[1],
-    grassDark: s[2],
+    ceo: s[3],
     pongTable: s[2],
     brand: s[2],
     brandDark: s[3],
-    boss: s[3],
+    boss: s[1],
     accents: [s[1], s[2]],
     books: [s[1], s[2], s[0], s[1]],
     rooms: {}
@@ -109,11 +109,11 @@ export const PALETTES: Palette[] = [
     rack: '#4a5566',
     pcBody: '#d8dde3',
     grass: '#8fd16f',
-    grassDark: '#5aa64a',
+    ceo: '#30344d',
     pongTable: '#2f8f5b',
     brand: '#d97757',
     brandDark: '#8a4a33',
-    boss: '#e8b83a',
+    boss: '#f2c14e',
     accents: ['#e0483e', '#3e7be0', '#3fa65a', '#a45ad0', '#e89a2c', '#2bb5b0'],
     books: ['#e0483e', '#3e7be0', '#e8b83a', '#3fa65a', '#a45ad0'],
     rooms: {
@@ -123,6 +123,8 @@ export const PALETTES: Palette[] = [
       ops: { wall: '#9aa3ad', wallDark: '#66707b', floor: '#d3d9de', floorLine: '#b3bcc4' },
       design: { wall: '#f2c6c2', wallDark: '#c98e88', floor: '#f6ead8', floorLine: '#e0cba9' },
       hangout: { wall: '#f2d48c', wallDark: '#c9a24f', floor: '#e9cfa6', floorLine: '#d2ad7c' },
+      ceo: { wall: '#3b3550', wallDark: '#26213a', floor: '#6b4a5e', floorLine: '#5a3d4f' },
+      briefing: { wall: '#b8c4cf', wallDark: '#86939f', floor: '#dfe5ea', floorLine: '#c3ccd4' },
       lobby: { wall: '#e6e1d6', wallDark: '#b3ab9a', floor: '#f4f1ea', floorLine: '#dfd8c8' }
     }
   },

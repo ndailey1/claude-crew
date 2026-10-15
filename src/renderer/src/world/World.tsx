@@ -1,107 +1,142 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { AgentInfo, PermissionDecision } from '../../../shared/types'
-import { WorldEngine, type View, type WorldAction } from './engine'
-import { ROOMS, room, type RoomId } from './office'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AgentInfo, AgentSnapshot, Briefing, PermissionDecision } from '../../../shared/types'
+import { GameOverlay } from '../games/GameOverlay'
+import type { GameResult } from '../games/common'
+import { CEO_ID, WorldEngine, type View, type WorldAction } from './engine'
+import { GAME_NAMES, ROOMS, room, type Dir, type GameId, type RoomId } from './office'
 import type { Palette } from './palette'
 
-const VIEW_KEY = 'crew.view'
-const LINE_CHARS = 30
 const TEXTBOX_SPACE = 80
+const MOVE_KEYS: Record<string, Dir> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  w: 'up',
+  s: 'down',
+  a: 'left',
+  d: 'right'
+}
+const OK_KEYS = ['z', 'Enter', ' ']
+const BACK_KEYS = ['x', 'Escape']
+const ALL_GAMES: GameId[] = ['pong', 'pool', 'tetris', 'asteroids']
 
 function toolLabel(tool = 'TOOL'): string {
   return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
 }
 
-function shorten(summary?: string): string {
-  if (!summary) return ''
-  const line = summary.split('\n')[0].trim()
-  const isPath = /^[~/]/.test(line) && !line.includes(' ')
-  const text = isPath ? line.split('/').filter(Boolean).pop()! : line
-  return text.length > LINE_CHARS ? `${text.slice(0, LINE_CHARS - 3)}...` : text
+// Word-wraps text into Pokémon-style two-line pages.
+function paginate(text: string, perLine: number): string[] {
+  const lines: string[] = []
+  for (const para of text.split('\n')) {
+    let current = ''
+    for (let word of para.split(/\s+/).filter(Boolean)) {
+      while (word.length > perLine) {
+        if (current) lines.push(current)
+        lines.push(word.slice(0, perLine))
+        word = word.slice(perLine)
+        current = ''
+      }
+      if (!current) current = word
+      else if (current.length + 1 + word.length <= perLine) current += ` ${word}`
+      else {
+        lines.push(current)
+        current = word
+      }
+    }
+    if (current) lines.push(current)
+  }
+  const pages: string[] = []
+  for (let i = 0; i < lines.length; i += 2) pages.push(lines.slice(i, i + 2).join('\n'))
+  return pages.length ? pages : ['']
+}
+
+function firstLine(text: string, max = 140): string {
+  const line = text.split('\n').find((l) => l.trim()) ?? ''
+  const clean = line.replace(/[#*`_>]/g, '').trim()
+  return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean
 }
 
 function dialogue(agent: AgentInfo, action: WorldAction): string {
   const name = agent.name.toUpperCase()
   switch (action.kind) {
     case 'idle':
-      return `${name} is waiting\nfor orders.`
+      return `${name} is waiting for orders.`
     case 'think':
       return `${name} is thinking...`
     case 'tool':
-      return `${name} used ${toolLabel(action.tool)}!\n${shorten(action.summary)}`
+      return `${name} used ${toolLabel(action.tool)}!\n${firstLine(action.summary ?? '', 60)}`
     case 'approval':
-      return `${name} wants to use\n${toolLabel(action.tool)}! Allow it?`
+      return `${name} wants to use ${toolLabel(action.tool)}! Allow it?`
     case 'done':
-      return `${name} finished\nthe task!`
+      return `${name} finished the task!`
     case 'failed':
-      return `${name} fainted!\nThe task failed.`
+      return `${name} fainted! The task failed.`
     case 'arrive':
-      return `${name} joined\n${room(agent.team).name.toUpperCase()}!`
+      return `${name} joined ${room(agent.team).name.toUpperCase()}!`
     case 'leave':
-      return `${name} clocked out.\nSee you later!`
+      return `${name} clocked out. See you later!`
+    case 'meeting':
+      return `${name} is heading to the briefing.`
+    case 'game':
+      return ''
   }
 }
 
-function loadView(): View {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'follow' ? { mode: 'follow' } : { mode: 'map' }
-  } catch {
-    return { mode: 'map' }
+function statusReport(snap: AgentSnapshot): string {
+  const { agent, log } = snap
+  const lastTask = [...log].reverse().find((e) => e.kind === 'task')
+  const lastReply = [...log].reverse().find((e) => e.kind === 'text')
+  if (agent.running && lastTask) {
+    const queued = agent.queued ? ` I have ${agent.queued} more request(s) queued after this.` : ''
+    return `I'm working on "${firstLine(lastTask.text, 90)}". Right now: ${agent.activity}.${queued}`
   }
+  if (lastTask) {
+    const reply = lastReply ? ` ${firstLine(lastReply.text)}` : ''
+    return `Last thing I did was "${firstLine(lastTask.text, 90)}".${reply} Ready for more!`
+  }
+  return 'Nothing yet! Waiting for your orders, boss.'
 }
 
-function TypedText({ text, showMore }: { text: string; showMore: boolean }): React.JSX.Element {
-  const [shown, setShown] = useState(0)
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setShown((n) => {
-        if (n >= text.length) clearInterval(timer)
-        return Math.min(n + 1, text.length)
-      })
-    }, 28)
-    return () => clearInterval(timer)
-  }, [text])
-
-  const [line1, line2 = ''] = text.slice(0, shown).split('\n')
-  return (
-    <div className="gb-textbox" aria-live="polite">
-      <p>{line1}</p>
-      <p>{line2}</p>
-      {showMore && shown >= text.length && <span className="gb-more" />}
-    </div>
-  )
+interface ChoiceProps {
+  options: string[]
+  onPick: (index: number) => void
+  onCancel?: () => void
 }
 
-function YesNoMenu({ onDecide }: { onDecide: (d: PermissionDecision) => void }): React.JSX.Element {
-  const [cursor, setCursor] = useState<0 | 1>(0)
+function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Element {
+  const [cursor, setCursor] = useState(0)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (e.key === 'ArrowUp' || e.key === 'w') {
         e.preventDefault()
-        setCursor((c) => (c === 0 ? 1 : 0))
-      } else if (e.key === 'Enter' || e.key === 'z') {
+        setCursor((c) => (c + options.length - 1) % options.length)
+      } else if (e.key === 'ArrowDown' || e.key === 's') {
         e.preventDefault()
-        onDecide(cursor === 0 ? 'allow' : 'deny')
-      } else if (e.key === 'x' || e.key === 'Escape') {
-        onDecide('deny')
+        setCursor((c) => (c + 1) % options.length)
+      } else if (OK_KEYS.includes(e.key)) {
+        e.preventDefault()
+        onPick(cursor)
+      } else if (BACK_KEYS.includes(e.key) && onCancel) {
+        e.preventDefault()
+        onCancel()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cursor, onDecide])
+  }, [cursor, options.length, onPick, onCancel])
 
   return (
     <div className="gb-menu" role="menu">
-      {(['YES', 'NO'] as const).map((label, i) => (
+      {options.map((label, i) => (
         <button
           key={label}
           role="menuitem"
           className={cursor === i ? 'selected' : ''}
-          onMouseEnter={() => setCursor(i as 0 | 1)}
-          onClick={() => onDecide(i === 0 ? 'allow' : 'deny')}
+          onMouseEnter={() => setCursor(i)}
+          onClick={() => onPick(i)}
         >
           {label}
         </button>
@@ -110,22 +145,73 @@ function YesNoMenu({ onDecide }: { onDecide: (d: PermissionDecision) => void }):
   )
 }
 
+function TypedText({
+  text,
+  showMore,
+  onClick
+}: {
+  text: string
+  showMore: boolean
+  onClick?: () => void
+}): React.JSX.Element {
+  const [shown, setShown] = useState(0)
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setShown((n) => {
+        if (n >= text.length) clearInterval(timer)
+        return Math.min(n + 1, text.length)
+      })
+    }, 22)
+    return () => clearInterval(timer)
+  }, [text])
+
+  const [line1, line2 = ''] = text.slice(0, shown).split('\n')
+  return (
+    <div className="gb-textbox" aria-live="polite" onClick={onClick}>
+      <p>{line1}</p>
+      <p>{line2}</p>
+      {showMore && shown >= text.length && <span className="gb-more" />}
+    </div>
+  )
+}
+
+type Choice = { label: string; run: () => void }
+type Dialog =
+  | { kind: 'pages'; pages: string[]; page: number; then?: () => void }
+  | { kind: 'menu'; text: string; choices: Choice[] }
+  | { kind: 'request'; agentId: string; name: string }
+
+interface GameSession {
+  game: GameId
+  opponent: string
+  agentId: string | null
+}
+
 interface Props {
+  crew: AgentSnapshot[]
   agents: AgentInfo[]
   selectedId: string | null
   onSelect: (id: string) => void
+  view: View
+  onView: (view: View) => void
   approvalId: string | null
   onDecide: (decision: PermissionDecision) => void
+  briefing: Briefing | null
   palette: Palette
   onCyclePalette: () => void
 }
 
 export function World({
+  crew,
   agents,
   selectedId,
   onSelect,
+  view,
+  onView,
   approvalId,
   onDecide,
+  briefing,
   palette,
   onCyclePalette
 }: Props): React.JSX.Element {
@@ -133,17 +219,32 @@ export function World({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<WorldEngine | null>(null)
   const [message, setMessage] = useState('')
-  const [view, setView] = useState<View>(loadView)
   const [shownRoom, setShownRoom] = useState<RoomId | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [hovering, setHovering] = useState(false)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [game, setGame] = useState<GameSession | null>(null)
+  const [invite, setInvite] = useState<{ agent: AgentInfo; game: GameId } | null>(null)
+  const playing = view.mode === 'play'
+  const perLine = Math.max(18, Math.floor((size.width - 44) / 12))
+  const crewRef = useRef(crew)
+  useEffect(() => {
+    crewRef.current = crew
+  }, [crew])
 
   useLayoutEffect(() => {
-    const engine = new WorldEngine(
-      canvasRef.current!,
-      (agent, action) => setMessage(dialogue(agent, action)),
-      setShownRoom
-    )
+    const engine = new WorldEngine(canvasRef.current!, {
+      onAction: (agent, action) => {
+        const text = dialogue(agent, action)
+        if (text) setMessage(text)
+      },
+      onRoom: setShownRoom,
+      onInvite: (agent, g) => {
+        setInvite(g ? { agent, game: g } : (cur) => (cur?.agent.id === agent.id ? null : cur))
+        if (g)
+          setMessage(`${agent.name.toUpperCase()} wants to play ${GAME_NAMES[g].toUpperCase()}!`)
+      }
+    })
     engineRef.current = engine
     engine.start()
     if (location.hash.includes('debug')) Object.assign(window, { __crewWorld: engine })
@@ -174,12 +275,228 @@ export function World({
 
   useEffect(() => {
     engineRef.current?.setView(view)
-    try {
-      if (view.mode !== 'room') localStorage.setItem(VIEW_KEY, view.mode)
-    } catch {
-      // storage unavailable; view just won't persist
-    }
   }, [view])
+
+  // Briefing: tell the engine who attends and who is speaking.
+  const briefingActive = !!briefing && !briefing.finishedAt
+  const speaker = briefing?.updates.find((u) => u.status === 'speaking')
+  useEffect(() => {
+    engineRef.current?.setBriefing(briefingActive, speaker?.agentId ?? null)
+  }, [briefingActive, speaker?.agentId])
+
+  const close = useCallback((): void => {
+    setDialog(null)
+    engineRef.current?.setTalking(null)
+  }, [])
+
+  const say = useCallback(
+    (text: string, then?: () => void): void =>
+      setDialog({ kind: 'pages', pages: paginate(text, perLine), page: 0, then }),
+    [perLine]
+  )
+
+  const startGame = useCallback(
+    (g: GameId, opponent: AgentInfo | null): void => {
+      close()
+      const rival =
+        opponent ?? crewRef.current[Math.floor(Math.random() * crewRef.current.length)]?.agent
+      setGame({ game: g, opponent: rival?.name ?? 'CPU', agentId: rival?.id ?? null })
+    },
+    [close]
+  )
+
+  const endGame = (result: GameResult | null): void => {
+    const session = game
+    setGame(null)
+    if (!session) return
+    if (session.agentId) engineRef.current?.clearInvite(session.agentId)
+    if (!result) return
+    const name = session.opponent.toUpperCase()
+    say(
+      result.won
+        ? `${name}: GG, boss! You won ${result.headline}.`
+        : `${name}: Ha! I win, ${result.headline}. Rematch anytime!`,
+      close
+    )
+  }
+
+  const gameMenu = (agent: AgentInfo): void => {
+    setDialog({
+      kind: 'menu',
+      text: `${agent.name.toUpperCase()}: What are we playing?`,
+      choices: [
+        ...ALL_GAMES.map((g) => ({ label: GAME_NAMES[g], run: () => startGame(g, agent) })),
+        { label: 'Never mind', run: close }
+      ]
+    })
+  }
+
+  const talkTo = (agent: AgentInfo): void => {
+    const engine = engineRef.current!
+    engine.setTalking(agent.id)
+    onSelect(agent.parentId ?? agent.id)
+    const name = agent.name.toUpperCase()
+    const owner = crewRef.current.find((s) => s.agent.id === (agent.parentId ?? agent.id))
+    if (!owner) return close()
+
+    if (agent.parentId) {
+      return say(
+        `${name}: I'm helping ${owner.agent.name.toUpperCase()} with "${firstLine(agent.role, 80)}". ${agent.activity}.`,
+        close
+      )
+    }
+
+    const request = owner.permission
+    if (request && request.agentId === agent.id) {
+      const ask = `${name}: May I use ${toolLabel(request.toolName)}? ${firstLine(
+        String(request.input.command ?? request.input.file_path ?? request.input.url ?? ''),
+        120
+      )}`
+      return say(ask, () =>
+        setDialog({
+          kind: 'menu',
+          text: `Allow ${toolLabel(request.toolName)}?`,
+          choices: [
+            {
+              label: 'YES',
+              run: () => {
+                void window.api.respond(owner.agent.id, request.id, 'allow')
+                say(`${name}: Thanks, boss!`, close)
+              }
+            },
+            {
+              label: 'NO',
+              run: () => {
+                void window.api.respond(owner.agent.id, request.id, 'deny')
+                say(`${name}: Understood. I'll find another way.`, close)
+              }
+            }
+          ]
+        })
+      )
+    }
+
+    const invited = engine.inviteOf(agent.id)
+    setDialog({
+      kind: 'menu',
+      text: invited
+        ? `${name}: Boss! Up for a game of ${GAME_NAMES[invited].toUpperCase()}?`
+        : `${name}: Hey boss! What do you need?`,
+      choices: [
+        { label: 'Status?', run: () => say(`${name}: ${statusReport(owner)}`, close) },
+        {
+          label: 'Request...',
+          run: () => setDialog({ kind: 'request', agentId: agent.id, name })
+        },
+        invited
+          ? { label: `Play ${GAME_NAMES[invited]}`, run: () => startGame(invited, agent) }
+          : { label: 'Play a game', run: () => gameMenu(agent) },
+        { label: 'Bye', run: close }
+      ]
+    })
+  }
+
+  const briefingMenu = (): void => {
+    if (briefing && !briefing.finishedAt)
+      return say('The briefing is underway. Have a seat!', close)
+    const done = briefing?.updates.filter((u) => u.text) ?? []
+    setDialog({
+      kind: 'menu',
+      text: 'DAILY BRIEFING screen. What would you like to do?',
+      choices: [
+        {
+          label: 'Start briefing',
+          run: () => {
+            void window.api.startBriefing()
+            say('Gather round, team! Time for the daily briefing.', close)
+          }
+        },
+        ...(done.length
+          ? [
+              {
+                label: 'Read last',
+                run: () =>
+                  say(done.map((u) => `${u.name.toUpperCase()}: ${u.text}`).join('\n'), close)
+              }
+            ]
+          : []),
+        { label: 'Cancel', run: close }
+      ]
+    })
+  }
+
+  const interact = (): void => {
+    const target = engineRef.current?.facing()
+    if (!target) return
+    if (target.kind === 'agent') talkTo(target.info)
+    else if (target.kind === 'screen') briefingMenu()
+    else
+      setDialog({
+        kind: 'menu',
+        text: `It's a ${GAME_NAMES[target.game].toUpperCase()} setup. Play?`,
+        choices: [
+          { label: 'Play', run: () => startGame(target.game, null) },
+          { label: 'Later', run: close }
+        ]
+      })
+  }
+
+  const advancePages = (): void => {
+    setDialog((d) => {
+      if (d?.kind !== 'pages') return d
+      if (d.page + 1 < d.pages.length) return { ...d, page: d.page + 1 }
+      if (d.then) queueMicrotask(d.then)
+      return null
+    })
+  }
+
+  const interactRef = useRef(interact)
+  useEffect(() => {
+    interactRef.current = interact
+  })
+
+  // Keyboard: P toggles play mode; in play mode arrows walk and Z/Enter interacts.
+  useEffect(() => {
+    const typing = (e: KeyboardEvent): boolean =>
+      e.target instanceof HTMLTextAreaElement ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement
+    const onDown = (e: KeyboardEvent): void => {
+      if (typing(e) || game) return
+      if (e.key === 'p' && !(playing && dialog)) {
+        close()
+        onView(playing ? { mode: 'map' } : { mode: 'play' })
+        return
+      }
+      if (!playing) return
+      if (dialog?.kind === 'pages') {
+        if (OK_KEYS.includes(e.key) || BACK_KEYS.includes(e.key)) {
+          e.preventDefault()
+          advancePages()
+        }
+        return
+      }
+      if (dialog) return
+      const dir = MOVE_KEYS[e.key]
+      if (dir) {
+        e.preventDefault()
+        engineRef.current?.press(dir)
+      } else if (OK_KEYS.includes(e.key) && !e.repeat) {
+        e.preventDefault()
+        interactRef.current()
+      }
+    }
+    const onUp = (e: KeyboardEvent): void => {
+      const dir = MOVE_KEYS[e.key]
+      if (dir) engineRef.current?.release(dir)
+    }
+    window.addEventListener('keydown', onDown)
+    window.addEventListener('keyup', onUp)
+    return () => {
+      window.removeEventListener('keydown', onDown)
+      window.removeEventListener('keyup', onUp)
+    }
+  }, [playing, dialog, game, onView, close])
 
   const pointer = (e: React.MouseEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect()
@@ -194,24 +511,45 @@ export function World({
 
   const onClick = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     const engine = engineRef.current
-    if (!engine) return
+    if (!engine || playing) return
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
+    if (hit?.id === CEO_ID) return onView({ mode: 'play' })
     if (hit) return onSelect(hit.parentId ?? hit.id)
-    if (view.mode !== 'map') return setView({ mode: 'map' })
+    if (view.mode !== 'map') return onView({ mode: 'map' })
     const target = engine.roomAtPoint(fx, fy)
-    if (target) setView({ mode: 'room', room: target })
+    if (target) onView({ mode: 'room', room: target })
   }
 
   const [s0, s1, s2, s3] = palette.shades
   const working = agents.filter((a) => a.running).length
 
+  // Conversations only exist while playing as the CEO.
+  const talk = playing ? dialog : null
+  let boxText = message
+  let showMore = !!message
+  if (briefingActive && briefing) {
+    const latest = [...briefing.updates].reverse().find((u) => u.status === 'done')
+    boxText = paginate(
+      speaker
+        ? `${speaker.name.toUpperCase()} is giving their update...`
+        : `${latest?.name.toUpperCase()}: ${firstLine(latest?.text ?? '')}`,
+      perLine
+    )[0]
+  }
+  if (talk?.kind === 'pages') boxText = talk.pages[talk.page]
+  else if (talk?.kind === 'menu') {
+    boxText = paginate(talk.text, perLine)[0]
+    showMore = false
+  }
+
+  const watchInvite = !playing && !approvalId && invite
   return (
     <section className="panel cam-panel">
       <header className="panel-head">
         <span>
           CAM · {shownRoom ? room(shownRoom).name : 'Office'}
-          {view.mode === 'follow' ? ' · follow' : ''}
+          {view.mode === 'follow' ? ' · follow' : playing ? ' · playing as CEO' : ''}
         </span>
         <span className={`live ${working ? 'on' : ''}`}>
           {working ? `${working} working` : 'live'}
@@ -234,7 +572,7 @@ export function World({
           <div className="cam-screen" style={{ width: size.width, height: size.height }}>
             <canvas
               ref={canvasRef}
-              className={`cam-canvas ${hovering ? 'pick' : view.mode === 'map' ? 'zoomable' : ''}`}
+              className={`cam-canvas ${playing ? 'playing' : hovering ? 'pick' : view.mode === 'map' ? 'zoomable' : ''}`}
               style={{ width: size.width, height: size.height }}
               onClick={onClick}
               onMouseMove={onMove}
@@ -245,7 +583,7 @@ export function World({
             />
             {shownRoom === null && (
               <div className="cam-labels">
-                {ROOMS.filter((r) => r.name).map((r) => (
+                {ROOMS.map((r) => (
                   <span
                     key={r.id}
                     className="cam-label"
@@ -256,9 +594,87 @@ export function World({
                 ))}
               </div>
             )}
-            {approvalId && <YesNoMenu key={approvalId} onDecide={onDecide} />}
+            {!playing && approvalId && (
+              <ChoiceMenu
+                key={approvalId}
+                options={['YES', 'NO']}
+                onPick={(i) => onDecide(i === 0 ? 'allow' : 'deny')}
+                onCancel={() => onDecide('deny')}
+              />
+            )}
+            {watchInvite && (
+              <ChoiceMenu
+                key={`${invite.agent.id}:${invite.game}`}
+                options={['PLAY', 'LATER']}
+                onPick={(i) =>
+                  i === 0
+                    ? startGame(invite.game, invite.agent)
+                    : engineRef.current?.clearInvite(invite.agent.id)
+                }
+              />
+            )}
+            {talk?.kind === 'menu' && (
+              <ChoiceMenu
+                options={talk.choices.map((c) => c.label)}
+                onPick={(i) => talk.choices[i].run()}
+                onCancel={close}
+              />
+            )}
+            {playing && !talk && !game && (
+              <div className="play-hint">Arrows walk · Z talk/use · X back · P exit</div>
+            )}
+            {game && (
+              <GameOverlay
+                game={game.game}
+                opponent={game.opponent}
+                palette={palette}
+                onExit={endGame}
+              />
+            )}
           </div>
-          <TypedText key={message} text={message} showMore={!approvalId && !!message} />
+          {talk?.kind === 'request' ? (
+            <form
+              className="gb-textbox gb-request"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const input = (e.currentTarget.elements.namedItem('request') as HTMLInputElement)
+                  .value
+                if (!input.trim()) return close()
+                try {
+                  const position = await window.api.run(talk.agentId, input)
+                  say(
+                    position === 0
+                      ? `${talk.name}: On it, boss!`
+                      : `${talk.name}: Got it! That's #${position} in my queue.`,
+                    close
+                  )
+                } catch (err) {
+                  say(`${talk.name}: ${err instanceof Error ? err.message : String(err)}`, close)
+                }
+              }}
+            >
+              <label>REQUEST:</label>
+              <input
+                name="request"
+                autoFocus
+                autoComplete="off"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    close()
+                  }
+                }}
+                placeholder={`What should ${talk.name} work on?`}
+              />
+            </form>
+          ) : (
+            <TypedText
+              key={boxText}
+              text={boxText}
+              showMore={showMore}
+              onClick={talk?.kind === 'pages' ? advancePages : undefined}
+            />
+          )}
         </div>
       </div>
 
@@ -266,18 +682,28 @@ export function World({
         <div className="seg">
           <button
             className={view.mode === 'map' ? 'on' : ''}
-            onClick={() => setView({ mode: 'map' })}
+            onClick={() => {
+              close()
+              onView({ mode: 'map' })
+            }}
           >
             Map
           </button>
           <button
             className={view.mode === 'follow' ? 'on' : ''}
-            onClick={() => setView({ mode: 'follow' })}
+            onClick={() => onView({ mode: 'follow' })}
           >
             Follow
           </button>
+          <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
+            Play as CEO
+          </button>
         </div>
-        <span className="hint">Click a crew member to talk · click a room to zoom</span>
+        <span className="hint">
+          {playing
+            ? 'Walk up to anyone and press Z'
+            : 'Click a crew member · click a room · P to play'}
+        </span>
         <button onClick={onCyclePalette} title="Change palette">
           Palette · {palette.name}
         </button>

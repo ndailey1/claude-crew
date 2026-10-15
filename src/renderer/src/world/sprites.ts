@@ -77,24 +77,6 @@ export const SPRITES = {
     '......33333.....',
     '................'
   ],
-  tree: [
-    '.....GGGGGG.....',
-    '...GGggggggGG...',
-    '..GgggggggggGG..',
-    '.GgggggggggggGG.',
-    '.GgggggggggggGG.',
-    'GggggggggggggGGG',
-    'GggggggggggggGGG',
-    '.GgggggggggGGGG.',
-    '.GGgggggggGGGGG.',
-    '..GGGGGGGGGGGG..',
-    '....GGGGGGGG....',
-    '......3WW3......',
-    '......3WW3......',
-    '......3WW3......',
-    '.....33WW33.....',
-    '................'
-  ],
   bubble: [
     '.333333333333.',
     '30000000000003',
@@ -112,7 +94,7 @@ export const SPRITES = {
   ]
 } satisfies Record<string, Grid>
 
-export type Emote = '!' | '?' | '♪' | '…' | 'z'
+export type Emote = '!' | '?' | '♪' | '…' | 'z' | '♥'
 
 export const EMOTES: Record<Emote, Grid> = {
   '!': [
@@ -163,6 +145,16 @@ export const EMOTES: Record<Emote, Grid> = {
     '...3....',
     '..33333.',
     '........',
+    '........'
+  ],
+  '♥': [
+    '........',
+    '.33.33..',
+    '3333333.',
+    '3333333.',
+    '.33333..',
+    '..333...',
+    '...3....',
     '........'
   ]
 }

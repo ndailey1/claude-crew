@@ -56,6 +56,9 @@ function registerIpc(): void {
     if (!isTeam(input?.team)) throw new Error('Unknown team')
     return crew.add(input)
   })
+  ipcMain.handle('crew:briefing', () => {
+    void crew.startBriefing().catch(() => undefined)
+  })
   ipcMain.handle('crew:remove', (_, id: string) => crew.remove(id))
   ipcMain.handle('crew:pickWorkdir', async (_, id: string) => {
     if (!mainWindow) return null

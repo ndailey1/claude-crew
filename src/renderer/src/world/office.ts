@@ -12,11 +12,22 @@ export const WIDTH = COLS * TILE
 export const HEIGHT = ROWS * TILE
 
 export type Dir = 'down' | 'up' | 'left' | 'right'
-export type RoomId = TeamId | 'hangout' | 'lobby' | 'garden-w' | 'garden-e'
+export type RoomId = TeamId | 'hangout' | 'lobby' | 'ceo' | 'briefing'
 export type StationId =
-  'read' | 'plan' | 'write' | 'web' | 'bash' | 'think' | 'approval' | 'fun' | 'entrance'
+  | 'read'
+  | 'plan'
+  | 'write'
+  | 'web'
+  | 'bash'
+  | 'think'
+  | 'approval'
+  | 'fun'
+  | 'entrance'
+  | 'meeting'
+  | 'home'
+export type GameId = 'pong' | 'tetris' | 'asteroids' | 'pool'
 
-type RoomKind = 'team' | 'hangout' | 'lobby' | 'garden'
+type RoomKind = 'team' | 'hangout' | 'lobby' | 'ceo' | 'briefing'
 type FloorStyle = 'planks' | 'carpet' | 'tiles' | 'checker'
 
 export interface Room {
@@ -51,9 +62,17 @@ export const ROOMS: Room[] = [
   { id: 'ops', name: 'Ops', kind: 'team', cx: 0, cy: 1, topDoor: true, floor: 'tiles' },
   { id: 'hangout', name: 'Hangout', kind: 'hangout', cx: 1, cy: 1, topDoor: true, floor: 'carpet' },
   { id: 'design', name: 'Design', kind: 'team', cx: 2, cy: 1, topDoor: true, floor: 'planks' },
-  { id: 'garden-w', name: '', kind: 'garden', cx: 0, cy: 2, topDoor: false, floor: 'planks' },
+  { id: 'ceo', name: 'CEO Office', kind: 'ceo', cx: 0, cy: 2, topDoor: true, floor: 'carpet' },
   { id: 'lobby', name: 'Lobby', kind: 'lobby', cx: 1, cy: 2, topDoor: true, floor: 'checker' },
-  { id: 'garden-e', name: '', kind: 'garden', cx: 2, cy: 2, topDoor: false, floor: 'planks' }
+  {
+    id: 'briefing',
+    name: 'Briefing',
+    kind: 'briefing',
+    cx: 2,
+    cy: 2,
+    topDoor: false,
+    floor: 'tiles'
+  }
 ]
 
 const ROOM_GRID: Room[][] = [0, 1, 2].map((cy) =>
@@ -64,7 +83,9 @@ const SIDE_DOORS = new Set([
   'research|engineering',
   'engineering|product',
   'ops|hangout',
-  'hangout|design'
+  'hangout|design',
+  'ceo|lobby',
+  'lobby|briefing'
 ])
 const DOOR_ROWS = [3, 4]
 
@@ -85,19 +106,36 @@ const WALK: Record<RoomKind, string[]> = {
     '..........',
     '...####...',
     '...####...',
-    '..........',
+    '###.......',
     '###....###'
   ],
   lobby: [
     '####DD####',
-    '....#.....',
+    '..........',
     '...####...',
     '..........',
     '..........',
     '##......##',
     '#........#'
   ],
-  garden: Array(ROOM_H).fill('##########')
+  ceo: [
+    '####DD####',
+    '##........',
+    '...####...',
+    '..........',
+    '..........',
+    '.......###',
+    '#.........'
+  ],
+  briefing: [
+    '##########',
+    '#........#',
+    '..........',
+    '..######..',
+    '..######..',
+    '..........',
+    '#........#'
+  ]
 }
 
 type LocalSlot = [number, number, Dir]
@@ -133,30 +171,59 @@ const TEAM_SLOTS: Partial<Record<StationId, LocalSlot[]>> = {
   ]
 }
 
+// Hangout spots; game spots are tagged with the game played there.
 const FUN_SLOTS: [number, number, Dir, string][] = [
-  [0, 2, 'up', 'arcade0'],
-  [1, 2, 'up', 'arcade1'],
+  [0, 2, 'up', 'tetris'],
+  [1, 2, 'up', 'asteroids'],
   [7, 2, 'up', 'snacks'],
   [8, 2, 'up', 'coffee'],
   [2, 3, 'right', 'pong'],
   [7, 3, 'left', 'pong'],
-  [1, 5, 'down', 'couch'],
-  [2, 5, 'down', 'couch']
+  [1, 4, 'down', 'pool'],
+  [3, 5, 'left', 'pool']
 ]
 
-const LOBBY_SLOTS: Partial<Record<StationId, LocalSlot[]>> = {
-  approval: [
-    [4, 3, 'up'],
-    [5, 3, 'up'],
-    [3, 3, 'up'],
-    [6, 3, 'up'],
-    [2, 3, 'up'],
-    [7, 3, 'up']
-  ],
-  entrance: [
-    [4, 6, 'down'],
-    [5, 6, 'down']
-  ]
+export const GAME_NAMES: Record<GameId, string> = {
+  pong: 'Ping-Pong',
+  tetris: 'Tetris',
+  asteroids: 'Asteroids',
+  pool: 'Pool'
+}
+
+const OTHER_SLOTS: Partial<Record<RoomKind, Partial<Record<StationId, LocalSlot[]>>>> = {
+  lobby: {
+    entrance: [
+      [4, 6, 'down'],
+      [5, 6, 'down']
+    ]
+  },
+  ceo: {
+    home: [[4, 1, 'down']],
+    approval: [
+      [4, 3, 'up'],
+      [5, 3, 'up'],
+      [3, 3, 'up'],
+      [6, 3, 'up'],
+      [2, 3, 'up'],
+      [7, 3, 'up']
+    ]
+  },
+  briefing: {
+    meeting: [
+      [2, 2, 'down'],
+      [3, 2, 'down'],
+      [4, 2, 'down'],
+      [5, 2, 'down'],
+      [6, 2, 'down'],
+      [7, 2, 'down'],
+      [2, 5, 'up'],
+      [3, 5, 'up'],
+      [4, 5, 'up'],
+      [5, 5, 'up'],
+      [6, 5, 'up'],
+      [7, 5, 'up']
+    ]
+  }
 }
 
 export function room(id: RoomId): Room {
@@ -170,8 +237,6 @@ export function roomAtTile(x: number, y: number): Room {
 export function roomAtCell(cx: number, cy: number): Room | undefined {
   return ROOM_GRID[cy]?.[cx]
 }
-
-export const BOSS = { x: ROOM_W + 4, y: ROOM_H * 2 + 1 }
 
 export function isWalkable(x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false
@@ -195,13 +260,32 @@ export function slotsFor(roomId: RoomId, station: StationId): Slot[] {
   if (station === 'fun') {
     return FUN_SLOTS.map(([x, y, dir, tag]) => ({ x: ox + x, y: oy + y, dir, tag }))
   }
-  const table = r.kind === 'lobby' ? LOBBY_SLOTS : TEAM_SLOTS
+  const table = r.kind === 'team' ? TEAM_SLOTS : (OTHER_SLOTS[r.kind] ?? {})
   return (table[station] ?? []).map(([x, y, dir]) => ({
     x: ox + x,
     y: oy + y,
     dir,
     tag: `${roomId}:${station}`
   }))
+}
+
+export function isBriefingScreen(x: number, y: number): boolean {
+  const r = room('briefing')
+  const lx = x - r.cx * ROOM_W
+  const ly = y - r.cy * ROOM_H
+  return ly === 0 && lx >= 2 && lx <= 7
+}
+
+// Which game the CEO plays by facing this (blocked) furniture tile in the hangout.
+export function gameAt(x: number, y: number): GameId | null {
+  const r = room('hangout')
+  const lx = x - r.cx * ROOM_W
+  const ly = y - r.cy * ROOM_H
+  if (ly === 1 && lx === 0) return 'tetris'
+  if (ly === 1 && lx === 1) return 'asteroids'
+  if (ly >= 3 && ly <= 4 && lx >= 3 && lx <= 6) return 'pong'
+  if (ly >= 5 && ly <= 6 && lx >= 0 && lx <= 2) return 'pool'
+  return null
 }
 
 export function floorTiles(roomId: RoomId): [number, number][] {
@@ -257,31 +341,6 @@ const BOOKS: { shelf: number; x: number; w: number; h: number; color: number }[]
       x += w + (rand() < 0.25 ? 1 : 0)
     }
   }
-}
-
-const TUFTS: [number, number][] = []
-{
-  const rand = seeded(11)
-  for (let i = 0; i < 40; i++) TUFTS.push([Math.floor(rand() * 156), Math.floor(rand() * 108)])
-}
-
-const TREES: Record<string, [number, number][]> = {
-  'garden-w': [
-    [1, 1],
-    [6, 0],
-    [3, 3],
-    [8, 3],
-    [1, 5],
-    [6, 5]
-  ],
-  'garden-e': [
-    [2, 0],
-    [7, 1],
-    [0, 3],
-    [5, 3],
-    [3, 5],
-    [8, 5]
-  ]
 }
 
 const SCRIBBLES = [
@@ -462,20 +521,24 @@ export function drawOffice(
     // Arcade cabinets
     for (let i = 0; i < 2; i++) {
       const ax = ox + 1 + i * 16
-      const playing = on(`arcade${i}`)
+      const playing = on(i ? 'asteroids' : 'tetris')
       r(ax, oy + 3, 14, 29, c3)
       r(ax + 1, oy + 4, 12, 27, accent(i ? 3 : 1))
       r(ax + 2, oy + 5, 10, 3, pal.brand)
       r(ax + 2, oy + 10, 10, 8, c3)
       r(ax + 3, oy + 11, 8, 6, playing ? pal.screenOn : pal.screenOff)
-      const blink = playing ? tick(150) : tick(600)
-      r(
-        ax + 3 + ((blink + i * 3) % 7),
-        oy + 12 + (blink % 4),
-        2,
-        2,
-        playing ? accent(0) : pal.ledOff
-      )
+      const t = playing ? tick(160) : tick(700)
+      const ink = playing ? accent(i ? 1 : 0) : pal.ledOff
+      if (i === 0) {
+        r(ax + 3, oy + 16, 8, 1, ink)
+        r(ax + 5, oy + 15, 3, 1, ink)
+        r(ax + 4 + (t % 4), oy + 11 + (t % 4), 3, 1, ink)
+        r(ax + 5 + (t % 4), oy + 12 + (t % 4), 1, 1, ink)
+      } else {
+        r(ax + 6, oy + 13, 2, 2, ink)
+        r(ax + 3 + (t % 7), oy + 11 + ((t >> 1) % 2), 2, 1, ink)
+        r(ax + 10 - (t % 7), oy + 16, 1, 1, ink)
+      }
       r(ax + 1, oy + 19, 12, 4, c3)
       r(ax + 3, oy + 19, 2, 2, accent(0))
       r(ax + 8, oy + 20, 2, 1, pal.led)
@@ -525,14 +588,31 @@ export function drawOffice(
       r(bx, oy + 62 - arc, 2, 2, c0)
     }
 
-    // Lounge: rug, couch, vending machine, water cooler, plant
-    r(ox + 2, oy + 81, 44, 14, pal.rugDark)
-    r(ox + 4, oy + 83, 40, 10, pal.rug)
-    r(ox + 2, oy + 97, 44, 14, c3)
-    r(ox + 3, oy + 98, 42, 12, accent(1))
-    r(ox + 3, oy + 98, 42, 2, accent(5))
-    r(ox + 17, oy + 101, 1, 8, c3)
-    r(ox + 31, oy + 101, 1, 8, c3)
+    // Pool table
+    r(ox + 2, oy + 82, 44, 28, c3)
+    r(ox + 3, oy + 83, 42, 26, pal.woodDark)
+    r(ox + 6, oy + 86, 36, 20, pal.pongTable)
+    for (const [px, py] of [
+      [5, 85],
+      [23, 84],
+      [41, 85],
+      [5, 105],
+      [23, 106],
+      [41, 105]
+    ])
+      r(ox + px, oy + py, 2, 2, c3)
+    for (const [bx, by, color] of [
+      [30, 94, accent(0)],
+      [33, 92, accent(1)],
+      [33, 96, accent(4)],
+      [36, 94, c3]
+    ] as const)
+      r(ox + bx, oy + by, 2, 2, color)
+    const cue = on('pool') ? 12 + Math.round(Math.abs(Math.sin(now / 400)) * 8) : 12
+    r(ox + cue, oy + 95, 2, 2, c0)
+    if (on('pool')) r(ox + cue - 14, oy + 95, 12, 1, pal.wood)
+
+    // Vending machine, water cooler, plant
     r(ox + 113, oy + 84, 14, 28, c3)
     r(ox + 114, oy + 85, 12, 26, accent(0))
     r(ox + 115, oy + 87, 7, 16, pal.sky)
@@ -581,31 +661,85 @@ export function drawOffice(
     r(ox + 64, oy + 110, 32, 2, pal.metal)
   }
 
-  const garden = (id: RoomId, ox: number, oy: number): void => {
-    r(ox, oy, 160, 112, pal.grass)
-    for (const [tx, ty] of TUFTS) {
-      r(ox + tx, oy + ty, 1, 2, pal.grassDark)
-      r(ox + tx + 2, oy + ty + 1, 1, 1, pal.grassDark)
+  const ceoOffice = (ox: number, oy: number): void => {
+    bookshelf(ox, oy, false)
+    // Awards and a big window overlooking the city
+    for (let i = 0; i < 3; i++) {
+      r(ox + 36 + i * 8, oy + 3, 5, 7, c3)
+      r(ox + 37 + i * 8, oy + 4, 3, 5, pal.boss)
     }
-    TUFTS.slice(0, 8).forEach(([tx, ty], i) => r(ox + tx + 4, oy + ty + 3, 2, 2, accent(i)))
-    for (const [tx, ty] of TREES[id] ?? []) {
-      ctx.drawImage(bake('tree', SPRITES.tree, pal), ox + tx * TILE, oy + ty * TILE)
+    r(ox + 98, oy + 1, 60, 12, c3)
+    r(ox + 99, oy + 2, 58, 10, pal.sky)
+    for (let i = 0; i < 6; i++) {
+      const h = 3 + ((i * 5) % 6)
+      r(ox + 100 + i * 9, oy + 12 - h, 6, h, pal.wallDark)
     }
+    r(ox + 127, oy + 2, 2, 10, c3)
+    // Executive desk with a monitor, nameplate and a lamp
+    r(ox + 49, oy + 33, 62, 15, c3)
+    r(ox + 50, oy + 34, 60, 5, pal.wood)
+    r(ox + 50, oy + 39, 60, 8, pal.woodDark)
+    r(ox + 76, oy + 41, 8, 3, pal.boss)
+    r(ox + 54, oy + 28, 12, 7, c3)
+    r(ox + 55, oy + 29, 10, 5, pal.screenOn)
+    r(ox + 100, oy + 29, 2, 5, c3)
+    r(ox + 98, oy + 28, 6, 2, pal.boss)
+    // Rug, visitor sofa, plant
+    r(ox + 34, oy + 52, 92, 28, pal.rugDark)
+    r(ox + 36, oy + 54, 88, 24, pal.rug)
+    r(ox + 40, oy + 58, 80, 1, pal.rugLight)
+    r(ox + 40, oy + 73, 80, 1, pal.rugLight)
+    r(ox + 113, oy + 81, 46, 14, c3)
+    r(ox + 114, oy + 82, 44, 12, accent(1))
+    r(ox + 114, oy + 82, 44, 2, accent(5))
+    r(ox + 128, oy + 85, 1, 8, c3)
+    r(ox + 143, oy + 85, 1, 8, c3)
+    plant(ox, oy + 96)
+  }
+
+  const briefingRoom = (ox: number, oy: number): void => {
+    const live = on('briefing:screen')
+    // Projector screen across the back wall
+    r(ox + 30, oy + 1, 100, 13, c3)
+    r(ox + 31, oy + 2, 98, 11, live ? pal.board : pal.screenOff)
+    if (live) {
+      for (let i = 0; i < 6; i++) {
+        const h = 2 + ((i * 3 + tick(400)) % 7)
+        r(ox + 40 + i * 9, oy + 11 - h, 5, h, accent(i))
+      }
+      r(ox + 100, oy + 4, 22, 1, c3)
+      r(ox + 100, oy + 7, 16, 1, c2)
+      r(ox + 100, oy + 10, 19, 1, c2)
+    }
+    // Conference table with chairs on both sides
+    r(ox + 33, oy + 50, 94, 28, c3)
+    r(ox + 34, oy + 51, 92, 24, pal.wood)
+    r(ox + 34, oy + 75, 92, 2, pal.woodDark)
+    for (let i = 0; i < 6; i++) {
+      const cx = ox + 32 + i * 16
+      r(cx + 3, oy + 34, 10, 4, c3)
+      r(cx + 4, oy + 35, 8, 2, accent(2))
+      r(cx + 3, oy + 92, 10, 4, c3)
+      r(cx + 4, oy + 93, 8, 2, accent(2))
+      r(cx + 5, oy + 56, 6, 4, pal.board)
+    }
+    plant(ox, oy + 16)
+    plant(ox + 144, oy + 16)
+    plant(ox, oy + 96)
+    plant(ox + 144, oy + 96)
   }
 
   for (const rm of ROOMS) {
     const ox = rm.cx * ROOM_W * TILE
     const oy = rm.cy * ROOM_H * TILE
-    if (rm.kind === 'garden') {
-      garden(rm.id, ox, oy)
-      continue
-    }
     const t = theme(rm.id)
     for (let ty = 1; ty < ROOM_H; ty++)
       for (let tx = 0; tx < ROOM_W; tx++) floorTile(ox + tx * TILE, oy + ty * TILE, ty, rm.floor, t)
     backWall(rm, ox, oy, t)
     if (rm.kind === 'team') teamRoom(rm, ox, oy)
     else if (rm.kind === 'hangout') hangout(ox, oy)
+    else if (rm.kind === 'ceo') ceoOffice(ox, oy)
+    else if (rm.kind === 'briefing') briefingRoom(ox, oy)
     else lobby(ox, oy)
   }
 
@@ -614,8 +748,6 @@ export function drawOffice(
     for (let bx = 0; bx <= 3; bx++) {
       const left = roomAtCell(bx - 1, cy)
       const right = roomAtCell(bx, cy)
-      const inside = (rm?: Room): boolean => !!rm && rm.kind !== 'garden'
-      if (!inside(left) && !inside(right)) continue
       const x = Math.min(Math.max(bx * 160 - 2, 0), WIDTH - 4)
       const y = cy * 112
       if (left && right && SIDE_DOORS.has(`${left.id}|${right.id}`)) {
@@ -624,8 +756,6 @@ export function drawOffice(
       } else r(x, y, 4, 112, c3)
     }
   }
-  r(0, 222, 160, 2, c3)
-  r(320, 222, 160, 2, c3)
-  r(160, 334, 64, 2, c3)
-  r(256, 334, 64, 2, c3)
+  r(0, HEIGHT - 2, 224, 2, c3)
+  r(256, HEIGHT - 2, WIDTH - 256, 2, c3)
 }

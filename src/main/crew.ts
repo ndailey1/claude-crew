@@ -7,7 +7,9 @@ import { AgentSession, type AgentConfig } from './agent'
 import {
   TEAMS,
   type AgentSnapshot,
+  type Briefing,
   type CrewEvent,
+  type CrewSnapshot,
   type NewAgentInput,
   type PermissionDecision,
   type TeamId
@@ -64,7 +66,8 @@ function persona(a: StoredAgent): string {
   const team = TEAMS.find((t) => t.id === a.team)?.name ?? a.team
   return [
     `You are "${a.name}", the ${a.role} on the ${team} team of a Claude Crew — a team of agents managed from a desktop dashboard.`,
-    'The user watches your progress live and approves risky actions from the dashboard.',
+    'The CEO (the user) is your boss and the top of the chain of command; you report to them.',
+    'The CEO watches your progress live and approves risky actions from the dashboard.',
     'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
     a.instructions
   ]
@@ -76,21 +79,64 @@ export class Crew {
   private agents: StoredAgent[]
   private sessions = new Map<string, AgentSession>()
   private file = join(app.getPath('userData'), 'crew.json')
+  private briefingFile = join(app.getPath('userData'), 'briefing.json')
+  private briefing: Briefing | null = null
 
   constructor(private emit: (event: CrewEvent) => void) {
     this.agents = this.load()
     for (const a of this.agents) this.start(a)
+    try {
+      if (existsSync(this.briefingFile)) {
+        const stored = JSON.parse(readFileSync(this.briefingFile, 'utf8')) as Briefing
+        // A briefing interrupted by quitting is shown as finished with what it had.
+        this.briefing = { ...stored, finishedAt: stored.finishedAt ?? Date.now() }
+      }
+    } catch {
+      this.briefing = null
+    }
   }
 
-  snapshot(): AgentSnapshot[] {
-    return this.agents.map((a) => this.session(a.id).snapshot())
+  snapshot(): CrewSnapshot {
+    return { agents: this.agentSnapshots(), briefing: this.briefing }
   }
 
-  run(id: string, prompt: string): void {
-    const session = this.session(id)
-    if (session.busy)
-      throw new Error(`${session.snapshot().agent.name} is already working on a task`)
-    void session.run(prompt)
+  run(id: string, prompt: string): number {
+    if (!prompt.trim()) throw new Error('Empty request')
+    return this.session(id).enqueue(prompt.trim())
+  }
+
+  async startBriefing(): Promise<void> {
+    if (this.briefing && !this.briefing.finishedAt) throw new Error('A briefing is already running')
+    const briefing: Briefing = {
+      id: randomUUID(),
+      startedAt: Date.now(),
+      finishedAt: null,
+      updates: this.agents.map((a) => ({
+        agentId: a.id,
+        name: a.name,
+        accent: a.accent,
+        status: 'waiting',
+        text: ''
+      }))
+    }
+    const publish = (): void => {
+      this.briefing = { ...briefing, updates: briefing.updates.map((u) => ({ ...u })) }
+      this.emit({ type: 'briefing', briefing: this.briefing })
+    }
+    publish()
+    for (const update of briefing.updates) {
+      const session = this.sessions.get(update.agentId)
+      update.status = 'speaking'
+      publish()
+      update.text = session
+        ? await session.briefingUpdate()
+        : 'Left the company before the briefing.'
+      update.status = 'done'
+      publish()
+    }
+    briefing.finishedAt = Date.now()
+    publish()
+    writeFileSync(this.briefingFile, JSON.stringify(this.briefing, null, 2))
   }
 
   stop(id: string): void {
@@ -163,8 +209,12 @@ export class Crew {
     )
   }
 
+  private agentSnapshots(): AgentSnapshot[] {
+    return this.agents.map((a) => this.session(a.id).snapshot())
+  }
+
   private emitRoster(): void {
-    this.emit({ type: 'roster', agents: this.snapshot() })
+    this.emit({ type: 'roster', agents: this.agentSnapshots() })
   }
 
   private defaultWorkdir(id: string): string {

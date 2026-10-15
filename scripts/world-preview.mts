@@ -9,121 +9,84 @@ const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.cam-screen')
 await page.evaluate(() => {
+  localStorage.setItem('crew.view', 'map')
   location.hash = 'debug'
   location.reload()
 })
 await page.waitForFunction(() => '__crewWorld' in window)
 
-type Fake = {
-  id: string
-  name: string
-  team: string
-  status: string
-  parentId?: string | null
-  tool?: { name: string; summary: string } | null
-}
-const base = {
-  role: 'x',
-  workdir: '/tmp',
-  model: null,
-  sessionId: null,
-  running: true,
-  activity: ''
-}
-
-async function world(fn: string, arg: unknown): Promise<void> {
+// Runs a function against the world engine (debug hook) inside the page.
+async function world(src: string, arg: unknown = null): Promise<void> {
   await page.evaluate(
-    ([fn, arg]) => {
-      const w = (window as unknown as Record<string, Record<string, (a: unknown) => void>>)
-        .__crewWorld
-      w[fn as string](arg)
+    ([body, a]) => {
+      const w = (window as unknown as { __crewWorld: unknown }).__crewWorld
+      return new Function('w', 'a', body)(w, a)
     },
-    [fn, arg] as const
+    [src, arg] as const
   )
 }
-async function sync(agents: Fake[]): Promise<void> {
-  await world(
-    'sync',
-    agents.map((a, i) => ({ ...base, tool: null, parentId: null, accent: i, ...a }))
-  )
-}
-async function shot(file: string, wait: number): Promise<void> {
+const shot = async (file: string, wait = 0, full = false): Promise<void> => {
   await page.waitForTimeout(wait)
-  await page.locator('.cam-screen').screenshot({ path: `${shots}/${file}.png` })
+  if (full) await page.screenshot({ path: `${shots}/${file}.png` })
+  else await page.locator('.cam-screen').screenshot({ path: `${shots}/${file}.png` })
 }
-
-const crew: Fake[] = [
-  {
-    id: 'eng',
-    name: 'Engineer',
-    team: 'engineering',
-    status: 'running_tool',
-    tool: { name: 'Edit', summary: '/repo/app.ts' }
-  },
-  {
-    id: 'ops',
-    name: 'Ops',
-    team: 'ops',
-    status: 'running_tool',
-    tool: { name: 'Bash', summary: 'deploy' }
-  },
-  {
-    id: 'res',
-    name: 'Research',
-    team: 'research',
-    status: 'running_tool',
-    tool: { name: 'Read', summary: '/docs/spec.md' }
-  },
-  { id: 'pm', name: 'Product', team: 'product', status: 'thinking' },
-  {
-    id: 'des',
-    name: 'Designer',
-    team: 'design',
-    status: 'running_tool',
-    tool: { name: 'WebFetch', summary: 'dribbble' }
-  },
-  { id: 'qa', name: 'QA', team: 'engineering', status: 'idle' },
-  { id: 'sre', name: 'SRE', team: 'ops', status: 'idle' }
-]
 
 for (let i = 0; i < 3; i++) {
   const palette = page.locator('.cam-panel .panel-foot > button')
   if ((await palette.innerText()).toUpperCase().includes('COLOR')) break
   await palette.click()
 }
-await world('setView', { mode: 'map' })
-await sync(crew)
-await shot('m1-map', 6000)
 
-await sync([
-  ...crew,
-  { id: 'sub', name: 'Explorer', team: 'research', status: 'thinking', parentId: 'eng' }
-])
-await shot('m2-subagent-arrives', 900)
+// Briefing: idle agents gather around the table
+await world("w.setBriefing(true, 'researcher')")
+await shot('b1-briefing-map', 6000)
+await world("w.setView({ mode: 'room', room: 'briefing' })")
+await shot('b2-briefing-room', 1500)
+await world('w.setBriefing(false, null)')
 
-crew[0] = { ...crew[0], status: 'waiting_approval', tool: { name: 'Bash', summary: 'git push' } }
-await sync([
-  ...crew,
-  {
-    id: 'sub',
-    name: 'Explorer',
-    team: 'research',
-    status: 'running_tool',
-    parentId: 'eng',
-    tool: { name: 'Grep', summary: 'TODO' }
+// Play as the CEO
+await page.click('.seg button:text-is("Play as CEO")')
+await shot('c1-ceo-office', 1500)
+const teleport = async (x: number, y: number, dir: string): Promise<void> => {
+  await world(
+    'Object.assign(w.ceo, { x: a.x, y: a.y, nx: a.x, ny: a.y, progress: 0, dir: a.dir, path: [] })',
+    {
+      x,
+      y,
+      dir
+    }
+  )
+  await page.waitForTimeout(700)
+}
+await teleport(14, 10, 'down')
+await page.keyboard.down('ArrowRight')
+await page.waitForTimeout(400)
+await page.keyboard.up('ArrowRight')
+await shot('c2-ceo-walks-hangout', 600)
+
+// Each game, started from its furniture in the hangout
+const games: [string, number, number, string][] = [
+  ['tetris', 10, 9, 'up'],
+  ['asteroids', 11, 9, 'up'],
+  ['pong', 12, 10, 'right'],
+  ['pool', 13, 12, 'left']
+]
+for (const [name, x, y, dir] of games) {
+  await teleport(x, y, dir)
+  await page.keyboard.press('z')
+  await page.waitForSelector('.gb-menu')
+  await shot(`g0-${name}-prompt`)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.game-overlay')
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.down(i % 2 ? 'ArrowLeft' : 'ArrowUp')
+    await page.waitForTimeout(120)
+    await page.keyboard.up(i % 2 ? 'ArrowLeft' : 'ArrowUp')
+    if (i % 3 === 0) await page.keyboard.press(' ')
   }
-])
-await shot('m3-approval-map', 5000)
-
-await world('setView', { mode: 'room', room: 'lobby' })
-await shot('m4-lobby', 1200)
-await world('setView', { mode: 'room', room: 'hangout' })
-await shot('m5-hangout', 1200)
-await world('setView', { mode: 'room', room: 'research' })
-await shot('m6-research', 1200)
-
-await sync(crew)
-await world('setView', { mode: 'map' })
-await shot('m7-subagent-leaves', 2500)
-await page.screenshot({ path: `${shots}/m8-full.png` })
+  await shot(`g1-${name}`, 400)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+}
+await shot('c3-full', 300, true)
 await app.close()

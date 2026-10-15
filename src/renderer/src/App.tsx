@@ -3,11 +3,23 @@ import { useCrew } from './useCrew'
 import { CrewList } from './components/CrewList'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
+import { BriefingPanel } from './components/BriefingPanel'
 import { World } from './world/World'
+import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
 import type { PermissionDecision, RateLimit } from '../../shared/types'
 
 const PALETTE_KEY = 'crew.palette'
+const VIEW_KEY = 'crew.view'
+
+function loadView(): View {
+  try {
+    const saved = localStorage.getItem(VIEW_KEY)
+    return saved === 'follow' ? { mode: 'follow' } : { mode: 'map' }
+  } catch {
+    return { mode: 'map' }
+  }
+}
 
 function loadPalette(): number {
   try {
@@ -53,7 +65,17 @@ function App(): React.JSX.Element {
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
+  const [view, setView] = useState<View>(loadView)
+  const [tab, setTab] = useState<'comms' | 'briefing'>('comms')
   const palette = PALETTES[paletteIdx]
+
+  useEffect(() => {
+    try {
+      if (view.mode === 'map' || view.mode === 'follow') localStorage.setItem(VIEW_KEY, view.mode)
+    } catch {
+      // storage unavailable; view just won't persist
+    }
+  }, [view])
 
   useEffect(() => {
     try {
@@ -87,6 +109,17 @@ function App(): React.JSX.Element {
   if (!state.loaded) return <div className="loading">Assembling the crew…</div>
 
   const working = crew.filter((a) => a.agent.running).length
+  const briefingLive = !!state.briefing && !state.briefing.finishedAt
+  const tabs = (
+    <span className="tabs">
+      <button className={tab === 'comms' ? 'on' : ''} onClick={() => setTab('comms')}>
+        Comms
+      </button>
+      <button className={tab === 'briefing' ? 'on' : ''} onClick={() => setTab('briefing')}>
+        Briefing{briefingLive ? ' ●' : ''}
+      </button>
+    </span>
+  )
 
   return (
     <div className="app">
@@ -111,22 +144,37 @@ function App(): React.JSX.Element {
           agents={crew}
           selectedId={selectedId}
           palette={palette}
-          onSelect={setSelected}
+          onSelect={(id) => {
+            setSelected(id)
+            setTab('comms')
+          }}
           onAdd={() => setAdding(true)}
+          playing={view.mode === 'play'}
+          onCeo={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
         />
         <World
+          crew={crew}
           agents={everyone}
           selectedId={selectedId}
-          onSelect={setSelected}
+          onSelect={(id) => {
+            setSelected(id)
+            setTab('comms')
+          }}
+          view={view}
+          onView={setView}
+          briefing={state.briefing}
           approvalId={askingRequest?.id ?? null}
           onDecide={worldDecide}
           palette={palette}
           onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
         />
-        {current ? (
+        {tab === 'briefing' ? (
+          <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
+        ) : current ? (
           <Comms
             snapshot={current}
             palette={palette}
+            tabs={tabs}
             onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
           />
         ) : (

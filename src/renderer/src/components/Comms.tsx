@@ -16,9 +16,10 @@ interface Props {
   snapshot: AgentSnapshot
   palette: Palette
   onDecide: (decision: PermissionDecision) => void
+  tabs: React.ReactNode
 }
 
-export function Comms({ snapshot, palette, onDecide }: Props): React.JSX.Element {
+export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
@@ -39,7 +40,7 @@ export function Comms({ snapshot, palette, onDecide }: Props): React.JSX.Element
 
   const submit = async (): Promise<void> => {
     const prompt = draft.trim()
-    if (!prompt || busy) return
+    if (!prompt) return
     if (await attempt(() => window.api.run(agent.id, prompt))) {
       setDrafts((d) => ({ ...d, [agent.id]: '' }))
     }
@@ -54,8 +55,10 @@ export function Comms({ snapshot, palette, onDecide }: Props): React.JSX.Element
   return (
     <aside className="panel comms-panel">
       <header className="panel-head">
-        <span>Comms</span>
-        <span className={`live ${busy ? 'on' : ''}`}>{busy ? 'on task' : 'online'}</span>
+        {tabs}
+        <span className={`live ${busy ? 'on' : ''}`}>
+          {busy ? (agent.queued ? `on task · ${agent.queued} queued` : 'on task') : 'online'}
+        </span>
       </header>
 
       <div className={`comms-agent status-${agent.status}`}>
@@ -120,20 +123,22 @@ export function Comms({ snapshot, palette, onDecide }: Props): React.JSX.Element
               void submit()
             }
           }}
-          placeholder={`${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`}
+          placeholder={
+            busy
+              ? `Queue a request for ${agent.name}… (⌘↵)`
+              : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`
+          }
           rows={3}
-          disabled={busy}
         />
         <div className="composer-actions">
-          {busy ? (
+          {busy && (
             <button type="button" className="danger" onClick={() => window.api.stop(agent.id)}>
               Stop
             </button>
-          ) : (
-            <button type="submit" className="primary" disabled={!draft.trim()}>
-              Send task
-            </button>
           )}
+          <button type="submit" className="primary" disabled={!draft.trim()}>
+            {busy ? 'Queue' : 'Send task'}
+          </button>
         </div>
       </form>
     </aside>

@@ -891,3 +891,166 @@ textarea:focus {
 .modal .panel-foot {
   justify-content: flex-end;
 }
+
+/* Right panel tabs */
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+.panel-head > .tabs::before {
+  display: none;
+}
+.tabs button {
+  font: 8px var(--pixel);
+  text-transform: uppercase;
+  padding: 4px 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.tabs button.on {
+  color: var(--accent);
+  border-color: var(--border-hi);
+  background: var(--panel-2);
+}
+
+/* CEO roster row */
+.ceo-row {
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  margin-bottom: 10px;
+}
+.ceo-row .crew-name {
+  color: var(--warn);
+}
+.ceo-row .crew-status {
+  color: var(--warn);
+}
+
+/* Briefing */
+.briefing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.briefing-update {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.briefing-update.speaking {
+  border-color: var(--accent);
+}
+.briefing-update.waiting {
+  opacity: 0.55;
+}
+.briefing-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.briefing-status {
+  margin-left: auto;
+  font: 7px var(--pixel);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.briefing-update.speaking .briefing-status {
+  color: var(--accent);
+}
+
+/* Play mode */
+.cam-canvas.playing {
+  cursor: default;
+}
+.play-hint {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 4px 6px;
+  font: 7px var(--pixel);
+  color: var(--accent);
+  background: rgba(10, 9, 7, 0.8);
+  border: 1px solid var(--border-hi);
+  pointer-events: none;
+}
+.gb-request {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+}
+.gb-request label {
+  flex-shrink: 0;
+}
+.gb-request input {
+  flex: 1;
+  font: 12px var(--pixel);
+  color: var(--gb3);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid var(--gb3);
+  border-radius: 0;
+  padding: 4px 0;
+}
+.gb-request input::placeholder {
+  color: var(--gb2);
+}
+.gb-textbox {
+  cursor: default;
+}
+
+/* Mini-games */
+.game-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(5, 5, 7, 0.88);
+  z-index: 2;
+}
+.game-head {
+  display: flex;
+  justify-content: space-between;
+  width: min(480px, 90%);
+  font: 8px var(--pixel);
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.game-canvas {
+  width: min(480px, 90%);
+  aspect-ratio: 160 / 144;
+  max-height: 80%;
+  image-rendering: pixelated;
+  border: 2px solid var(--border-hi);
+}
+.game-result {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 28px;
+  background: var(--gb0);
+  color: var(--gb3);
+  font: 10px/1.6 var(--pixel);
+  box-shadow:
+    inset 0 0 0 3px var(--gb3),
+    inset 0 0 0 5px var(--gb0),
+    inset 0 0 0 7px var(--gb3);
+}
+.game-result .won,
+.game-result .lost {
+  font-size: 16px;
+}
+.game-result .muted {
+  color: var(--gb2);
+  font-size: 8px;
+}

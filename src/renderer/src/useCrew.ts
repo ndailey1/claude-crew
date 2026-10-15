@@ -1,20 +1,24 @@
 import { useEffect, useReducer } from 'react'
-import type { AgentSnapshot, CrewEvent, RateLimit } from '../../shared/types'
+import type { AgentSnapshot, Briefing, CrewEvent, RateLimit } from '../../shared/types'
 
 export interface CrewState {
   order: string[]
   byId: Record<string, AgentSnapshot>
   rateLimit: RateLimit | null
+  briefing: Briefing | null
   loaded: boolean
 }
 
-type Action = { type: 'roster'; agents: AgentSnapshot[] } | { type: 'event'; event: CrewEvent }
+type Action =
+  | { type: 'roster'; agents: AgentSnapshot[]; briefing?: Briefing | null }
+  | { type: 'event'; event: CrewEvent }
 
 function reducer(state: CrewState, action: Action): CrewState {
   if (action.type === 'roster') {
     return {
       ...state,
       loaded: true,
+      briefing: action.briefing === undefined ? state.briefing : action.briefing,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -22,6 +26,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   const e = action.event
   if (e.type === 'roster') return reducer(state, { type: 'roster', agents: e.agents })
   if (e.type === 'rate_limit') return { ...state, rateLimit: e.rateLimit }
+  if (e.type === 'briefing') return { ...state, briefing: e.briefing }
   const current = state.byId[e.agentId]
   if (!current) return state
   let next: AgentSnapshot
@@ -47,11 +52,13 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     order: [],
     byId: {},
     rateLimit: null,
+    briefing: null,
     loaded: false
   })
 
   const resync = async (): Promise<void> => {
-    dispatch({ type: 'roster', agents: await window.api.snapshot() })
+    const snap = await window.api.snapshot()
+    dispatch({ type: 'roster', agents: snap.agents, briefing: snap.briefing })
   }
 
   useEffect(() => {

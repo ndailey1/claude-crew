@@ -9,6 +9,7 @@ const api = {
   respond: (id: string, requestId: string, decision: PermissionDecision) =>
     ipcRenderer.invoke('crew:respond', id, requestId, decision),
   addAgent: (input: NewAgentInput) => ipcRenderer.invoke('crew:add', input),
+  startBriefing: () => ipcRenderer.invoke('crew:briefing'),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),

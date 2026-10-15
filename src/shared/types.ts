@@ -30,6 +30,7 @@ export interface AgentInfo {
   team: TeamId
   parentId: string | null
   accent: number
+  queued: number
 }
 
 export interface PermissionRequest {
@@ -78,8 +79,30 @@ export interface AgentSnapshot {
   permission: PermissionRequest | null
 }
 
+export interface BriefingUpdate {
+  agentId: string
+  name: string
+  accent: number
+  status: 'waiting' | 'speaking' | 'done'
+  text: string
+}
+
+export interface Briefing {
+  id: string
+  startedAt: number
+  finishedAt: number | null
+  updates: BriefingUpdate[]
+}
+
+export interface CrewSnapshot {
+  agents: AgentSnapshot[]
+  briefing: Briefing | null
+}
+
 export type CrewEvent =
-  ({ agentId: string } & AgentEvent) | { type: 'roster'; agents: AgentSnapshot[] }
+  | ({ agentId: string } & AgentEvent)
+  | { type: 'roster'; agents: AgentSnapshot[] }
+  | { type: 'briefing'; briefing: Briefing }
 
 export interface NewAgentInput {
   name: string

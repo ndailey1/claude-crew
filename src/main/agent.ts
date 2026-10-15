@@ -40,6 +40,9 @@ const SPAWN_TOOLS = new Set(['Task', 'Agent'])
 const SUBAGENT_TEAMS: Record<string, TeamId> = { Explore: 'research', Plan: 'product' }
 const SUBAGENT_NAMES: Record<string, string> = { Explore: 'Explorer', Plan: 'Planner' }
 const SUB_LINGER_MS = 2500
+const BRIEFING_PROMPT =
+  'Daily briefing with the CEO. Give a 2-3 sentence standup update in plain text: what you have done, ' +
+  'what is in progress, and any blockers or decisions you need from the CEO. Do not use any tools.'
 
 function subagentName(type?: string): string {
   if (!type || type === 'general-purpose') return 'Helper'
@@ -79,6 +82,7 @@ export class AgentSession {
   private pending: PendingPermission | null = null
   private abort: AbortController | null = null
   private subs = new Map<string, Subagent>()
+  private queue: string[] = []
 
   constructor(
     private config: AgentConfig,
@@ -98,7 +102,8 @@ export class AgentSession {
       activity: 'Waiting for a task',
       team: config.team,
       parentId: null,
-      accent: config.accent
+      accent: config.accent,
+      queued: 0
     }
   }
 
@@ -124,6 +129,7 @@ export class AgentSession {
   resetSession(): void {
     if (this.busy) throw new Error('Cannot reset while a task is running')
     this.log = []
+    this.queue = []
     this.subs.clear()
     this.emitSubs()
     this.update({ sessionId: null, status: 'idle', activity: 'Waiting for a task' })
@@ -174,7 +180,64 @@ export class AgentSession {
           : this.info.status === 'failed'
             ? 'Task failed'
             : this.info.activity
-      this.update({ running: false, activity: finished })
+      if (aborted) this.queue = []
+      const next = this.queue.shift()
+      this.update({ running: false, activity: finished, queued: this.queue.length })
+      if (next !== undefined) setTimeout(() => void this.run(next), 0)
+    }
+  }
+
+  // Runs now if idle, otherwise queues; returns the position in the queue (0 = started now).
+  enqueue(prompt: string): number {
+    if (!this.busy) {
+      void this.run(prompt)
+      return 0
+    }
+    this.queue.push(prompt)
+    this.update({ queued: this.queue.length })
+    return this.queue.length
+  }
+
+  async briefingUpdate(): Promise<string> {
+    const lastTask = [...this.log].reverse().find((e) => e.kind === 'task')
+    const lastReply = [...this.log].reverse().find((e) => e.kind === 'text')
+    const fromState = (): string => {
+      const queued = this.queue.length
+        ? ` ${this.queue.length} more request(s) queued after this.`
+        : ''
+      if (this.busy && lastTask) {
+        return `Heads-down on "${lastTask.text.slice(0, 160)}". Right now: ${this.info.activity}.${queued}`
+      }
+      if (lastTask) {
+        const reply = lastReply ? ` Latest: ${lastReply.text.split('\n')[0].slice(0, 200)}` : ''
+        return `Last task was "${lastTask.text.slice(0, 160)}".${reply}`
+      }
+      return 'Nothing on my plate yet — ready for assignments.'
+    }
+    if (this.busy || !this.info.sessionId) return fromState()
+
+    try {
+      const { query } = await import('@anthropic-ai/claude-agent-sdk')
+      const q = query({
+        prompt: BRIEFING_PROMPT,
+        options: {
+          cwd: this.config.workdir,
+          resume: this.info.sessionId,
+          forkSession: true,
+          maxTurns: 1,
+          allowedTools: [],
+          systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },
+          canUseTool: async () => ({ behavior: 'deny', message: 'No tools during the briefing.' })
+        }
+      })
+      const parts: string[] = []
+      for await (const msg of q) {
+        if (msg.type !== 'assistant' || msg.parent_tool_use_id) continue
+        for (const block of msg.message.content) if (block.type === 'text') parts.push(block.text)
+      }
+      return parts.join('\n').trim() || fromState()
+    } catch {
+      return fromState()
     }
   }
 
@@ -386,7 +449,8 @@ export class AgentSession {
         activity: 'Starting…',
         team: (type && SUBAGENT_TEAMS[type]) || this.config.team,
         parentId: this.info.id,
-        accent: this.config.accent + 1 + this.subs.size
+        accent: this.config.accent + 1 + this.subs.size,
+        queued: 0
       }
     })
     this.emitSubs()
