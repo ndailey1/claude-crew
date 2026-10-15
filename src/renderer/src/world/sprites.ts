@@ -77,6 +77,24 @@ export const SPRITES = {
     '......33333.....',
     '................'
   ],
+  tree: [
+    '.....GGGGGG.....',
+    '...GGggggggGG...',
+    '..GgggggggggGG..',
+    '.GgggggggggggGG.',
+    '.GgggggggggggGG.',
+    'GggggggggggggGGG',
+    'GggggggggggggGGG',
+    '.GgggggggggGGGG.',
+    '.GGgggggggGGGGG.',
+    '..GGGGGGGGGGGG..',
+    '....GGGGGGGG....',
+    '......3WW3......',
+    '......3WW3......',
+    '......3WW3......',
+    '.....33WW33.....',
+    '................'
+  ],
   bubble: [
     '.333333333333.',
     '30000000000003',

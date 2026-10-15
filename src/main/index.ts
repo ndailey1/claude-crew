@@ -88,7 +88,8 @@ app.whenReady().then(() => {
         'You are "Engineer", a member of a Claude Crew team managed from a desktop dashboard. ' +
         'The user watches your progress live and approves risky actions from the dashboard. ' +
         'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
-      workdir
+      workdir,
+      team: 'engineering'
     },
     send
   )

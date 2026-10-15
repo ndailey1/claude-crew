@@ -8,7 +8,8 @@ import type {
   ToolRef,
   LogEntry,
   PermissionDecision,
-  PermissionRequest
+  PermissionRequest,
+  TeamId
 } from '../shared/types'
 
 interface PendingPermission {
@@ -23,6 +24,26 @@ export interface AgentConfig {
   role: string
   persona: string
   workdir: string
+  team: TeamId
+}
+
+interface Subagent {
+  info: AgentInfo
+  taskId?: string
+  backgrounded: boolean
+  finished: boolean
+}
+
+const SPAWN_TOOLS = new Set(['Task', 'Agent'])
+const SUBAGENT_TEAMS: Record<string, TeamId> = { Explore: 'research', Plan: 'product' }
+const SUBAGENT_NAMES: Record<string, string> = { Explore: 'Explorer', Plan: 'Planner' }
+const SUB_LINGER_MS = 2500
+
+function subagentName(type?: string): string {
+  if (!type || type === 'general-purpose') return 'Helper'
+  if (SUBAGENT_NAMES[type]) return SUBAGENT_NAMES[type]
+  const last = type.split(':').pop()!.replace(/[-_]+/g, ' ').trim()
+  return (last.charAt(0).toUpperCase() + last.slice(1)).slice(0, 10)
 }
 
 const TOOL_SUMMARY_KEYS = [
@@ -55,6 +76,7 @@ export class AgentSession {
   private log: LogEntry[] = []
   private pending: PendingPermission | null = null
   private abort: AbortController | null = null
+  private subs = new Map<string, Subagent>()
 
   constructor(
     private config: AgentConfig,
@@ -71,12 +93,24 @@ export class AgentSession {
       status: 'idle',
       running: false,
       tool: null,
-      activity: 'Waiting for a task'
+      activity: 'Waiting for a task',
+      team: config.team,
+      parentId: null
     }
   }
 
-  snapshot(): { agent: AgentInfo; log: LogEntry[]; permission: PermissionRequest | null } {
-    return { agent: this.info, log: this.log, permission: this.pending?.request ?? null }
+  snapshot(): {
+    agent: AgentInfo
+    subagents: AgentInfo[]
+    log: LogEntry[]
+    permission: PermissionRequest | null
+  } {
+    return {
+      agent: this.info,
+      subagents: this.subagentList(),
+      log: this.log,
+      permission: this.pending?.request ?? null
+    }
   }
 
   get busy(): boolean {
@@ -92,6 +126,8 @@ export class AgentSession {
   resetSession(): void {
     if (this.busy) throw new Error('Cannot reset while a task is running')
     this.log = []
+    this.subs.clear()
+    this.emitSubs()
     this.update({ sessionId: null, status: 'idle', activity: 'Waiting for a task' })
   }
 
@@ -112,8 +148,8 @@ export class AgentSession {
           abortController: this.abort,
           permissionMode: 'default',
           systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },
-          canUseTool: (toolName, input, { signal, suggestions }) =>
-            this.requestPermission(toolName, input, signal, suggestions)
+          canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
+            this.requestPermission(toolName, input, signal, suggestions, agentID)
         }
       })
       for await (const msg of q) this.handle(msg)
@@ -131,6 +167,8 @@ export class AgentSession {
       }
     } finally {
       this.clearPending({ behavior: 'deny', message: 'Session ended' })
+      const aborted = this.abort.signal.aborted
+      for (const id of this.subs.keys()) this.finishSub(id, !aborted)
       this.abort = null
       const finished =
         this.info.status === 'done'
@@ -163,7 +201,15 @@ export class AgentSession {
             updatedPermissions: decision === 'always' ? p.suggestions : undefined
           }
     )
-    if (decision === 'deny') this.setStatus('thinking', 'Action denied')
+    const tool = { name: p.request.toolName, summary: summarizeToolInput(p.request.input) }
+    if (this.subs.has(p.request.agentId)) {
+      this.updateSub(
+        p.request.agentId,
+        decision === 'deny'
+          ? { status: 'thinking', tool: null, activity: 'Action denied' }
+          : { status: 'running_tool', tool, activity: `Running ${tool.name}` }
+      )
+    } else if (decision === 'deny') this.setStatus('thinking', 'Action denied')
     else
       this.setStatus('running_tool', `Running ${p.request.toolName}`, {
         name: p.request.toolName,
@@ -175,24 +221,32 @@ export class AgentSession {
     toolName: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
-    suggestions?: PermissionUpdate[]
+    suggestions?: PermissionUpdate[],
+    agentID?: string
   ): Promise<PermissionResult> {
     return new Promise((resolve) => {
+      const asker = this.subagentFor(agentID)
       const request: PermissionRequest = {
         id: randomUUID(),
         toolName,
         input,
-        canAlwaysAllow: !!suggestions?.length
+        canAlwaysAllow: !!suggestions?.length,
+        agentId: asker?.id ?? this.info.id,
+        agentName: asker?.name ?? this.info.name
       }
       this.pending = { request, suggestions, resolve }
       signal.addEventListener('abort', () =>
         this.clearPending({ behavior: 'deny', message: 'Aborted' })
       )
       this.emit({ type: 'permission', request })
-      this.setStatus('waiting_approval', `Needs approval: ${toolName}`, {
-        name: toolName,
-        summary: summarizeToolInput(input)
-      })
+      const tool = { name: toolName, summary: summarizeToolInput(input) }
+      if (asker) {
+        this.updateSub(asker.id, {
+          status: 'waiting_approval',
+          tool,
+          activity: `Needs approval: ${toolName}`
+        })
+      } else this.setStatus('waiting_approval', `Needs approval: ${toolName}`, tool)
     })
   }
 
@@ -209,9 +263,24 @@ export class AgentSession {
     switch (msg.type) {
       case 'system':
         if (msg.subtype === 'init') this.update({ model: msg.model, sessionId: msg.session_id })
+        else if (msg.subtype === 'task_started' && msg.tool_use_id) {
+          const sub = this.subs.get(msg.tool_use_id)
+          if (sub) {
+            sub.taskId = msg.task_id
+            sub.backgrounded = !!msg.is_backgrounded
+          }
+        } else if (msg.subtype === 'task_notification') {
+          const id =
+            msg.tool_use_id ??
+            [...this.subs.entries()].find(([, s]) => s.taskId === msg.task_id)?.[0]
+          if (id) this.finishSub(id, msg.status === 'completed')
+        }
         break
       case 'assistant':
-        if (msg.parent_tool_use_id) break
+        if (msg.parent_tool_use_id) {
+          this.handleSubagentAssistant(msg.parent_tool_use_id, msg.message.content)
+          break
+        }
         for (const block of msg.message.content) {
           if (block.type === 'text' && block.text.trim()) {
             this.push({ kind: 'text', ts, text: block.text })
@@ -220,6 +289,7 @@ export class AgentSession {
             const input = (block.input ?? {}) as Record<string, unknown>
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
+            if (SPAWN_TOOLS.has(block.name)) this.spawnSub(block.id, input)
             this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
               name: block.name,
               summary
@@ -228,11 +298,20 @@ export class AgentSession {
         }
         break
       case 'user': {
-        if (msg.parent_tool_use_id) break
+        if (msg.parent_tool_use_id) {
+          this.updateSub(msg.parent_tool_use_id, {
+            status: 'thinking',
+            tool: null,
+            activity: 'Thinking…'
+          })
+          break
+        }
         const content = msg.message.content
         if (!Array.isArray(content)) break
         for (const block of content) {
           if (block.type !== 'tool_result') continue
+          const sub = this.subs.get(block.tool_use_id)
+          if (sub && !sub.backgrounded) this.finishSub(block.tool_use_id, !block.is_error)
           this.push({
             kind: 'tool_result',
             ts,
@@ -273,6 +352,94 @@ export class AgentSession {
         break
       }
     }
+  }
+
+  private subagentList(): AgentInfo[] {
+    return [...this.subs.values()].map((s) => s.info)
+  }
+
+  private emitSubs(): void {
+    this.emit({ type: 'subagents', subagents: this.subagentList() })
+  }
+
+  private subagentFor(agentID?: string): AgentInfo | undefined {
+    if (!agentID) return undefined
+    const live = [...this.subs.values()].filter((s) => !s.finished)
+    const match =
+      live.find((s) => s.taskId === agentID) ?? (live.length === 1 ? live[0] : undefined)
+    return match?.info
+  }
+
+  private spawnSub(toolUseId: string, input: Record<string, unknown>): void {
+    const type = typeof input.subagent_type === 'string' ? input.subagent_type : undefined
+    this.subs.set(toolUseId, {
+      backgrounded: false,
+      finished: false,
+      info: {
+        id: toolUseId,
+        name: subagentName(type),
+        role: typeof input.description === 'string' ? input.description : 'Subagent',
+        workdir: this.config.workdir,
+        model: null,
+        sessionId: null,
+        status: 'thinking',
+        running: true,
+        tool: null,
+        activity: 'Starting…',
+        team: (type && SUBAGENT_TEAMS[type]) || this.config.team,
+        parentId: this.info.id
+      }
+    })
+    this.emitSubs()
+  }
+
+  private handleSubagentAssistant(parentId: string, content: unknown[]): void {
+    for (const block of content as {
+      type: string
+      text?: string
+      name?: string
+      input?: unknown
+    }[]) {
+      if (block.type === 'text' && block.text?.trim()) {
+        this.updateSub(parentId, { status: 'thinking', tool: null, activity: 'Thinking…' })
+      } else if (block.type === 'tool_use' && block.name) {
+        const summary = summarizeToolInput((block.input ?? {}) as Record<string, unknown>)
+        this.updateSub(parentId, {
+          status: 'running_tool',
+          tool: { name: block.name, summary },
+          activity: `${block.name}: ${summary.slice(0, 80)}`
+        })
+      }
+    }
+  }
+
+  private updateSub(id: string, patch: Partial<AgentInfo>): void {
+    const sub = this.subs.get(id)
+    if (!sub || sub.finished) return
+    const awaitingApproval =
+      sub.info.status === 'waiting_approval' && this.pending?.request.agentId === id
+    if (awaitingApproval && patch.status !== 'waiting_approval') return
+    sub.info = { ...sub.info, ...patch }
+    this.emitSubs()
+  }
+
+  private finishSub(id: string, ok: boolean): void {
+    const sub = this.subs.get(id)
+    if (!sub || sub.finished) return
+    sub.info = {
+      ...sub.info,
+      status: ok ? 'done' : 'failed',
+      running: false,
+      tool: null,
+      activity: ok ? 'Task complete' : 'Task failed'
+    }
+    sub.finished = true
+    this.emitSubs()
+    setTimeout(() => {
+      if (this.subs.get(id) !== sub) return
+      this.subs.delete(id)
+      this.emitSubs()
+    }, SUB_LINGER_MS)
   }
 
   private push(entry: LogEntry): void {

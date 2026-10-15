@@ -1,3 +1,10 @@
+export interface RoomTheme {
+  floor: string
+  floorLine: string
+  wall: string
+  wallDark: string
+}
+
 export interface Palette {
   name: string
   shades: [string, string, string, string]
@@ -24,8 +31,15 @@ export interface Palette {
   ledOff: string
   rack: string
   pcBody: string
+  grass: string
+  grassDark: string
+  pongTable: string
+  brand: string
+  brandDark: string
+  boss: string
   accents: string[]
   books: string[]
+  rooms: Record<string, RoomTheme>
 }
 
 function fourShade(name: string, s: [string, string, string, string]): Palette {
@@ -55,8 +69,15 @@ function fourShade(name: string, s: [string, string, string, string]): Palette {
     ledOff: s[2],
     rack: s[2],
     pcBody: s[1],
+    grass: s[1],
+    grassDark: s[2],
+    pongTable: s[2],
+    brand: s[2],
+    brandDark: s[3],
+    boss: s[3],
     accents: [s[1], s[2]],
-    books: [s[1], s[2], s[0], s[1]]
+    books: [s[1], s[2], s[0], s[1]],
+    rooms: {}
   }
 }
 
@@ -87,8 +108,23 @@ export const PALETTES: Palette[] = [
     ledOff: '#2e4a35',
     rack: '#4a5566',
     pcBody: '#d8dde3',
-    accents: ['#e0483e', '#3e7be0', '#3fa65a', '#a45ad0', '#e89a2c'],
-    books: ['#e0483e', '#3e7be0', '#e8b83a', '#3fa65a', '#a45ad0']
+    grass: '#8fd16f',
+    grassDark: '#5aa64a',
+    pongTable: '#2f8f5b',
+    brand: '#d97757',
+    brandDark: '#8a4a33',
+    boss: '#e8b83a',
+    accents: ['#e0483e', '#3e7be0', '#3fa65a', '#a45ad0', '#e89a2c', '#2bb5b0'],
+    books: ['#e0483e', '#3e7be0', '#e8b83a', '#3fa65a', '#a45ad0'],
+    rooms: {
+      engineering: { wall: '#a9c7d9', wallDark: '#6f93ad', floor: '#f3e2c0', floorLine: '#dcc08e' },
+      research: { wall: '#b9d6b0', wallDark: '#7fa577', floor: '#e9d3ad', floorLine: '#cfb07f' },
+      product: { wall: '#d6c3e6', wallDark: '#9f86b8', floor: '#efe3f2', floorLine: '#d5c0dc' },
+      ops: { wall: '#9aa3ad', wallDark: '#66707b', floor: '#d3d9de', floorLine: '#b3bcc4' },
+      design: { wall: '#f2c6c2', wallDark: '#c98e88', floor: '#f6ead8', floorLine: '#e0cba9' },
+      hangout: { wall: '#f2d48c', wallDark: '#c9a24f', floor: '#e9cfa6', floorLine: '#d2ad7c' },
+      lobby: { wall: '#e6e1d6', wallDark: '#b3ab9a', floor: '#f4f1ea', floorLine: '#dfd8c8' }
+    }
   },
   fourShade('Classic', ['#e0f8d0', '#88c070', '#346856', '#081820']),
   fourShade('Pocket', ['#e8e8e8', '#a8a8a8', '#585858', '#181818'])

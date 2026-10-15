@@ -2,21 +2,29 @@ import type { AgentInfo } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
 import { bake, EMOTES, SPRITES, type Emote } from './sprites'
 import {
+  BOSS,
+  canStep,
   COLS,
-  drawRoom,
+  drawOffice,
+  floorTiles,
   HEIGHT,
-  isWalkable,
-  ROWS,
-  STATIONS,
+  room,
+  ROOM_H,
+  ROOM_W,
+  roomAtCell,
+  roomAtTile,
+  slotsFor,
   stationForTool,
   TILE,
   WIDTH,
   type Dir,
+  type RoomId,
   type Slot,
   type StationId
-} from './room'
+} from './office'
 
-export type ActionKind = 'idle' | 'think' | 'tool' | 'approval' | 'done' | 'failed'
+export type ActionKind =
+  'idle' | 'think' | 'tool' | 'approval' | 'done' | 'failed' | 'arrive' | 'leave'
 
 export interface WorldAction {
   kind: ActionKind
@@ -24,12 +32,15 @@ export interface WorldAction {
   summary?: string
 }
 
+export type View = { mode: 'map' } | { mode: 'follow' } | { mode: 'room'; room: RoomId }
+
 interface Character {
   id: string
   name: string
   accent: number
   info: AgentInfo
   statusSince: number
+  lastChange: number
   x: number
   y: number
   nx: number
@@ -39,22 +50,34 @@ interface Character {
   step: number
   path: [number, number][]
   action: WorldAction & { key: string }
-  station: StationId | null
   slot: Slot | null
   arrived: boolean
   dwellUntil: number
   emote: Emote | null
   emoteUntil: number
-  nextWander: number
-  lastChange: number
+  funUntil: number
+  blockedSince: number
+  leaving: boolean
 }
 
-const TILES_PER_SEC = 5
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+const WALK_SPEED = 5
+const RUN_SPEED = 8
+const RUN_AFTER_TILES = 5
 const THINK_DEBOUNCE_MS = 1500
 const STATION_DWELL_MS = 1000
+const ARRIVE_PAUSE_MS = 1200
 const SLEEP_AFTER_MS = 60_000
+const UNBLOCK_AFTER_MS = 1200
 const URGENT: ActionKind[] = ['approval', 'done', 'failed', 'idle']
-const WANDERS: ActionKind[] = ['idle', 'done', 'failed']
+const OFF_DUTY: ActionKind[] = ['idle', 'done', 'failed']
+const FULL_MAP: Rect = { x: 0, y: 0, w: WIDTH, h: HEIGHT }
 
 function desiredAction(info: AgentInfo): WorldAction {
   switch (info.status) {
@@ -75,29 +98,46 @@ function desiredAction(info: AgentInfo): WorldAction {
 
 const keyOf = (a: WorldAction): string => `${a.kind}|${a.tool ?? ''}|${a.summary ?? ''}`
 
+function roomRect(id: RoomId): Rect {
+  const r = room(id)
+  return { x: r.cx * ROOM_W * TILE, y: r.cy * ROOM_H * TILE, w: ROOM_W * TILE, h: ROOM_H * TILE }
+}
+
 export class WorldEngine {
-  private ctx: CanvasRenderingContext2D
+  private view: CanvasRenderingContext2D
+  private world: CanvasRenderingContext2D
+  private scale: number
   private chars = new Map<string, Character>()
   private palette: Palette = PALETTES[0]
+  private mode: View = { mode: 'map' }
+  private cam: Rect = { ...FULL_MAP }
+  private shownRoom: RoomId | null | undefined = undefined
   private raf = 0
   private last = 0
 
   constructor(
     canvas: HTMLCanvasElement,
-    private onAction: (agent: AgentInfo, action: WorldAction) => void
+    private onAction: (agent: AgentInfo, action: WorldAction) => void,
+    private onRoom: (room: RoomId | null) => void
   ) {
-    canvas.width = WIDTH
-    canvas.height = HEIGHT
-    this.ctx = canvas.getContext('2d')!
-    this.ctx.imageSmoothingEnabled = false
+    this.scale = Math.max(1, Math.round(window.devicePixelRatio || 1))
+    canvas.width = WIDTH * this.scale
+    canvas.height = HEIGHT * this.scale
+    this.view = canvas.getContext('2d')!
+    const offscreen = document.createElement('canvas')
+    offscreen.width = WIDTH
+    offscreen.height = HEIGHT
+    this.world = offscreen.getContext('2d')!
   }
 
   start(): void {
     const frame = (t: number): void => {
       const dt = Math.min((t - (this.last || t)) / 1000, 0.05)
       this.last = t
-      this.update(dt, performance.now())
-      this.draw(performance.now())
+      const now = performance.now()
+      this.update(dt, now)
+      this.updateCamera(dt)
+      this.draw(now)
       this.raf = requestAnimationFrame(frame)
     }
     this.raf = requestAnimationFrame(frame)
@@ -111,10 +151,19 @@ export class WorldEngine {
     this.palette = palette
   }
 
+  setView(view: View): void {
+    this.mode = view
+  }
+
+  roomAtPoint(fx: number, fy: number): RoomId | null {
+    const r = roomAtCell(Math.floor(fx * 3), Math.floor(fy * 3))
+    return r && r.kind !== 'garden' ? r.id : null
+  }
+
   sync(agents: AgentInfo[]): void {
     const now = performance.now()
     const seen = new Set<string>()
-    agents.forEach((info, i) => {
+    agents.forEach((info) => {
       seen.add(info.id)
       const existing = this.chars.get(info.id)
       if (existing) {
@@ -123,36 +172,62 @@ export class WorldEngine {
           existing.lastChange = now
         }
         existing.info = info
-        return
+      } else {
+        this.spawn(info, now)
       }
-      const start = STATIONS.think[i % STATIONS.think.length]
-      const idle: WorldAction = { kind: 'idle' }
-      this.chars.set(info.id, {
-        id: info.id,
-        name: info.name,
-        accent: i,
-        info,
-        statusSince: now,
-        x: start.x,
-        y: start.y,
-        nx: start.x,
-        ny: start.y,
-        progress: 0,
-        dir: 'down',
-        step: 0,
-        path: [],
-        action: { ...idle, key: '' },
-        station: null,
-        slot: null,
-        arrived: true,
-        dwellUntil: 0,
-        emote: null,
-        emoteUntil: 0,
-        nextWander: now + 1500,
-        lastChange: now
-      })
     })
-    for (const id of this.chars.keys()) if (!seen.has(id)) this.chars.delete(id)
+    for (const c of this.chars.values()) {
+      if (seen.has(c.id) || c.leaving) continue
+      if (!c.info.parentId) {
+        this.chars.delete(c.id)
+        continue
+      }
+      c.leaving = true
+      this.goTo(c, this.pickSlot(c, slotsFor('lobby', 'entrance')))
+      c.emote = null
+      this.onAction(c.info, { kind: 'leave' })
+    }
+  }
+
+  private spawn(info: AgentInfo, now: number): void {
+    const accent = [...this.chars.values()].reduce((m, c) => Math.max(m, c.accent + 1), 0)
+    const c: Character = {
+      id: info.id,
+      name: info.name,
+      accent,
+      info,
+      statusSince: now,
+      lastChange: now,
+      x: 0,
+      y: 0,
+      nx: 0,
+      ny: 0,
+      progress: 0,
+      dir: 'down',
+      step: 0,
+      path: [],
+      action: { kind: 'idle', key: '' },
+      slot: null,
+      arrived: true,
+      dwellUntil: 0,
+      emote: null,
+      emoteUntil: 0,
+      funUntil: 0,
+      blockedSince: 0,
+      leaving: false
+    }
+    const start = info.parentId
+      ? this.pickSlot(c, slotsFor('lobby', 'entrance'))
+      : { x: ROOM_W + 4 + (accent % 3), y: ROOM_H + 2, dir: 'down' as Dir, tag: '' }
+    c.x = c.nx = start.x
+    c.y = c.ny = start.y
+    this.chars.set(info.id, c)
+    if (info.parentId) {
+      c.dir = 'up'
+      c.dwellUntil = now + ARRIVE_PAUSE_MS
+      c.action = { kind: 'arrive', key: 'arrive' }
+      this.onAction(info, { kind: 'arrive' })
+    }
   }
 
   private moving(c: Character): boolean {
@@ -171,10 +246,9 @@ export class WorldEngine {
     const sx = c.nx
     const sy = c.ny
     if (sx === gx && sy === gy) return []
-    const prev = new Map<number, number>()
     const idx = (x: number, y: number): number => y * COLS + x
+    const prev = new Map<number, number>([[idx(sx, sy), -1]])
     const queue: [number, number][] = [[sx, sy]]
-    prev.set(idx(sx, sy), -1)
     while (queue.length) {
       const [x, y] = queue.shift()!
       if (x === gx && y === gy) break
@@ -186,7 +260,7 @@ export class WorldEngine {
       ]) {
         const nx = x + dx
         const ny = y + dy
-        if (!isWalkable(nx, ny) || prev.has(idx(nx, ny))) continue
+        if (prev.has(idx(nx, ny)) || !canStep(x, nx, ny)) continue
         prev.set(idx(nx, ny), idx(x, y))
         queue.push([nx, ny])
       }
@@ -199,50 +273,62 @@ export class WorldEngine {
     return path
   }
 
-  private pickSlot(c: Character, station: StationId): Slot {
+  private pickSlot(c: Character, slots: Slot[], random = false): Slot {
     const taken = [...this.chars.values()].filter((o) => o !== c).map((o) => o.slot)
-    return (
-      STATIONS[station].find((s) => !taken.some((t) => t && t.x === s.x && t.y === s.y)) ??
-      STATIONS[station][0]
-    )
+    const free = slots.filter((s) => !taken.some((t) => t && t.x === s.x && t.y === s.y))
+    const pool = free.length ? free : slots
+    return random ? pool[Math.floor(Math.random() * pool.length)] : pool[0]
+  }
+
+  private goTo(c: Character, slot: Slot): void {
+    c.slot = slot
+    c.path = this.findPath(c, slot.x, slot.y)
+    c.arrived = false
   }
 
   private commit(c: Character, action: WorldAction, now: number): void {
     c.action = { ...action, key: keyOf(action) }
-    c.station =
-      action.kind === 'tool'
-        ? stationForTool(action.tool!)
-        : action.kind === 'think'
-          ? 'think'
-          : action.kind === 'approval'
-            ? 'approval'
-            : null
-    c.slot = c.station ? this.pickSlot(c, c.station) : null
-    c.path = c.slot ? this.findPath(c, c.slot.x, c.slot.y) : []
-    c.arrived = false
-    c.dwellUntil = now + 600
     c.emote = action.kind === 'approval' ? '!' : null
     c.emoteUntil = 0
-    if (action.kind === 'done' || action.kind === 'failed') {
-      c.emote = action.kind === 'done' ? '♪' : '?'
-      c.emoteUntil = now + 3000
-      c.nextWander = now + 3000
+    c.dwellUntil = now + 600
+    const station: [RoomId, StationId] | null =
+      action.kind === 'tool'
+        ? [c.info.team, stationForTool(action.tool!)]
+        : action.kind === 'think'
+          ? [c.info.team, 'think']
+          : action.kind === 'approval'
+            ? ['lobby', 'approval']
+            : null
+    if (station) {
+      this.goTo(c, this.pickSlot(c, slotsFor(...station)))
+    } else {
+      c.slot = null
+      c.path = []
+      c.arrived = true
+      c.funUntil = now
+      if (action.kind === 'done' || action.kind === 'failed') {
+        c.emote = action.kind === 'done' ? '♪' : '?'
+        c.emoteUntil = now + 2500
+        c.funUntil = now + 2500
+      }
     }
     this.onAction(c.info, action)
   }
 
   private update(dt: number, now: number): void {
-    for (const c of this.chars.values()) {
-      const want = desiredAction(c.info)
-      const key = keyOf(want)
-      if (key !== c.action.key) {
-        const urgent = URGENT.includes(want.kind)
-        const thinkingTooSoon = want.kind === 'think' && now - c.statusSince < THINK_DEBOUNCE_MS
-        if (urgent || (!thinkingTooSoon && now >= c.dwellUntil)) this.commit(c, want, now)
+    for (const c of [...this.chars.values()]) {
+      if (!c.leaving) {
+        const want = desiredAction(c.info)
+        const key = keyOf(want)
+        if (key !== c.action.key) {
+          const urgent = URGENT.includes(want.kind) && c.action.kind !== 'arrive'
+          const thinkingTooSoon = want.kind === 'think' && now - c.statusSince < THINK_DEBOUNCE_MS
+          if (urgent || (!thinkingTooSoon && now >= c.dwellUntil)) this.commit(c, want, now)
+        }
       }
 
       if (this.moving(c)) {
-        c.progress += dt * TILES_PER_SEC
+        c.progress += dt * (c.path.length >= RUN_AFTER_TILES ? RUN_SPEED : WALK_SPEED)
         if (c.progress >= 1) {
           c.x = c.nx
           c.y = c.ny
@@ -253,7 +339,10 @@ export class WorldEngine {
 
       if (!this.moving(c) && c.path.length) {
         const [tx, ty] = c.path[0]
-        if (!this.occupied(tx, ty, c)) {
+        const blocked = this.occupied(tx, ty, c)
+        if (blocked && !c.blockedSince) c.blockedSince = now
+        if (!blocked || now - c.blockedSince > UNBLOCK_AFTER_MS) {
+          c.blockedSince = 0
           c.path.shift()
           c.dir = tx > c.x ? 'right' : tx < c.x ? 'left' : ty > c.y ? 'down' : 'up'
           c.nx = tx
@@ -261,14 +350,19 @@ export class WorldEngine {
         }
       }
 
-      if (!this.moving(c) && !c.path.length && c.slot && !c.arrived) {
+      if (!this.moving(c) && !c.path.length && !c.arrived) {
         c.arrived = true
-        c.dir = c.slot.dir
+        if (c.slot) c.dir = c.slot.dir
+        if (c.leaving) {
+          this.chars.delete(c.id)
+          continue
+        }
         c.dwellUntil = Math.max(c.dwellUntil, now + STATION_DWELL_MS)
         if (c.action.kind === 'think') c.emote = '…'
+        if (OFF_DUTY.includes(c.action.kind)) c.funUntil = now + 6000 + Math.random() * 8000
       }
 
-      if (WANDERS.includes(c.action.kind)) this.wander(c, now)
+      if (!c.leaving && OFF_DUTY.includes(c.action.kind)) this.hangOut(c, now)
       if (c.emote && c.emoteUntil && now > c.emoteUntil) {
         c.emote = null
         c.emoteUntil = 0
@@ -276,69 +370,124 @@ export class WorldEngine {
     }
   }
 
-  private wander(c: Character, now: number): void {
-    if (now - c.lastChange > SLEEP_AFTER_MS) {
+  private hangOut(c: Character, now: number): void {
+    if (now - c.lastChange > SLEEP_AFTER_MS && c.arrived) {
       c.emote = 'z'
       c.emoteUntil = 0
       return
     }
     if (c.emote === 'z') c.emote = null
-    if (this.moving(c) || c.path.length || now < c.nextWander) return
-    c.nextWander = now + 1500 + Math.random() * 3000
-    if (Math.random() < 0.4) {
+    if (this.moving(c) || c.path.length || !c.arrived || now < c.funUntil) return
+    if (Math.random() < 0.65) {
+      this.goTo(c, this.pickSlot(c, slotsFor('hangout', 'fun'), true))
+    } else {
+      const tiles = floorTiles('hangout').filter(([x, y]) => !this.occupied(x, y, c))
+      const [x, y] = tiles[Math.floor(Math.random() * tiles.length)]
       const dirs: Dir[] = ['down', 'up', 'left', 'right']
-      c.dir = dirs[Math.floor(Math.random() * 4)]
-      return
+      this.goTo(c, { x, y, dir: dirs[Math.floor(Math.random() * 4)], tag: '' })
     }
-    const options: [number, number][] = []
-    for (let y = 0; y < ROWS; y++)
-      for (let x = 0; x < COLS; x++) {
-        const d = Math.abs(x - c.x) + Math.abs(y - c.y)
-        if (d > 0 && d <= 3 && isWalkable(x, y) && !this.occupied(x, y, c)) options.push([x, y])
-      }
-    if (!options.length) return
-    const [gx, gy] = options[Math.floor(Math.random() * options.length)]
-    c.path = this.findPath(c, gx, gy)
+  }
+
+  private focusRoom(): RoomId {
+    let best: Character | undefined
+    for (const c of this.chars.values()) {
+      const busy = !OFF_DUTY.includes(c.action.kind)
+      const bestBusy = best && !OFF_DUTY.includes(best.action.kind)
+      if (!best || (busy && !bestBusy) || (busy === bestBusy && c.statusSince > best.statusSince))
+        best = c
+    }
+    if (!best) return 'hangout'
+    const r = roomAtTile(best.nx, best.ny)
+    return r.kind === 'garden' ? 'lobby' : r.id
+  }
+
+  private updateCamera(dt: number): void {
+    const target =
+      this.mode.mode === 'map'
+        ? null
+        : this.mode.mode === 'room'
+          ? this.mode.room
+          : this.focusRoom()
+    if (target !== this.shownRoom) {
+      this.shownRoom = target
+      this.onRoom(target)
+    }
+    const goal = target ? roomRect(target) : FULL_MAP
+    const k = 1 - Math.exp(-dt * 9)
+    for (const key of ['x', 'y', 'w', 'h'] as const) {
+      this.cam[key] += (goal[key] - this.cam[key]) * k
+      if (Math.abs(goal[key] - this.cam[key]) < 0.3) this.cam[key] = goal[key]
+    }
   }
 
   private draw(now: number): void {
-    const ctx = this.ctx
+    const ctx = this.world
     const pal = this.palette
-    const active = new Set<StationId>()
+    const active = new Map<string, number>()
     for (const c of this.chars.values()) {
-      if (c.arrived && c.action.kind === 'tool' && c.station) active.add(c.station)
+      if (!c.arrived || !c.slot?.tag) continue
+      if (c.action.kind === 'tool' || OFF_DUTY.includes(c.action.kind)) {
+        active.set(c.slot.tag, (active.get(c.slot.tag) ?? 0) + 1)
+      }
     }
-    drawRoom(ctx, pal, now, active)
+    drawOffice(ctx, pal, now, active)
 
-    const sorted = [...this.chars.values()].sort(
-      (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
+    type Sprite = { y: number; draw: () => void }
+    const sprites: Sprite[] = [
+      {
+        y: BOSS.y,
+        draw: () =>
+          ctx.drawImage(bake('down', SPRITES.down, pal, pal.boss), BOSS.x * TILE, BOSS.y * TILE - 4)
+      }
+    ]
+    for (const c of this.chars.values()) {
+      const fy = c.y + (c.ny - c.y) * c.progress
+      sprites.push({ y: fy, draw: () => this.drawCharacter(c, now) })
+    }
+    sprites.sort((a, b) => a.y - b.y).forEach((s) => s.draw())
+
+    const v = this.view
+    v.imageSmoothingEnabled = false
+    v.drawImage(
+      ctx.canvas,
+      this.cam.x,
+      this.cam.y,
+      this.cam.w,
+      this.cam.h,
+      0,
+      0,
+      v.canvas.width,
+      v.canvas.height
     )
-    for (const c of sorted) {
-      const px = Math.round((c.x + (c.nx - c.x) * c.progress) * TILE)
-      const working = c.arrived && c.action.kind === 'tool'
-      const bob = working && Math.floor(now / 250) % 2 ? -1 : 0
-      const py = Math.round((c.y + (c.ny - c.y) * c.progress) * TILE) - 4 + bob
+  }
 
-      const stepping = this.moving(c) && c.progress > 0.2 && c.progress < 0.8
-      const accent = pal.accents[c.accent % pal.accents.length]
-      let sprite: HTMLCanvasElement
-      if (c.dir === 'down' || c.dir === 'up') {
-        sprite = stepping
-          ? bake(`${c.dir}Step`, SPRITES[`${c.dir}Step`], pal, accent, c.step === 1)
-          : bake(c.dir, SPRITES[c.dir], pal, accent)
-      } else {
-        const name = stepping ? 'leftStep' : 'left'
-        sprite = bake(name, SPRITES[name], pal, accent, c.dir === 'right')
-      }
-      ctx.drawImage(sprite, px, py)
+  private drawCharacter(c: Character, now: number): void {
+    const ctx = this.world
+    const pal = this.palette
+    const px = Math.round((c.x + (c.nx - c.x) * c.progress) * TILE)
+    const working = c.arrived && c.action.kind === 'tool'
+    const bob = working && Math.floor(now / 250) % 2 ? -1 : 0
+    const py = Math.round((c.y + (c.ny - c.y) * c.progress) * TILE) - 4 + bob
+    const stepping = this.moving(c) && c.progress > 0.2 && c.progress < 0.8
+    const accent = pal.accents[c.accent % pal.accents.length]
 
-      if (c.emote) {
-        const lift = c.emote === '!' && Math.floor(now / 200) % 2 ? 1 : 0
-        const bx = px + 1
-        const by = py - 13 - lift
-        ctx.drawImage(bake('bubble', SPRITES.bubble, pal), bx, by)
-        ctx.drawImage(bake(`emote${c.emote}`, EMOTES[c.emote], pal), bx + 3, by + 1)
-      }
+    let sprite: HTMLCanvasElement
+    if (c.dir === 'down' || c.dir === 'up') {
+      sprite = stepping
+        ? bake(`${c.dir}Step`, SPRITES[`${c.dir}Step`], pal, accent, c.step === 1)
+        : bake(c.dir, SPRITES[c.dir], pal, accent)
+    } else {
+      const name = stepping ? 'leftStep' : 'left'
+      sprite = bake(name, SPRITES[name], pal, accent, c.dir === 'right')
+    }
+    ctx.drawImage(sprite, px, py)
+
+    if (c.emote) {
+      const lift = c.emote === '!' && Math.floor(now / 200) % 2 ? 1 : 0
+      const bx = px + 1
+      const by = py - 13 - lift
+      ctx.drawImage(bake('bubble', SPRITES.bubble, pal), bx, by)
+      ctx.drawImage(bake(`emote${c.emote}`, EMOTES[c.emote], pal), bx + 3, by + 1)
     }
   }
 }

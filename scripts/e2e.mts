@@ -11,11 +11,12 @@ await page.setViewportSize({ width: 1200, height: 800 })
 await page.waitForSelector('.agent-card')
 await page.screenshot({ path: `${shots}/1-idle.png` })
 
-async function runTask(page: Page, prompt: string, decide: string, tag: string): Promise<void> {
+async function runTask(page: Page, prompt: string, decide: string, tag: string): Promise<string[]> {
   const before = await page.locator('.entry.result').count()
   await page.fill('.composer textarea', prompt)
   await page.click('button:has-text("Send task")')
   let shotTaken = false
+  const said = new Set<string>()
   const deadline = Date.now() + 180_000
   while (Date.now() < deadline) {
     if (
@@ -23,6 +24,7 @@ async function runTask(page: Page, prompt: string, decide: string, tag: string):
       (await page.locator('button:has-text("Send task")').count())
     )
       break
+    said.add((await page.locator('.gb-textbox').innerText()).replace(/\s+/g, ' ').trim())
     if (await page.locator('.approval').isVisible()) {
       if (!shotTaken) {
         await page.screenshot({ path: `${shots}/${tag}-approval.png` })
@@ -38,6 +40,7 @@ async function runTask(page: Page, prompt: string, decide: string, tag: string):
   console.log(`[${tag}] status: ${await page.locator('.status-pill').innerText()}`)
   console.log(`[${tag}] result: ${await page.locator('.entry.result').last().innerText()}`)
   await page.screenshot({ path: `${shots}/${tag}-done.png` })
+  return [...said]
 }
 
 await runTask(
@@ -47,6 +50,14 @@ await runTask(
   '2'
 )
 await runTask(page, 'Now delete notes.md using rm.', '.approval button:text-is("Deny")', '3')
+
+const subSaid = await runTask(
+  page,
+  'Use the Explore subagent to find what files exist in this directory and report back in one line.',
+  '.gb-menu button:text-is("YES")',
+  '5'
+)
+console.log('[5] world said:', subSaid.filter((t) => /joined|clocked|EXPLORER/.test(t)).join(' | '))
 
 await page.fill('.composer textarea', 'Run `sleep 30` in bash, then say hi.')
 await page.click('button:has-text("Send task")')

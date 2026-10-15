@@ -40,8 +40,8 @@ function App(): React.JSX.Element {
   const [state, resync] = useCrew()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const { agent, log, permission, rateLimit } = state
-  const agents = useMemo(() => (agent ? [agent] : []), [agent])
+  const { agent, subagents, log, permission, rateLimit } = state
+  const agents = useMemo(() => (agent ? [agent, ...subagents] : []), [agent, subagents])
   const decide = useCallback(
     (d: PermissionDecision) => {
       if (permission) window.api.respond(permission.id, d)

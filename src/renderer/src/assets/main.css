@@ -557,6 +557,7 @@ button.link {
 }
 .gb-canvas {
   display: block;
+  cursor: zoom-out;
   width: 480px;
   height: 336px;
   image-rendering: pixelated;
@@ -651,4 +652,32 @@ button.link {
 }
 .gb-select:hover:not(:disabled) {
   background: #8f8f9b;
+}
+
+.gb-canvas.zoomable {
+  cursor: zoom-in;
+}
+.gb-labels {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 336px;
+  pointer-events: none;
+}
+.gb-label {
+  position: absolute;
+  margin: 4px 0 0 6px;
+  padding: 2px 4px;
+  font:
+    8px 'Press Start 2P',
+    var(--mono);
+  color: var(--gb0);
+  background: var(--gb3);
+  opacity: 0.85;
+  text-transform: uppercase;
+}
+.gb-footer {
+  gap: 8px;
+}
+.gb-brand {
+  margin-right: auto;
 }

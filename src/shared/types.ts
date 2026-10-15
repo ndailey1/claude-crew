@@ -1,6 +1,8 @@
 export type AgentStatus =
   'idle' | 'thinking' | 'running_tool' | 'waiting_approval' | 'done' | 'failed'
 
+export type TeamId = 'engineering' | 'research' | 'product' | 'ops' | 'design'
+
 export interface ToolRef {
   name: string
   summary: string
@@ -17,6 +19,8 @@ export interface AgentInfo {
   running: boolean
   tool: ToolRef | null
   activity: string
+  team: TeamId
+  parentId: string | null
 }
 
 export interface PermissionRequest {
@@ -24,6 +28,8 @@ export interface PermissionRequest {
   toolName: string
   input: Record<string, unknown>
   canAlwaysAllow: boolean
+  agentId: string
+  agentName: string
 }
 
 export interface RateLimit {
@@ -51,6 +57,7 @@ export type LogEntry =
 
 export type AgentEvent =
   | { type: 'agent'; agent: AgentInfo }
+  | { type: 'subagents'; subagents: AgentInfo[] }
   | { type: 'log'; entry: LogEntry }
   | { type: 'permission'; request: PermissionRequest | null }
   | { type: 'rate_limit'; rateLimit: RateLimit }

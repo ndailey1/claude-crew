@@ -7,7 +7,12 @@ import type {
 } from '../shared/types'
 
 interface CrewApi {
-  snapshot(): Promise<{ agent: AgentInfo; log: LogEntry[]; permission: PermissionRequest | null }>
+  snapshot(): Promise<{
+    agent: AgentInfo
+    subagents: AgentInfo[]
+    log: LogEntry[]
+    permission: PermissionRequest | null
+  }>
   run(prompt: string): Promise<void>
   stop(): Promise<void>
   reset(): Promise<void>
