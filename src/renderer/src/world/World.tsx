@@ -51,15 +51,71 @@ interface Props {
   onDecide: (decision: PermissionDecision) => void
 }
 
+function TypedText({ text, showMore }: { text: string; showMore: boolean }): React.JSX.Element {
+  const [shown, setShown] = useState(0)
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setShown((n) => {
+        if (n >= text.length) clearInterval(timer)
+        return Math.min(n + 1, text.length)
+      })
+    }, 28)
+    return () => clearInterval(timer)
+  }, [text])
+
+  const [line1, line2 = ''] = text.slice(0, shown).split('\n')
+  return (
+    <div className="gb-textbox" aria-live="polite">
+      <p>{line1}</p>
+      <p>{line2}</p>
+      {showMore && shown >= text.length && <span className="gb-more" />}
+    </div>
+  )
+}
+
+function YesNoMenu({ onDecide }: { onDecide: (d: PermissionDecision) => void }): React.JSX.Element {
+  const [cursor, setCursor] = useState<0 | 1>(0)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.target instanceof HTMLTextAreaElement) return
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault()
+        setCursor((c) => (c === 0 ? 1 : 0))
+      } else if (e.key === 'Enter' || e.key === 'z') {
+        e.preventDefault()
+        onDecide(cursor === 0 ? 'allow' : 'deny')
+      } else if (e.key === 'x' || e.key === 'Escape') {
+        onDecide('deny')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [cursor, onDecide])
+
+  return (
+    <div className="gb-menu" role="menu">
+      {(['YES', 'NO'] as const).map((label, i) => (
+        <button
+          key={label}
+          role="menuitem"
+          className={cursor === i ? 'selected' : ''}
+          onMouseEnter={() => setCursor(i as 0 | 1)}
+          onClick={() => onDecide(i === 0 ? 'allow' : 'deny')}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function World({ agents, permission, onDecide }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<WorldEngine | null>(null)
   const [message, setMessage] = useState('')
-  const [shown, setShown] = useState(0)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
-  const [cursor, setCursor] = useState<0 | 1>(0)
-  const cursorRef = useRef<0 | 1>(0)
-  cursorRef.current = cursor
   const palette = PALETTES[paletteIdx]
 
   useEffect(() => {
@@ -85,38 +141,6 @@ export function World({ agents, permission, onDecide }: Props): React.JSX.Elemen
     }
   }, [palette, paletteIdx])
 
-  useEffect(() => {
-    setShown(0)
-    const timer = setInterval(() => {
-      setShown((n) => {
-        if (n >= message.length) clearInterval(timer)
-        return n + 1
-      })
-    }, 28)
-    return () => clearInterval(timer)
-  }, [message])
-
-  useEffect(() => {
-    setCursor(0)
-    if (!permission) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLTextAreaElement) return
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault()
-        setCursor((c) => (c === 0 ? 1 : 0))
-      } else if (e.key === 'Enter' || e.key === 'z') {
-        e.preventDefault()
-        onDecide(cursorRef.current === 0 ? 'allow' : 'deny')
-      } else if (e.key === 'x' || e.key === 'Escape') {
-        onDecide('deny')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [permission, onDecide])
-
-  const done = shown >= message.length
-  const [line1, line2 = ''] = message.slice(0, shown).split('\n')
   const running = agents.some((a) => a.running)
   const [s0, s1, s2, s3] = palette.shades
 
@@ -139,26 +163,8 @@ export function World({ agents, permission, onDecide }: Props): React.JSX.Elemen
           }
         >
           <canvas ref={canvasRef} className="gb-canvas" />
-          {permission && (
-            <div className="gb-menu" role="menu">
-              {(['YES', 'NO'] as const).map((label, i) => (
-                <button
-                  key={label}
-                  role="menuitem"
-                  className={cursor === i ? 'selected' : ''}
-                  onMouseEnter={() => setCursor(i as 0 | 1)}
-                  onClick={() => onDecide(i === 0 ? 'allow' : 'deny')}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="gb-textbox" aria-live="polite">
-            <p>{line1}</p>
-            <p>{line2}</p>
-            {done && !permission && <span className="gb-more">▼</span>}
-          </div>
+          {permission && <YesNoMenu key={permission.id} onDecide={onDecide} />}
+          <TypedText key={message} text={message} showMore={!permission} />
         </div>
       </div>
       <div className="gb-footer">
