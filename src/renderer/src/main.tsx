@@ -1,3 +1,4 @@
+import '@fontsource/press-start-2p'
 import './assets/main.css'
 
 import { StrictMode } from 'react'

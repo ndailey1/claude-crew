@@ -9,41 +9,6 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
   failed: 'Failed'
 }
 
-// 10x10 pixel sprite: . empty, # body, o eye, = mouth
-const SPRITE = [
-  '....##....',
-  '....##....',
-  '.########.',
-  '.#oo##oo#.',
-  '.#oo##oo#.',
-  '.########.',
-  '.##====##.',
-  '.########.',
-  '..#....#..',
-  '.##....##.'
-]
-
-function Sprite(): React.JSX.Element {
-  return (
-    <svg className="sprite" viewBox="0 0 10 10" shapeRendering="crispEdges" aria-hidden>
-      {SPRITE.flatMap((row, y) =>
-        [...row].map((c, x) =>
-          c === '.' ? null : (
-            <rect
-              key={`${x}-${y}`}
-              x={x}
-              y={y}
-              width={1}
-              height={1}
-              className={`px-${c === '#' ? 'body' : c === 'o' ? 'eye' : 'mouth'}`}
-            />
-          )
-        )
-      )}
-    </svg>
-  )
-}
-
 interface Props {
   agent: AgentInfo
   busy: boolean
@@ -62,9 +27,6 @@ export function AgentCard({
   return (
     <section className={`agent-card status-${agent.status}`}>
       <div className="agent-head">
-        <div className="sprite-frame">
-          <Sprite />
-        </div>
         <div>
           <h2>{agent.name}</h2>
           <div className="role">{agent.role}</div>

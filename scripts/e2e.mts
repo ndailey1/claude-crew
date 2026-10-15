@@ -11,12 +11,7 @@ await page.setViewportSize({ width: 1200, height: 800 })
 await page.waitForSelector('.agent-card')
 await page.screenshot({ path: `${shots}/1-idle.png` })
 
-async function runTask(
-  page: Page,
-  prompt: string,
-  decide: 'Allow' | 'Deny',
-  tag: string
-): Promise<void> {
+async function runTask(page: Page, prompt: string, decide: string, tag: string): Promise<void> {
   const before = await page.locator('.entry.result').count()
   await page.fill('.composer textarea', prompt)
   await page.click('button:has-text("Send task")')
@@ -36,7 +31,7 @@ async function runTask(
       console.log(
         `[${tag}] approval: ${await page.locator('.approval-head').innerText()} -> ${decide}`
       )
-      await page.click(`.approval button:text-is("${decide}")`)
+      await page.click(decide)
     }
     await page.waitForTimeout(300)
   }
@@ -48,10 +43,10 @@ async function runTask(
 await runTask(
   page,
   'Create notes.md with a 3-item checklist for launching a product, then show me the directory listing.',
-  'Allow',
+  '.gb-menu button:text-is("YES")',
   '2'
 )
-await runTask(page, 'Now delete notes.md using rm.', 'Deny', '3')
+await runTask(page, 'Now delete notes.md using rm.', '.approval button:text-is("Deny")', '3')
 
 await page.fill('.composer textarea', 'Run `sleep 30` in bash, then say hi.')
 await page.click('button:has-text("Send task")')
@@ -68,6 +63,8 @@ console.log(
   await page.locator('.entry').last().innerText()
 )
 await page.screenshot({ path: `${shots}/4-stopped.png` })
+
+console.log('[world] textbox:', await page.locator('.gb-textbox').innerText())
 
 const texts = await page.locator('.entry.text .prose').allInnerTexts()
 console.log('[final agent text]', texts.at(-1))

@@ -5,6 +5,7 @@ import type {
   AgentEvent,
   AgentInfo,
   AgentStatus,
+  ToolRef,
   LogEntry,
   PermissionDecision,
   PermissionRequest
@@ -69,6 +70,7 @@ export class AgentSession {
       sessionId: null,
       status: 'idle',
       running: false,
+      tool: null,
       activity: 'Waiting for a task'
     }
   }
@@ -162,7 +164,11 @@ export class AgentSession {
           }
     )
     if (decision === 'deny') this.setStatus('thinking', 'Action denied')
-    else this.setStatus('running_tool', `Running ${p.request.toolName}`)
+    else
+      this.setStatus('running_tool', `Running ${p.request.toolName}`, {
+        name: p.request.toolName,
+        summary: summarizeToolInput(p.request.input)
+      })
   }
 
   private requestPermission(
@@ -183,7 +189,10 @@ export class AgentSession {
         this.clearPending({ behavior: 'deny', message: 'Aborted' })
       )
       this.emit({ type: 'permission', request })
-      this.setStatus('waiting_approval', `Needs approval: ${toolName}`)
+      this.setStatus('waiting_approval', `Needs approval: ${toolName}`, {
+        name: toolName,
+        summary: summarizeToolInput(input)
+      })
     })
   }
 
@@ -211,7 +220,10 @@ export class AgentSession {
             const input = (block.input ?? {}) as Record<string, unknown>
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
-            this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`)
+            this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
+              name: block.name,
+              summary
+            })
           }
         }
         break
@@ -268,8 +280,8 @@ export class AgentSession {
     this.emit({ type: 'log', entry })
   }
 
-  private setStatus(status: AgentStatus, activity: string): void {
-    this.update({ status, activity })
+  private setStatus(status: AgentStatus, activity: string, tool: ToolRef | null = null): void {
+    this.update({ status, activity, tool })
   }
 
   private update(patch: Partial<AgentInfo>): void {

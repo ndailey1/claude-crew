@@ -14,9 +14,9 @@ function send(event: AgentEvent): void {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 860,
+    width: 1240,
+    height: 900,
+    minWidth: 1080,
     minHeight: 560,
     show: false,
     backgroundColor: '#0d1117',

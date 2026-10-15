@@ -1,6 +1,11 @@
 export type AgentStatus =
   'idle' | 'thinking' | 'running_tool' | 'waiting_approval' | 'done' | 'failed'
 
+export interface ToolRef {
+  name: string
+  summary: string
+}
+
 export interface AgentInfo {
   id: string
   name: string
@@ -10,6 +15,7 @@ export interface AgentInfo {
   sessionId: string | null
   status: AgentStatus
   running: boolean
+  tool: ToolRef | null
   activity: string
 }
 

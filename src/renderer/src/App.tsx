@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
 import { AgentCard } from './components/AgentCard'
 import { Feed } from './components/Feed'
 import { ApprovalPanel } from './components/ApprovalPanel'
-import type { RateLimit } from '../../shared/types'
+import { World } from './world/World'
+import type { PermissionDecision, RateLimit } from '../../shared/types'
 
 function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.Element {
   if (!rateLimit) return <div className="usage muted">Plan usage: no data yet</div>
@@ -40,6 +41,13 @@ function App(): React.JSX.Element {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const { agent, log, permission, rateLimit } = state
+  const agents = useMemo(() => (agent ? [agent] : []), [agent])
+  const decide = useCallback(
+    (d: PermissionDecision) => {
+      if (permission) window.api.respond(permission.id, d)
+    },
+    [permission]
+  )
 
   if (!agent) return <div className="loading">Connecting to crew…</div>
 
@@ -84,6 +92,7 @@ function App(): React.JSX.Element {
 
       <main className="layout">
         <aside className="sidebar">
+          <World agents={agents} permission={permission} onDecide={decide} />
           <AgentCard
             agent={agent}
             busy={busy}
@@ -98,12 +107,7 @@ function App(): React.JSX.Element {
 
         <section className="console">
           <Feed log={log} />
-          {permission && (
-            <ApprovalPanel
-              request={permission}
-              onDecide={(d) => window.api.respond(permission.id, d)}
-            />
-          )}
+          {permission && <ApprovalPanel request={permission} onDecide={decide} />}
           <form
             className="composer"
             onSubmit={(e) => {

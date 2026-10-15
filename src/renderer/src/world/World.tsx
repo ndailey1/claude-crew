@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from 'react'
+import type { AgentInfo, PermissionDecision, PermissionRequest } from '../../../shared/types'
+import { WorldEngine, type WorldAction } from './engine'
+import { PALETTES } from './palette'
+
+const PALETTE_KEY = 'crew.palette'
+const LINE_CHARS = 26
+
+function toolLabel(tool = 'TOOL'): string {
+  return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
+}
+
+function shorten(summary?: string): string {
+  if (!summary) return ''
+  const line = summary.split('\n')[0].trim()
+  const isPath = /^[~/]/.test(line) && !line.includes(' ')
+  const text = isPath ? line.split('/').filter(Boolean).pop()! : line
+  return text.length > LINE_CHARS ? `${text.slice(0, LINE_CHARS - 3)}...` : text
+}
+
+function dialogue(agent: AgentInfo, action: WorldAction): string {
+  const name = agent.name.toUpperCase()
+  switch (action.kind) {
+    case 'idle':
+      return `${name} is waiting\nfor orders.`
+    case 'think':
+      return `${name} is thinking...`
+    case 'tool':
+      return `${name} used ${toolLabel(action.tool)}!\n${shorten(action.summary)}`
+    case 'approval':
+      return `${name} wants to use\n${toolLabel(action.tool)}! Allow it?`
+    case 'done':
+      return `${name} finished\nthe task!`
+    case 'failed':
+      return `${name} fainted!\nThe task failed.`
+  }
+}
+
+function loadPalette(): number {
+  try {
+    const i = Number(localStorage.getItem(PALETTE_KEY))
+    return Number.isInteger(i) && i >= 0 && i < PALETTES.length ? i : 0
+  } catch {
+    return 0
+  }
+}
+
+interface Props {
+  agents: AgentInfo[]
+  permission: PermissionRequest | null
+  onDecide: (decision: PermissionDecision) => void
+}
+
+export function World({ agents, permission, onDecide }: Props): React.JSX.Element {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const engineRef = useRef<WorldEngine | null>(null)
+  const [message, setMessage] = useState('')
+  const [shown, setShown] = useState(0)
+  const [paletteIdx, setPaletteIdx] = useState(loadPalette)
+  const [cursor, setCursor] = useState<0 | 1>(0)
+  const cursorRef = useRef<0 | 1>(0)
+  cursorRef.current = cursor
+  const palette = PALETTES[paletteIdx]
+
+  useEffect(() => {
+    const engine = new WorldEngine(canvasRef.current!, (agent, action) =>
+      setMessage(dialogue(agent, action))
+    )
+    engineRef.current = engine
+    engine.start()
+    if (location.hash.includes('debug')) Object.assign(window, { __crewWorld: engine })
+    return () => engine.stop()
+  }, [])
+
+  useEffect(() => {
+    engineRef.current?.sync(agents)
+  }, [agents])
+
+  useEffect(() => {
+    engineRef.current?.setPalette(palette)
+    try {
+      localStorage.setItem(PALETTE_KEY, String(paletteIdx))
+    } catch {
+      // storage unavailable; palette just won't persist
+    }
+  }, [palette, paletteIdx])
+
+  useEffect(() => {
+    setShown(0)
+    const timer = setInterval(() => {
+      setShown((n) => {
+        if (n >= message.length) clearInterval(timer)
+        return n + 1
+      })
+    }, 28)
+    return () => clearInterval(timer)
+  }, [message])
+
+  useEffect(() => {
+    setCursor(0)
+    if (!permission) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.target instanceof HTMLTextAreaElement) return
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault()
+        setCursor((c) => (c === 0 ? 1 : 0))
+      } else if (e.key === 'Enter' || e.key === 'z') {
+        e.preventDefault()
+        onDecide(cursorRef.current === 0 ? 'allow' : 'deny')
+      } else if (e.key === 'x' || e.key === 'Escape') {
+        onDecide('deny')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [permission, onDecide])
+
+  const done = shown >= message.length
+  const [line1, line2 = ''] = message.slice(0, shown).split('\n')
+  const running = agents.some((a) => a.running)
+  const [s0, s1, s2, s3] = palette.shades
+
+  return (
+    <div className="gb-shell">
+      <div className="gb-bezel">
+        <div className="gb-power">
+          <span className={`gb-led ${running ? 'on' : ''}`} />
+          {running ? 'WORKING' : 'POWER'}
+        </div>
+        <div
+          className="gb-screen"
+          style={
+            {
+              '--gb0': s0,
+              '--gb1': s1,
+              '--gb2': s2,
+              '--gb3': s3
+            } as React.CSSProperties
+          }
+        >
+          <canvas ref={canvasRef} className="gb-canvas" />
+          {permission && (
+            <div className="gb-menu" role="menu">
+              {(['YES', 'NO'] as const).map((label, i) => (
+                <button
+                  key={label}
+                  role="menuitem"
+                  className={cursor === i ? 'selected' : ''}
+                  onMouseEnter={() => setCursor(i as 0 | 1)}
+                  onClick={() => onDecide(i === 0 ? 'allow' : 'deny')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="gb-textbox" aria-live="polite">
+            <p>{line1}</p>
+            <p>{line2}</p>
+            {done && !permission && <span className="gb-more">▼</span>}
+          </div>
+        </div>
+      </div>
+      <div className="gb-footer">
+        <span className="gb-brand">Claude Crew</span>
+        <button
+          className="gb-select"
+          onClick={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
+          title="Change palette"
+        >
+          SELECT · {palette.name}
+        </button>
+      </div>
+    </div>
+  )
+}
