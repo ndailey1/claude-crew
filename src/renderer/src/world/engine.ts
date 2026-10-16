@@ -92,9 +92,11 @@ interface Camera {
   z: number
 }
 
-const WALK_SPEED = 5
-const RUN_SPEED = 8
-const CEO_SPEED = 6
+// Tiles per second.
+const WALK_SPEED = 6.5
+const RUN_SPEED = 10
+const SPRINT_SPEED = 14
+const CEO_SPEED = 7.5
 const RUN_AFTER_TILES = 5
 const THINK_DEBOUNCE_MS = 1500
 const STATION_DWELL_MS = 1000
@@ -643,6 +645,12 @@ export class WorldEngine {
     if (action.kind !== 'game') this.callbacks.onAction(c.info, action)
   }
 
+  // Urgent errands (asking the CEO for approval) are a sprint; long trips are a run.
+  private speedOf(c: Character): number {
+    if (c.action.kind === 'approval') return SPRINT_SPEED
+    return c.path.length >= RUN_AFTER_TILES ? RUN_SPEED : WALK_SPEED
+  }
+
   private advance(c: Character, dt: number, speed: number): void {
     if (!this.moving(c)) return
     c.progress += dt * speed
@@ -703,7 +711,7 @@ export class WorldEngine {
         if (!adjacent && next && (next.x !== c.slot?.x || next.y !== c.slot?.y)) this.goTo(c, next)
       }
 
-      this.advance(c, dt, c.path.length >= RUN_AFTER_TILES ? RUN_SPEED : WALK_SPEED)
+      this.advance(c, dt, this.speedOf(c))
 
       if (c.id === this.talking) {
         if (!this.moving(c)) c.dir = facingDir(c.x, c.y, this.ceo.x, this.ceo.y)
