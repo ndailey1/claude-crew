@@ -4,8 +4,10 @@ import {
   type AgentSnapshot,
   type Effort,
   type GitStatus,
+  type HandoffSpec,
   type ModelOption,
-  type PermissionDecision
+  type PermissionDecision,
+  type RuleSuggestion
 } from '../../../shared/types'
 import { loadModels } from '../models'
 import type { Palette } from '../world/palette'
@@ -13,6 +15,9 @@ import { ApprovalPanel } from './ApprovalPanel'
 import { Avatar } from './Avatar'
 import { STATUS_LABEL } from './status'
 import { Feed } from './Feed'
+import { HandoffPicker } from './HandoffPicker'
+import { ReviewButton } from './ReviewPanel'
+import { QueueNotice, UsageBadge } from './UsageBadge'
 
 const errorText = (err: unknown): string =>
   (err instanceof Error ? err.message : String(err)).replace(
@@ -23,7 +28,7 @@ const errorText = (err: unknown): string =>
 interface Props {
   snapshot: AgentSnapshot
   palette: Palette
-  onDecide: (decision: PermissionDecision) => void
+  onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
   tabs: React.ReactNode
   // Owned by App so unsent text and effort survive switching tabs.
   drafts: Record<string, string>
@@ -46,6 +51,8 @@ export function Comms({
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const error = failure?.id === agent.id ? failure.text : null
   const draft = drafts[agent.id] ?? ''
+  const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
+  const handoff = handoffs[agent.id] ?? null
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -100,8 +107,9 @@ export function Comms({
   const submit = async (): Promise<void> => {
     const prompt = draft.trim()
     if (!prompt) return
-    if (await attempt(() => window.api.run(agent.id, prompt, effort || undefined))) {
+    if (await attempt(() => window.api.run(agent.id, prompt, effort || undefined, handoff))) {
       setDrafts((d) => ({ ...d, [agent.id]: '' }))
+      setHandoffs((h) => ({ ...h, [agent.id]: null }))
     }
   }
 
@@ -160,7 +168,9 @@ export function Comms({
             </button>
           </div>
         )}
+        <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} />
         <div className="comms-actions">
+          {repo && <ReviewButton agentId={agent.id} agentName={agent.name} hasRepo busy={busy} />}
           {!repo && (
             <button
               disabled={busy}
@@ -189,6 +199,7 @@ export function Comms({
         </div>
       </div>
 
+      <QueueNotice agent={agent} />
       <Feed key={agent.id} log={log} name={agent.name} />
       {permission && <ApprovalPanel request={permission} onDecide={onDecide} />}
 
@@ -215,6 +226,11 @@ export function Comms({
               : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`
           }
           rows={3}
+        />
+        <HandoffPicker
+          agentId={agent.id}
+          value={handoff}
+          onChange={(v) => setHandoffs((h) => ({ ...h, [agent.id]: v }))}
         />
         <div className="composer-actions">
           {levels.length > 0 && (

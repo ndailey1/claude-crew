@@ -7,13 +7,17 @@ const clip = (text: string, max = 140): string => {
 }
 
 // Dock badge for pending approvals, plus notifications while the window isn't focused.
+// In away mode only budget stops and errors notify.
 export class Alerts {
   private names = new Map<string, string>()
   private pending = new Set<string>()
+  // The request each agent last notified about, so a growing queue doesn't repeat it.
+  private shown = new Map<string, string>()
 
   constructor(
     private window: () => BrowserWindow | null,
-    agents: AgentSnapshot[]
+    agents: AgentSnapshot[],
+    private away: () => boolean = () => false
   ) {
     this.remember(agents)
   }
@@ -30,20 +34,35 @@ export class Alerts {
       case 'permission':
         if (event.request) {
           this.pending.add(id)
+          if (this.shown.get(id) === event.request.id) return this.badge()
+          this.shown.set(id, event.request.id)
           const input = event.request.input
           const detail = String(input.command ?? input.file_path ?? input.url ?? '')
-          this.notify(
-            `${event.request.agentName} needs your approval`,
-            clip(`${event.request.toolName}${detail ? `: ${detail}` : ''}`),
-            id
-          )
-        } else this.pending.delete(id)
+          if (!this.away())
+            this.notify(
+              `${event.request.agentName} needs your approval`,
+              clip(`${event.request.toolName}${detail ? `: ${detail}` : ''}`),
+              id
+            )
+        } else {
+          this.pending.delete(id)
+          this.shown.delete(id)
+        }
         this.badge()
+        return
+      case 'budget_stop':
+        this.notify(`${name} hit a budget limit`, clip(event.text), id)
         return
       case 'log':
         if (event.entry.kind === 'result') {
           const { ok, text } = event.entry.result
+          // Budget stops already notified through 'budget_stop'.
+          if (!ok && text.startsWith('Stopped: ')) return
+          if (ok && this.away()) return
           this.notify(ok ? `${name} finished a task` : `${name}'s task failed`, clip(text), id)
+        } else if (event.entry.kind === 'error' && event.entry.text !== 'Task stopped') {
+          if (!event.entry.text.startsWith('Budget stop: '))
+            this.notify(`${name} ran into an error`, clip(event.entry.text), id)
         }
         return
     }

@@ -7,10 +7,11 @@ import { ImportDialog } from './components/ImportDialog'
 import { BriefingPanel } from './components/BriefingPanel'
 import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
+import { AwayDigest, AwayToggle } from './components/AwayDigest'
 import { World } from './world/World'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
-import type { Effort, PermissionDecision, RateLimit } from '../../shared/types'
+import type { Effort, PermissionDecision, RateLimit, RuleSuggestion } from '../../shared/types'
 
 const PALETTE_KEY = 'crew.palette'
 const VIEW_KEY = 'crew.view'
@@ -142,8 +143,8 @@ function App(): React.JSX.Element {
   const askingRequest = asking?.permission ?? null
 
   const decideFor = useCallback(
-    (agentId: string, requestId: string) => (d: PermissionDecision) =>
-      void window.api.respond(agentId, requestId, d),
+    (agentId: string, requestId: string) => (d: PermissionDecision, rule?: RuleSuggestion) =>
+      void window.api.respond(agentId, requestId, d, rule),
     []
   )
   const worldDecide = useMemo(
@@ -220,6 +221,7 @@ function App(): React.JSX.Element {
               {unseen.length === 1 ? 'work conflict' : 'work conflicts'}
             </button>
           )}
+          <AwayToggle away={state.away} />
           <div className="chip theme-chip" role="radiogroup" aria-label="Theme">
             <span className="chip-label">Theme</span>
             {THEMES.map((t) => (
@@ -271,7 +273,13 @@ function App(): React.JSX.Element {
           onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
         />
         {tab === 'board' ? (
-          <BoardPanel board={state.board} crew={crew} palette={palette} tabs={tabs} />
+          <BoardPanel
+            board={state.board}
+            handoffs={state.handoffs}
+            crew={crew}
+            palette={palette}
+            tabs={tabs}
+          />
         ) : tab === 'briefing' ? (
           <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
         ) : tab === 'config' && current ? (
@@ -292,6 +300,7 @@ function App(): React.JSX.Element {
         )}
       </main>
 
+      <AwayDigest away={state.away} />
       {importing && (
         <ImportDialog
           activity={state.importActivity}

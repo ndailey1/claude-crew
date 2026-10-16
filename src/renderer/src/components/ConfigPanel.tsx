@@ -13,6 +13,7 @@ import {
 import type { Palette } from '../world/palette'
 import { loadModels } from '../models'
 import { Avatar } from './Avatar'
+import { PolicySections } from './PolicySections'
 
 const LOOKS = 6
 
@@ -391,6 +392,7 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
               ))}
             </div>
           </Section>
+          <PolicySections snapshot={snapshot} Section={Section} />
         </div>
 
         <footer className="panel-foot config-foot">

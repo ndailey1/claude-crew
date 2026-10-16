@@ -1,9 +1,11 @@
 import { useEffect, useReducer } from 'react'
 import type {
   AgentSnapshot,
+  AwayState,
   BoardState,
   Briefing,
   CrewEvent,
+  HandoffEvent,
   OfficeLayout,
   RateLimit
 } from '../../shared/types'
@@ -17,6 +19,8 @@ export interface CrewState {
   layout: OfficeLayout
   importActivity: string
   board: BoardState
+  away: AwayState
+  handoffs: HandoffEvent[]
   loaded: boolean
 }
 
@@ -27,6 +31,8 @@ type Action =
       briefing?: Briefing | null
       layout?: OfficeLayout
       board?: BoardState
+      away?: AwayState
+      handoffs?: HandoffEvent[]
     }
   | { type: 'event'; event: CrewEvent }
 
@@ -38,6 +44,8 @@ function reducer(state: CrewState, action: Action): CrewState {
       briefing: action.briefing === undefined ? state.briefing : action.briefing,
       layout: action.layout ?? state.layout,
       board: action.board ?? state.board,
+      away: action.away ?? state.away,
+      handoffs: action.handoffs ?? state.handoffs,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -50,6 +58,8 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'import') return { ...state, importActivity: e.activity }
   if (e.type === 'board') return { ...state, board: e.board }
   if (e.type === 'conflict') return state
+  if (e.type === 'away') return { ...state, away: e.away }
+  if (e.type === 'handoffs') return { ...state, handoffs: e.handoffs }
   const current = state.byId[e.agentId]
   if (!current) return state
   let next: AgentSnapshot
@@ -64,8 +74,17 @@ function reducer(state: CrewState, action: Action): CrewState {
       next = { ...current, log: [...current.log, e.entry] }
       break
     case 'permission':
-      next = { ...current, permission: e.request }
+      next = {
+        ...current,
+        permission: e.request,
+        permissions: e.requests ?? (e.request ? [e.request] : [])
+      }
       break
+    case 'usage':
+      next = { ...current, usage: e.usage }
+      break
+    case 'budget_stop':
+      return state
   }
   return { ...state, byId: { ...state.byId, [e.agentId]: next } }
 }
@@ -79,6 +98,8 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     layout: DEFAULT_LAYOUT,
     importActivity: '',
     board: { claims: [], posts: [], touches: [], branches: {}, conflicts: [] },
+    away: { on: false, since: null, items: [], digest: null },
+    handoffs: [],
     loaded: false
   })
 
@@ -89,7 +110,9 @@ export function useCrew(): [CrewState, () => Promise<void>] {
       agents: snap.agents,
       briefing: snap.briefing,
       layout: snap.layout,
-      board: snap.board
+      board: snap.board,
+      away: snap.away,
+      handoffs: snap.handoffs
     })
   }
 
