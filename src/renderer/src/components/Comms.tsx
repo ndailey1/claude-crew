@@ -161,14 +161,6 @@ export function Comms({
           </div>
         )}
         <div className="comms-actions">
-          {!repo && (
-            <button
-              disabled={busy}
-              onClick={() => void attempt(() => window.api.pickWorkdir(agent.id))}
-            >
-              Workdir
-            </button>
-          )}
           <button
             disabled={busy}
             onClick={() => {
@@ -182,10 +174,10 @@ export function Comms({
           <button className="danger" disabled={busy} onClick={remove}>
             Remove
           </button>
-        </div>
-        <div className="mono muted">
-          {agent.model ?? 'model —'} · session{' '}
-          {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
+          <span className="mono muted comms-session">
+            {agent.model ?? 'model —'} · session{' '}
+            {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
+          </span>
         </div>
       </div>
 

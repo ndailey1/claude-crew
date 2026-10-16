@@ -7,6 +7,9 @@ import { ImportDialog } from './components/ImportDialog'
 import { BriefingPanel } from './components/BriefingPanel'
 import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
+import { ApprovalsInbox } from './components/ApprovalsInbox'
+import { Popover } from './components/Popover'
+import { changedKeys, type ConfigEdits } from './components/configDraft'
 import { World } from './world/World'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
@@ -50,10 +53,18 @@ function loadPalette(): number {
   }
 }
 
+// Chrome scale for the window size: a little larger on big screens, never so large that
+// a short window runs out of room.
+function uiZoom(width: number, height: number): number {
+  const byWidth = width >= 2200 ? 1.25 : width >= 1700 ? 1.1 : 1
+  return Math.max(1, Math.min(byWidth, Math.floor((height / 800) * 100) / 100))
+}
+
 function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.Element {
-  if (!rateLimit) return <div className="chip muted">Plan usage · no data yet</div>
+  if (!rateLimit) return <div className="chip">Plan usage · no data yet</div>
   const pct = rateLimit.utilization !== undefined ? Math.round(rateLimit.utilization * 100) : null
-  const label = rateLimit.type?.replace(/_/g, ' ') ?? 'plan'
+  const kind = rateLimit.type?.replace(/_/g, ' ') ?? 'plan'
+  const label = kind[0].toUpperCase() + kind.slice(1)
   const resets = rateLimit.resetsAt
     ? new Date(rateLimit.resetsAt * 1000).toLocaleTimeString([], {
         hour: 'numeric',
@@ -91,6 +102,10 @@ function App(): React.JSX.Element {
   const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
+  // Unsaved Config edits survive switching agents and tabs.
+  const [configEdits, setConfigEdits] = useState<ConfigEdits>({})
+  // Pending approval request ids in the order they arrived.
+  const [arrivals, setArrivals] = useState<string[]>([])
   // Conflicts newer than this are unseen: they light the top-bar chip and the world's text box.
   const [seenAt, setSeenAt] = useState(() => Date.now())
   const [openedAt] = useState(() => Date.now())
@@ -121,6 +136,17 @@ function App(): React.JSX.Element {
     }
   }, [paletteIdx])
 
+  useEffect(() => {
+    const apply = (): void => {
+      const z = uiZoom(window.innerWidth, window.innerHeight)
+      document.documentElement.style.setProperty('--ui-zoom', String(z))
+      document.documentElement.style.setProperty('--ui-unzoom', String(1 / z))
+    }
+    apply()
+    window.addEventListener('resize', apply)
+    return () => window.removeEventListener('resize', apply)
+  }, [])
+
   const crew = useMemo(() => state.order.map((id) => state.byId[id]), [state])
   const selectedId = selected && state.byId[selected] ? selected : (state.order[0] ?? null)
   const current = selectedId ? state.byId[selectedId] : null
@@ -136,8 +162,16 @@ function App(): React.JSX.Element {
     [crew]
   )
 
-  // The world's YES/NO prompt answers the selected agent's request first, else the oldest one.
-  const asking = current?.permission ? current : crew.find((a) => a.permission)
+  // Approvals, oldest first. The inbox lists them in this order and the map's YES/NO answers the
+  // first, so both always point at the same request.
+  const waiting = crew.filter((a) => a.permission)
+  const queue = [
+    ...arrivals.filter((id) => waiting.some((a) => a.permission!.id === id)),
+    ...waiting.map((a) => a.permission!.id).filter((id) => !arrivals.includes(id))
+  ]
+  if (queue.join() !== arrivals.join()) setArrivals(queue)
+  const pending = queue.map((id) => waiting.find((a) => a.permission!.id === id)!)
+  const asking = pending[0]
   const askingId = asking?.agent.id
   const askingRequest = asking?.permission ?? null
 
@@ -162,8 +196,6 @@ function App(): React.JSX.Element {
 
   if (!state.loaded) return <div className="loading">Assembling the crew…</div>
 
-  const working = crew.filter((a) => a.agent.running).length
-  const awaiting = crew.filter((a) => a.permission)
   const briefingLive = !!state.briefing && !state.briefing.finishedAt
   const unseen = state.board.conflicts.filter((c) => c.ts > seenAt)
   const latestConflict = state.board.conflicts[0]
@@ -171,13 +203,19 @@ function App(): React.JSX.Element {
     setTab('board')
     setSeenAt(Date.now())
   }
+  const configDirty =
+    !!current && changedKeys(configEdits[current.agent.id], current.settings).length > 0
   const tabs = (
     <span className="tabs">
       <button className={tab === 'comms' ? 'on' : ''} onClick={() => setTab('comms')}>
         Comms
       </button>
-      <button className={tab === 'config' ? 'on' : ''} onClick={() => setTab('config')}>
-        Config
+      <button
+        className={tab === 'config' ? 'on' : ''}
+        onClick={() => setTab('config')}
+        title={configDirty ? 'Unsaved changes' : undefined}
+      >
+        Config{configDirty ? ' ●' : ''}
       </button>
       <button className={tab === 'briefing' ? 'on' : ''} onClick={() => setTab('briefing')}>
         Briefing{briefingLive ? ' ●' : ''}
@@ -196,20 +234,11 @@ function App(): React.JSX.Element {
           CLAUDE CREW
         </div>
         <div className="topbar-right">
-          {awaiting.length > 0 && (
-            <button
-              className="chip approvals-chip"
-              onClick={() => focus(awaiting[0].agent.id, awaiting[0].permission!.agentId, 'comms')}
-              title={awaiting
-                .map((a) => `${a.permission!.agentName}: ${a.permission!.toolName}`)
-                .join('\n')}
-            >
-              <span className="approvals-count">{awaiting.length}</span>
-              {awaiting.length === 1
-                ? `${awaiting[0].permission!.agentName} needs approval`
-                : 'approvals waiting'}
-            </button>
-          )}
+          <ApprovalsInbox
+            pending={pending}
+            palette={palette}
+            onOpen={(id) => focus(id, undefined, 'comms')}
+          />
           {unseen.length > 0 && (
             <button
               className="chip approvals-chip"
@@ -220,27 +249,44 @@ function App(): React.JSX.Element {
               {unseen.length === 1 ? 'work conflict' : 'work conflicts'}
             </button>
           )}
-          <div className="chip theme-chip" role="radiogroup" aria-label="Theme">
-            <span className="chip-label">Theme</span>
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                role="radio"
-                aria-checked={theme === t.id}
-                className={`theme-dot ${theme === t.id ? 'on' : ''}`}
-                style={{ background: t.swatch }}
-                title={t.label}
-                onClick={() => setTheme(t.id)}
-              />
-            ))}
-          </div>
-          <div className="chip">
-            <span className="chip-label">Crew</span>
-            <span className="chip-value">
-              {crew.length} · {working} working
-            </span>
-          </div>
           <UsageMeter rateLimit={state.rateLimit} />
+          <Popover
+            label="Settings"
+            className="settings-pop"
+            trigger={(open, toggle) => (
+              <button
+                className={`icon-button ${open ? 'on' : ''}`}
+                onClick={toggle}
+                aria-label="Settings"
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                title="Settings"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+                  <path
+                    fill="currentColor"
+                    d="M2 3h7v2H2zm9 0h3v2h-3zM9 2h2v4H9zM2 11h3v2H2zm5 0h7v2H7zM5 10h2v4H5z"
+                  />
+                </svg>
+              </button>
+            )}
+          >
+            <div className="popover-head">Theme</div>
+            <div className="theme-list" role="radiogroup" aria-label="Theme">
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  role="radio"
+                  aria-checked={theme === t.id}
+                  className={`theme-option ${theme === t.id ? 'on' : ''}`}
+                  onClick={() => setTheme(t.id)}
+                >
+                  <span className="theme-dot" style={{ background: t.swatch }} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </Popover>
         </div>
       </header>
 
@@ -249,7 +295,7 @@ function App(): React.JSX.Element {
           agents={crew}
           selectedId={selectedId}
           palette={palette}
-          onSelect={(id, followId) => focus(id, followId ?? id)}
+          onSelect={(id, followId) => focus(id, followId)}
           onAdd={() => setAdding(true)}
           onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
@@ -275,7 +321,14 @@ function App(): React.JSX.Element {
         ) : tab === 'briefing' ? (
           <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
         ) : tab === 'config' && current ? (
-          <ConfigPanel key={current.agent.id} snapshot={current} palette={palette} tabs={tabs} />
+          <ConfigPanel
+            key={current.agent.id}
+            snapshot={current}
+            palette={palette}
+            tabs={tabs}
+            edits={configEdits}
+            setEdits={setConfigEdits}
+          />
         ) : current ? (
           <Comms
             snapshot={current}

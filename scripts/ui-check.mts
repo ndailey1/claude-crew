@@ -1,0 +1,165 @@
+// Behaviour checks for the UI pass: roster clicks, Config drafts, approvals inbox order,
+// Comms approval panel, reduced motion. Runs against a throwaway userData and sends no tasks.
+// Run after `npx electron-vite build`: tsx scripts/ui-check.mts
+import { _electron as electron } from 'playwright'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync } from 'node:fs'
+
+const shots = process.env.SHOTS ?? resolve('sandbox/shots')
+const wanted = process.env.USERDATA ?? join(tmpdir(), 'crew-ui-check', 'userData')
+mkdirSync(wanted, { recursive: true })
+// Real path, so a symlinked temp dir (/var -> /private/var on macOS) still matches below.
+const userData = realpathSync(wanted)
+const app = await electron.launch({
+  args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
+})
+const actual = await app.evaluate(({ app }) => app.getPath('userData'))
+if (actual !== userData) {
+  await app.close()
+  throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
+}
+const page = await app.firstWindow()
+await page.waitForSelector('.cam-canvas')
+const send = (event: unknown): Promise<void> =>
+  app.evaluate(({ BrowserWindow }, ev) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('crew:event', ev)
+  }, event)
+let failed = 0
+const check = (name: string, ok: boolean, detail = ''): void => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const camHead = (): Promise<string> => page.locator('.cam-panel .panel-head').innerText()
+const row = (name: string): ReturnType<typeof page.locator> =>
+  page.locator('.crew-row:not(.sub)', { hasText: name }).first()
+
+// Roster: a click selects without moving the camera; a double-click follows.
+await page.locator('.seg button', { hasText: 'Map' }).click()
+await row('Researcher').click()
+await page.waitForTimeout(300)
+check(
+  'click selects only',
+  !(await camHead()).toLowerCase().includes('following') &&
+    (await page.locator('.comms-name').innerText()).toLowerCase() === 'researcher',
+  await camHead()
+)
+await row('PM').dblclick()
+await page.waitForTimeout(300)
+check(
+  'double-click follows',
+  (await camHead()).toLowerCase().includes('following'),
+  await camHead()
+)
+await page.locator('.seg button', { hasText: 'Map' }).click()
+
+// Config drafts survive switching agents; saving clears the dirty state.
+await row('Engineer').click()
+await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.config-card-head', { hasText: 'Identity' }).click()
+const nameInput = page.locator('.config-body label', { hasText: 'Name' }).locator('input')
+await nameInput.fill(' Engi ')
+check('dirty shows', await page.locator('.config-foot .unsaved').isVisible())
+check(
+  'tab dot',
+  (await page.locator('.tabs button', { hasText: 'Config' }).innerText()).includes('●')
+)
+await row('Researcher').click()
+check(
+  'other agent clean',
+  !(await page.locator('.tabs button', { hasText: 'Config' }).innerText()).includes('●')
+)
+await page.locator('.tabs button', { hasText: 'Comms' }).click()
+await row('Engineer').click()
+await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.config-card-head', { hasText: 'Identity' }).click()
+check('draft kept', (await nameInput.inputValue()) === ' Engi ', await nameInput.inputValue())
+await page.locator('.config-foot button', { hasText: 'Save' }).click()
+await page.waitForTimeout(500)
+check(
+  'saved name normalized',
+  (await nameInput.inputValue()) === 'Engi',
+  await nameInput.inputValue()
+)
+check(
+  'clean after save',
+  await page.locator('.config-foot button', { hasText: 'Save' }).isDisabled()
+)
+await nameInput.fill('Engineer')
+await page.locator('.config-foot button', { hasText: 'Save' }).click()
+await page.waitForTimeout(300)
+await page.locator('.tabs button', { hasText: 'Comms' }).click()
+
+// Inbox: oldest request first, whatever the roster order.
+const snap = await page.evaluate(() => window.api.snapshot())
+const [a, b] = [snap.agents[1], snap.agents[3]]
+for (const [agent, i] of [
+  [b, 0],
+  [a, 1]
+] as const) {
+  await send({
+    agentId: agent.agent.id,
+    type: 'permission',
+    request: {
+      id: `order-${i}`,
+      toolName: 'Bash',
+      input: { command: `echo ${i}` },
+      canAlwaysAllow: false,
+      agentId: agent.agent.id,
+      agentName: agent.agent.name
+    }
+  })
+  await page.waitForTimeout(100)
+}
+await page.locator('.inbox-chip').click()
+const names = await page.locator('.inbox-item .inbox-who button').allInnerTexts()
+check(
+  'inbox oldest first',
+  names[0] === b.agent.name && names[1] === a.agent.name,
+  names.join(', ')
+)
+await page.keyboard.press('Escape')
+check('inbox closes on Escape', (await page.locator('.inbox-pop').count()) === 0)
+
+// Briefing renders as a divided list.
+await send({
+  type: 'briefing',
+  briefing: {
+    id: 'b1',
+    startedAt: Date.now(),
+    finishedAt: null,
+    updates: snap.agents.slice(0, 3).map((s, i) => ({
+      agentId: s.agent.id,
+      name: s.agent.name,
+      accent: s.agent.accent,
+      status: i === 0 ? 'done' : i === 1 ? 'speaking' : 'waiting',
+      text: i === 0 ? 'Shipped the health check. **Next:** rate limits. Need: nothing.' : ''
+    }))
+  }
+})
+await page.locator('.tabs button', { hasText: 'Briefing' }).click()
+await page.waitForTimeout(300)
+await page.screenshot({ path: `${shots}/check-briefing.png` })
+await page.locator('.tabs button', { hasText: 'Board' }).click()
+await page.screenshot({ path: `${shots}/check-board.png` })
+
+// The selected agent's own request still shows in Comms.
+await page.locator('.tabs button', { hasText: 'Comms' }).click()
+await row(b.agent.name).click()
+await page.waitForTimeout(300)
+check('approval panel in comms', await page.locator('.comms-panel .approval').isVisible())
+await page.screenshot({ path: `${shots}/check-comms-approval.png` })
+
+// Reduced motion stops every animation, including the approvals pulse.
+const cdp = await page.context().newCDPSession(page)
+await cdp.send('Emulation.setEmulatedMedia', {
+  features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+})
+const anim = await page.evaluate(
+  () => getComputedStyle(document.querySelector('.inbox-chip .approvals-count')!).animationName
+)
+check('reduced motion', anim === 'none', anim)
+
+await app.close()
+console.log(failed ? `${failed} check(s) failed` : 'all checks passed')
+process.exit(failed ? 1 : 0)
