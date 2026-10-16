@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { TEAMS, type TeamId } from '../../../shared/types'
+import { Modal } from './Modal'
 
 interface Props {
   onClose: () => void
@@ -27,14 +28,13 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Modal label="New crew member" onClose={onClose} closeOnBackdrop>
       <form
-        className="modal panel"
+        className="modal-form"
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
         <header className="panel-head">
           <span>New crew member</span>
@@ -79,7 +79,7 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
           </label>
           {error && <div className="composer-error">{error}</div>}
           <p className="hint">
-            It gets its own working directory; point it at a repo afterwards with “Workdir”.
+            It gets its own working folder; point it at a repo later in Config → Workspace.
           </p>
         </div>
         <footer className="panel-foot">
@@ -91,6 +91,6 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
           </button>
         </footer>
       </form>
-    </div>
+    </Modal>
   )
 }

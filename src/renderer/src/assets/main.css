@@ -19,6 +19,7 @@
   --overlay: rgba(14, 18, 32, 0.85);
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --pixel: 'Press Start 2P', var(--mono);
+  --ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color-scheme: dark;
 }
 
@@ -74,7 +75,7 @@
   --accent-ink: #ffffff;
   --accent-shadow: #a9b6f5;
   --ok: #1f9d6b;
-  --warn: #c98a12;
+  --warn: #94650a;
   --bad: #d64555;
   --info: #2a7fc4;
   --space: #c9d3ea;
@@ -97,11 +98,7 @@ body,
 body {
   background: var(--bg);
   color: var(--text);
-  font:
-    13px/1.5 -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font: 13px/1.5 var(--ui);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
@@ -129,17 +126,32 @@ button.primary {
   color: var(--accent-ink);
   font-weight: 700;
 }
+/* Destructive buttons look neutral until hovered. */
 button.danger {
-  border-color: color-mix(in srgb, var(--bad) 60%, transparent);
-  color: var(--bad);
   background: transparent;
+}
+button.danger:hover:not(:disabled) {
+  border-color: var(--bad);
+  color: var(--bad);
 }
 button.ghost {
   background: transparent;
-  border-color: var(--border-hi);
+  border-color: transparent;
   color: var(--accent);
-  font: 8px var(--pixel);
-  padding: 5px 8px;
+  font: 500 11px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+}
+button.ghost:hover:not(:disabled) {
+  background: var(--panel-2);
+  border-color: transparent;
+}
+button:focus-visible,
+summary:focus-visible,
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 button.link {
   background: none;
@@ -217,7 +229,6 @@ textarea:focus {
   font: italic 13px var(--pixel);
   letter-spacing: 0.08em;
   color: var(--accent);
-  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .brand-mark {
   width: 12px;
@@ -228,32 +239,52 @@ textarea:focus {
 .topbar-right {
   -webkit-app-region: no-drag;
   display: flex;
-  gap: 8px;
+  align-items: center;
+}
+/* Top-bar items sit on the bar itself, separated by thin dividers. */
+.topbar-right {
+  gap: 21px;
+}
+.topbar-right > * {
+  position: relative;
+}
+.topbar-right > :not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: 50%;
+  height: 16px;
+  margin-top: -8px;
+  border-left: 1px solid var(--border-hi);
 }
 .chip {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-hi);
+  padding: 5px 8px;
+  border: none;
   border-radius: 3px;
-  background: var(--panel);
-  font-size: 11px;
+  background: transparent;
+  font: 500 12px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--muted);
 }
 .chip-label {
-  font: 7px var(--pixel);
-  color: var(--accent);
-  text-transform: uppercase;
+  font: 500 12px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--muted);
 }
 .chip-value {
-  font: 8px var(--pixel);
-  text-transform: uppercase;
+  font: 500 12px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--text);
 }
 .meter {
-  width: 90px;
-  height: 7px;
-  background: var(--bg);
-  border: 1px solid var(--border-hi);
+  width: 80px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
 }
 .meter > span {
   display: block;
@@ -270,9 +301,9 @@ textarea:focus {
 .layout {
   flex: 1;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr) 400px;
-  gap: 10px;
-  padding: 10px;
+  grid-template-columns: clamp(220px, 14vw, 300px) minmax(0, 1fr) clamp(380px, 27vw, 560px);
+  gap: clamp(12px, 0.8vw, 16px);
+  padding: clamp(12px, 0.8vw, 16px);
   min-height: 0;
 }
 
@@ -282,8 +313,11 @@ textarea:focus {
   flex-direction: column;
   min-height: 0;
   background: var(--panel);
+  border-radius: 6px;
+}
+/* Dark themes separate panels by tone alone; Daylight's white panels need an edge. */
+:root[data-theme='daylight'] .panel {
   border: 1px solid var(--border);
-  border-radius: 4px;
 }
 .panel-head,
 .panel-foot {
@@ -295,6 +329,7 @@ textarea:focus {
   flex-shrink: 0;
 }
 .panel-head {
+  min-height: 40px;
   border-bottom: 1px solid var(--border);
   font: 8px var(--pixel);
   color: var(--accent);
@@ -313,11 +348,19 @@ textarea:focus {
 .panel-foot {
   border-top: 1px solid var(--border);
 }
+.panel-head .muted {
+  font: 500 11px var(--ui);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
 .live {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--muted);
+  font: 500 11px var(--ui);
+  letter-spacing: 0.02em;
+  text-transform: none;
 }
 .live::before {
   content: '';
@@ -331,8 +374,6 @@ textarea:focus {
 }
 .live.on::before {
   background: var(--ok);
-  box-shadow: 0 0 6px var(--ok);
-  animation: pulse 1.2s ease-in-out infinite;
 }
 @keyframes pulse {
   50% {
@@ -379,12 +420,12 @@ textarea:focus {
   text-align: left;
 }
 .crew-row:hover:not(:disabled) {
-  background: var(--panel-2);
-  border-color: var(--border);
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
+  border-color: transparent;
 }
-.crew-row.selected {
+.crew-row.selected,
+.crew-row.selected:hover:not(:disabled) {
   background: var(--panel-2);
-  border-color: var(--border-hi);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .crew-row.sub {
@@ -404,7 +445,7 @@ textarea:focus {
   flex: 1;
 }
 .crew-name {
-  font: 9px var(--pixel);
+  font: 10px/1.3 var(--pixel);
   color: var(--accent);
   text-transform: uppercase;
   white-space: nowrap;
@@ -412,7 +453,7 @@ textarea:focus {
   text-overflow: ellipsis;
 }
 .crew-row.sub .crew-name {
-  font-size: 7px;
+  font-size: 8px;
   color: var(--text);
 }
 .crew-status {
@@ -420,10 +461,10 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-top: 4px;
-  font: 7px var(--pixel);
+  margin-top: 3px;
+  font: 500 11px/1.3 var(--ui);
+  letter-spacing: 0.02em;
   color: var(--status);
-  text-transform: uppercase;
   white-space: nowrap;
 }
 .crew-status .dot {
@@ -431,9 +472,9 @@ textarea:focus {
   height: 5px;
   background: var(--status);
 }
+/* Only working dots pulse; a waiting agent already has its ! badge. */
 .status-thinking .crew-status .dot,
-.status-running_tool .crew-status .dot,
-.status-waiting_approval .crew-status .dot {
+.status-running_tool .crew-status .dot {
   animation: pulse 1s ease-in-out infinite;
 }
 .crew-team {
@@ -453,9 +494,9 @@ textarea:focus {
   animation: pulse 1s steps(2) infinite;
 }
 .crew-foot {
-  font: 7px var(--pixel);
+  font: 500 11px var(--ui);
+  letter-spacing: 0.02em;
   color: var(--muted);
-  text-transform: uppercase;
 }
 .crew-foot .dot {
   width: 5px;
@@ -526,29 +567,39 @@ textarea:focus {
 }
 .seg {
   display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: var(--panel-2);
 }
 .seg button {
-  border-radius: 0;
-  font: 7px var(--pixel);
-  text-transform: uppercase;
-  padding: 6px 10px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  padding: 4px 10px;
 }
-.seg button:first-child {
-  border-radius: 3px 0 0 3px;
-}
-.seg button:last-child {
-  border-radius: 0 3px 3px 0;
-  border-left: none;
+.seg button:hover:not(:disabled) {
+  color: var(--text);
 }
 .seg button.on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--panel);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--border-hi);
 }
 .cam-panel .panel-foot > button {
-  font: 7px var(--pixel);
-  text-transform: uppercase;
-  padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+}
+.cam-panel .panel-foot > button:hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text);
 }
 
 /* Pokémon-style text box + YES/NO menu, overlaid on the world */
@@ -648,12 +699,9 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
-  border: 1px solid var(--status);
-  border-radius: 3px;
   color: var(--status);
-  font: 7px var(--pixel);
-  text-transform: uppercase;
+  font: 500 12px var(--ui);
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .status-pill .dot {
@@ -671,11 +719,16 @@ textarea:focus {
 }
 .comms-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 .comms-actions button {
   font-size: 11px;
   padding: 3px 8px;
+}
+.comms-session {
+  margin-left: auto;
 }
 
 /* Feed */
@@ -704,14 +757,16 @@ textarea:focus {
 }
 .entry.task {
   align-self: flex-end;
-  max-width: 85%;
+  max-width: min(85%, 68ch);
+}
+.entry.text {
+  max-width: 68ch;
 }
 .entry.task .entry-meta {
   text-align: right;
 }
 .bubble {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
-  border: 1px solid var(--border-hi);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
   border-radius: 8px 8px 2px 8px;
   padding: 7px 11px;
   white-space: pre-wrap;
@@ -781,9 +836,9 @@ textarea:focus {
   display: none;
 }
 .tool-name {
-  font: 7px var(--pixel);
+  font: 600 11px var(--ui);
+  letter-spacing: 0.02em;
   color: var(--accent);
-  text-transform: uppercase;
 }
 .tool-summary {
   flex: 1;
@@ -820,24 +875,20 @@ textarea:focus {
 .entry.result {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
-  padding: 7px 11px;
-  border-radius: 3px;
-  font: 8px/1.6 var(--pixel);
-  text-transform: uppercase;
+  font: 500 12px var(--ui);
+  letter-spacing: 0.02em;
 }
 .entry.result.ok {
-  border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent);
   color: var(--ok);
 }
 .entry.result.fail {
-  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
   color: var(--bad);
 }
 .entry.result .mono {
   color: var(--muted);
   font: 10px var(--mono);
-  text-transform: none;
 }
 .entry.error {
   color: var(--bad);
@@ -862,10 +913,10 @@ textarea:focus {
 .approval-badge {
   background: var(--warn);
   color: var(--accent-ink);
-  font: 7px var(--pixel);
-  padding: 3px 6px;
-  border-radius: 2px;
-  text-transform: uppercase;
+  font: 600 11px var(--ui);
+  letter-spacing: 0.02em;
+  padding: 2px 6px;
+  border-radius: 3px;
 }
 .approval-desc {
   color: var(--muted);
@@ -925,9 +976,14 @@ textarea:focus {
   z-index: 10;
 }
 .modal {
-  width: 420px;
+  width: 440px;
+  max-height: 90%;
+  border: 1px solid var(--border-hi);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
-  border-color: var(--border-hi);
+  outline: none;
+}
+.modal-form {
+  display: contents;
 }
 .modal-body {
   display: flex;
@@ -939,16 +995,13 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font: 7px var(--pixel);
-  color: var(--accent);
-  text-transform: uppercase;
+  font: 500 12px var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--muted);
 }
 .modal-body label > * {
-  font:
-    13px -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
-  text-transform: none;
+  font: 13px var(--ui);
+  letter-spacing: normal;
 }
 .modal-body textarea {
   resize: vertical;
@@ -966,29 +1019,40 @@ textarea:focus {
   display: none;
 }
 .tabs button {
-  font: 8px var(--pixel);
-  text-transform: uppercase;
-  padding: 4px 8px;
+  font: 500 12px/1.3 var(--ui);
+  letter-spacing: 0.02em;
+  padding: 4px 10px;
   background: transparent;
   border-color: transparent;
   color: var(--muted);
 }
+.tabs button:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--text);
+}
 .tabs button.on {
   color: var(--accent);
-  border-color: var(--border-hi);
   background: var(--panel-2);
 }
 
-/* CEO roster row */
+/* CEO roster row: a divider sets it apart from the crew. */
 .ceo-row {
-  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
-  margin-bottom: 10px;
+  position: relative;
+  margin-bottom: 11px;
 }
-.ceo-row .crew-name {
-  color: var(--warn);
+.ceo-row::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -6px;
+  border-bottom: 1px solid var(--border);
 }
 .ceo-row .crew-status {
-  color: var(--warn);
+  color: var(--muted);
+}
+.ceo-row.on .crew-status {
+  color: var(--ok);
 }
 
 /* Briefing */
@@ -1000,14 +1064,9 @@ textarea:focus {
   padding: 12px;
   border-bottom: 1px solid var(--border);
 }
-.briefing-update {
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-}
-.briefing-update.speaking {
-  border-color: var(--accent);
+.briefing-update + .briefing-update {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 .briefing-update.waiting {
   opacity: 0.55;
@@ -1020,9 +1079,9 @@ textarea:focus {
 }
 .briefing-status {
   margin-left: auto;
-  font: 7px var(--pixel);
+  font: 500 11px var(--ui);
+  letter-spacing: 0.02em;
   color: var(--muted);
-  text-transform: uppercase;
 }
 .briefing-update.speaking .briefing-status {
   color: var(--accent);
@@ -1131,18 +1190,12 @@ textarea:focus {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px;
+  padding: 0 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
-.config-card {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel-2);
-}
-.config-card.open {
-  border-color: var(--border-hi);
+.config-card + .config-card {
+  border-top: 1px solid var(--border);
 }
 .config-card-head {
   all: unset;
@@ -1151,8 +1204,12 @@ textarea:focus {
   grid-template-columns: 1fr auto;
   gap: 6px;
   width: 100%;
-  padding: 12px 14px;
+  padding: 12px 0;
   cursor: pointer;
+}
+.config-card-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .config-title {
   font: 8px var(--pixel);
@@ -1177,7 +1234,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 14px 14px;
+  padding: 0 0 16px;
 }
 .config-body label {
   display: flex;
@@ -1241,24 +1298,42 @@ textarea:focus {
   color: var(--ok);
   font-size: 11px;
 }
+.config-foot .unsaved {
+  margin-right: auto;
+  color: var(--warn);
+  font-size: 11px;
+}
 .config-foot .composer-error {
   margin: 0 auto 0 0;
 }
 
-/* Theme picker */
-.theme-chip {
-  gap: 6px;
+/* Settings popover: theme picker */
+.theme-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+.theme-option:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--panel-2);
+}
+.theme-option.on {
+  background: var(--panel-2);
+  color: var(--accent);
 }
 .theme-dot {
-  width: 14px;
-  height: 14px;
-  padding: 0;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  border: 2px solid var(--panel);
   box-shadow: 0 0 0 1px var(--border-hi);
-}
-.theme-dot.on {
-  box-shadow: 0 0 0 2px var(--text);
 }
 
 /* Per-request effort */
@@ -1271,15 +1346,12 @@ textarea:focus {
   align-items: center;
   gap: 6px;
   margin-right: auto;
-  font: 7px var(--pixel);
+  font: 500 12px var(--ui);
+  letter-spacing: 0.02em;
   color: var(--muted);
-  text-transform: uppercase;
 }
 .effort-pick select {
-  font:
-    12px -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
+  font: 12px var(--ui);
   padding: 4px 6px;
 }
 
@@ -1427,7 +1499,7 @@ textarea:focus {
   gap: 6px;
 }
 .import-project {
-  font: 12px var(--pixel);
+  font: 600 15px var(--ui);
   color: var(--accent);
 }
 .import-card {
@@ -1435,9 +1507,32 @@ textarea:focus {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-2);
+}
+.import-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.import-fields:disabled {
+  opacity: 0.6;
+}
+.import-error {
+  margin: 0 14px 12px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bad) 12%, var(--panel));
+  color: var(--bad);
+  font-size: 12px;
+}
+.import-error .hint {
+  display: block;
+  margin-top: 2px;
 }
 .import-row {
   display: flex;
@@ -1497,27 +1592,167 @@ textarea:focus {
   flex-shrink: 0;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid var(--border-hi);
-  font: 7px var(--pixel);
+  background: var(--panel-2);
+  font: 600 11px var(--ui);
   color: var(--accent);
 }
 .approvals-chip {
   -webkit-app-region: no-drag;
-  border-color: var(--warn);
   color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
-  font: 8px var(--pixel);
-  text-transform: uppercase;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
   cursor: pointer;
-  animation: pulse 1.4s ease-in-out infinite;
+}
+.approvals-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
 }
 .approvals-count {
   display: grid;
   place-items: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: 9px;
   background: var(--warn);
   color: var(--accent-ink);
+  font: 600 11px var(--ui);
+}
+/* Only the inbox count pulses, and only while something waits on you. */
+.inbox-chip.active .approvals-count {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.inbox-chip.quiet {
+  color: var(--muted);
+  background: transparent;
+}
+.inbox-chip.quiet:hover:not(:disabled),
+.inbox-chip.quiet.open {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+/* Top-bar popovers (approvals inbox, settings) */
+.pop-anchor {
+  position: relative;
+}
+.popover {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border-hi);
+  border-radius: 6px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+.popover-head {
+  font: 8px var(--pixel);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.popover-empty {
+  margin: 4px 0;
+  color: var(--muted);
+}
+.settings-pop {
+  width: 220px;
+}
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.icon-button:hover:not(:disabled),
+.icon-button.on {
+  border-color: transparent;
+  background: var(--panel-2);
+  color: var(--text);
+}
+.inbox-pop {
+  width: 400px;
+}
+.inbox-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+}
+.inbox-item + .inbox-item {
+  border-top: 1px solid var(--border);
+}
+.inbox-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.inbox-who {
+  color: var(--muted);
+}
+.inbox-who button.link {
+  color: var(--text);
+  font-weight: 600;
+  word-break: normal;
+}
+.inbox-who button.link:hover {
+  color: var(--accent);
+}
+.inbox-tool {
+  color: var(--warn);
+  font-weight: 600;
+}
+.inbox-preview {
+  padding: 5px 8px;
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbox-actions {
+  display: flex;
+  gap: 6px;
+}
+.inbox-actions button {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+/* UI scale: the chrome grows a little on big windows (App sets --ui-zoom). The map stage
+   cancels it so the canvas stays at 1 CSS px per layout px and its pixel art stays crisp. */
+.app {
+  zoom: var(--ui-zoom, 1);
+}
+.app .cam-stage {
+  zoom: var(--ui-unzoom, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

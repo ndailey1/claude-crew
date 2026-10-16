@@ -13,6 +13,7 @@ import {
 import type { Palette } from '../world/palette'
 import { loadModels } from '../models'
 import { Avatar } from './Avatar'
+import { changedKeys, type ConfigEdits } from './configDraft'
 
 const LOOKS = 6
 
@@ -42,14 +43,27 @@ interface Props {
   snapshot: AgentSnapshot
   palette: Palette
   tabs: React.ReactNode
+  // Owned by App so unsaved edits survive switching agents and tabs.
+  edits: ConfigEdits
+  setEdits: React.Dispatch<React.SetStateAction<ConfigEdits>>
 }
 
-export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Element {
+export function ConfigPanel({
+  snapshot,
+  palette,
+  tabs,
+  edits,
+  setEdits
+}: Props): React.JSX.Element {
+  const id = snapshot.agent.id
   const saved = snapshot.settings
-  const [draft, setDraft] = useState<AgentSettings>(saved)
+  const mine = edits[id]
+  const draft: AgentSettings = { ...saved, ...mine }
+  const changed = changedKeys(mine, saved)
+  const dirty = changed.length > 0
   const [models, setModels] = useState<ModelOption[]>([])
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -61,18 +75,37 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
 
   const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]): void => {
     setStatus(null)
-    setDraft((d) => ({ ...d, [key]: value }))
+    setEdits((all) => ({ ...all, [id]: { ...all[id], [key]: value } }))
   }
+  // Drops this agent's edits (all of them, or just some fields) so the saved values show.
+  const forget = (keys?: (keyof AgentSettings)[]): void =>
+    setEdits((all) => {
+      const next = { ...all }
+      if (keys && next[id]) {
+        const left = { ...next[id] }
+        for (const k of keys) delete left[k]
+        next[id] = left
+      } else delete next[id]
+      return next
+    })
 
   const save = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
     try {
-      await window.api.updateAgent(snapshot.agent.id, draft)
+      // Only the touched fields, so a stale draft can't undo changes made elsewhere.
+      const patch = Object.fromEntries(changed.map((k) => [k, draft[k]]))
+      await window.api.updateAgent(id, patch)
+      // The main process normalizes what it stores; show that instead of the raw draft.
+      forget()
       setStatus({
         ok: true,
         text: snapshot.agent.running ? 'Saved — applies from the next task' : 'Saved'
       })
     } catch (err) {
       fail(err)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -86,6 +119,28 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
     try {
       const repo = await window.api.pickRepo()
       if (repo) set('repo', repo)
+    } catch (err) {
+      fail(err)
+    }
+  }
+
+  // A plain folder applies at once and replaces any worktree, so warn before leaving a repo.
+  const pickFolder = async (): Promise<void> => {
+    if (
+      saved.repo &&
+      !confirm(
+        `Point ${snapshot.agent.name} at a plain folder instead? They stop working in their ` +
+          `worktree of ${saved.repo.split('/').pop()} and are no longer connected to the repo. ` +
+          'The worktree and its branch stay on disk.'
+      )
+    )
+      return
+    try {
+      const folder = await window.api.pickWorkdir(id)
+      if (folder) {
+        forget(['repo'])
+        setStatus({ ok: true, text: 'Working folder changed' })
+      }
     } catch (err) {
       fail(err)
     }
@@ -193,7 +248,11 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
               <p className="hint">Works in its own folder: {snapshot.agent.workdir}</p>
             )}
             <div className="row-actions">
-              <button type="button" onClick={() => void pickRepo()}>
+              <button
+                type="button"
+                disabled={snapshot.agent.running}
+                onClick={() => void pickRepo()}
+              >
                 {draft.repo ? 'Change repo…' : 'Use a repo…'}
               </button>
               {draft.repo && (
@@ -201,14 +260,23 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
                   Use own folder
                 </button>
               )}
+              <button
+                type="button"
+                disabled={snapshot.agent.running}
+                onClick={() => void pickFolder()}
+                title="Pick any folder. Applies right away and disconnects the agent from its repo."
+              >
+                Use a folder…
+              </button>
               {saved.repo && (
                 <button
                   type="button"
                   className="danger"
+                  disabled={snapshot.agent.running}
                   onClick={() =>
                     void window.api
-                      .dropWorktree(snapshot.agent.id)
-                      .then(() => setDraft((d) => ({ ...d, repo: null })))
+                      .dropWorktree(id)
+                      .then(() => forget(['repo']))
                       .catch(fail)
                   }
                   title="Removes the worktree folder (git refuses if it has uncommitted changes). The branch is kept."
@@ -218,8 +286,9 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
               )}
             </div>
             <p className="hint">
-              Each manager gets its own git worktree on branch crew/{snapshot.agent.id}, so several
-              managers can work in the same repo without overwriting each other.
+              With a repo, the agent works in its own git worktree on branch crew/{id}, so several
+              managers can share one repo without overwriting each other. A plain folder applies
+              right away and disconnects the agent from its repo.
             </p>
           </Section>
 
@@ -394,11 +463,22 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
         </div>
 
         <footer className="panel-foot config-foot">
-          {status && <span className={status.ok ? 'saved' : 'composer-error'}>{status.text}</span>}
-          <button type="button" disabled={!dirty} onClick={() => setDraft(saved)}>
+          {status ? (
+            <span className={status.ok ? 'saved' : 'composer-error'}>{status.text}</span>
+          ) : (
+            dirty && <span className="unsaved">Unsaved changes</span>
+          )}
+          <button
+            type="button"
+            disabled={!dirty || busy}
+            onClick={() => {
+              setStatus(null)
+              forget()
+            }}
+          >
             Revert
           </button>
-          <button type="submit" className="primary" disabled={!dirty}>
+          <button type="submit" className="primary" disabled={!dirty || busy}>
             Save
           </button>
         </footer>

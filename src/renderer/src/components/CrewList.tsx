@@ -8,19 +8,22 @@ function Row({
   palette,
   selected,
   sub,
-  onClick
+  onClick,
+  onDoubleClick
 }: {
   agent: AgentInfo
   palette: Palette
   selected?: boolean
   sub?: boolean
   onClick?: () => void
+  onDoubleClick?: () => void
 }): React.JSX.Element {
   return (
     <button
       className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''}`}
       onClick={onClick}
-      title={agent.activity}
+      onDoubleClick={onDoubleClick}
+      title={`${agent.activity ? `${agent.activity}\n` : ''}Double-click to follow on the map`}
     >
       <Avatar accent={agent.accent} palette={palette} size={sub ? 24 : 32} />
       <span className="crew-meta">
@@ -48,6 +51,7 @@ interface Props {
   agents: AgentSnapshot[]
   selectedId: string | null
   palette: Palette
+  // A click selects; a double-click also points the camera at that character.
   onSelect: (id: string, followId?: string) => void
   onAdd: () => void
   onImport: () => void
@@ -81,8 +85,9 @@ export function CrewList({
       </header>
       <div className="crew-list">
         <button
-          className={`crew-row ceo-row ${playing ? 'selected' : ''}`}
+          className={`crew-row ceo-row ${playing ? 'on' : ''}`}
           onClick={onCeo}
+          aria-pressed={playing}
           title={playing ? 'Stop playing as the CEO' : 'Play as the CEO (P)'}
         >
           <Avatar accent={0} color={palette.ceo} crown palette={palette} size={32} />
@@ -101,6 +106,7 @@ export function CrewList({
               palette={palette}
               selected={agent.id === selectedId}
               onClick={() => onSelect(agent.id)}
+              onDoubleClick={() => onSelect(agent.id, agent.id)}
             />
             {[
               ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
@@ -111,7 +117,8 @@ export function CrewList({
                 agent={s}
                 palette={palette}
                 sub
-                onClick={() => onSelect(agent.id, s.id)}
+                onClick={() => onSelect(agent.id)}
+                onDoubleClick={() => onSelect(agent.id, s.id)}
               />
             ))}
           </div>
