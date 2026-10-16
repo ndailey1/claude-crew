@@ -14,6 +14,7 @@ import type { Palette } from '../world/palette'
 import { loadModels } from '../models'
 import { Avatar } from './Avatar'
 import { changedKeys, type ConfigEdits } from './configDraft'
+import { PolicySections } from './PolicySections'
 
 const LOOKS = 6
 
@@ -460,6 +461,7 @@ export function ConfigPanel({
               ))}
             </div>
           </Section>
+          <PolicySections snapshot={snapshot} Section={Section} />
         </div>
 
         <footer className="panel-foot config-foot">

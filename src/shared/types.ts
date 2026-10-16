@@ -64,6 +64,8 @@ export interface AgentInfo {
   accent: number
   queued: number
   kind: 'manager' | 'staff' | 'contractor'
+  // Why the queue is on hold (after a restart, or a budget stop); null or absent when it runs.
+  paused?: string | null
 }
 
 export interface PermissionRequest {
@@ -73,6 +75,8 @@ export interface PermissionRequest {
   canAlwaysAllow: boolean
   agentId: string
   agentName: string
+  // What "Always allow" would save as a standing rule for this agent.
+  suggestedRule?: RuleSuggestion | null
 }
 
 export interface RateLimit {
@@ -87,14 +91,22 @@ export interface TaskResult {
   durationMs: number
   turns: number
   text: string
+  usage?: Usage
 }
 
 export type LogEntry =
-  | { kind: 'task'; ts: number; text: string; effort?: Effort }
+  | { kind: 'task'; ts: number; text: string; effort?: Effort; from?: string }
   | { kind: 'text'; ts: number; text: string }
   | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
   | { kind: 'tool_result'; ts: number; toolUseId: string; isError: boolean; text: string }
-  | { kind: 'permission'; ts: number; toolName: string; decision: 'allow' | 'always' | 'deny' }
+  | {
+      kind: 'permission'
+      ts: number
+      toolName: string
+      decision: 'allow' | 'always' | 'deny'
+      // Who decided when it wasn't the CEO live, e.g. "rule: npm test" or "CEO away".
+      by?: string
+    }
   | { kind: 'result'; ts: number; result: TaskResult }
   | { kind: 'error'; ts: number; text: string }
   | { kind: 'board'; ts: number; text: string }
@@ -103,8 +115,10 @@ export type AgentEvent =
   | { type: 'agent'; agent: AgentInfo }
   | { type: 'subagents'; subagents: AgentInfo[] }
   | { type: 'log'; entry: LogEntry }
-  | { type: 'permission'; request: PermissionRequest | null }
+  | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
+  | { type: 'usage'; usage: AgentUsage }
+  | { type: 'budget_stop'; text: string }
 
 export type AccessMode = 'default' | 'acceptEdits' | 'auto' | 'plan'
 export type Personality = 'balanced' | 'terse' | 'friendly' | 'thorough' | 'bold'
@@ -218,7 +232,11 @@ export interface AgentSnapshot {
   staff: AgentInfo[]
   subagents: AgentInfo[]
   log: LogEntry[]
+  // The oldest request waiting on the CEO; `permissions` lists all of them, oldest first.
   permission: PermissionRequest | null
+  permissions: PermissionRequest[]
+  usage: AgentUsage
+  policy: AgentPolicy
 }
 
 export interface BriefingUpdate {
@@ -284,6 +302,8 @@ export interface CrewSnapshot {
   briefing: Briefing | null
   layout: OfficeLayout
   board: BoardState
+  away: AwayState
+  handoffs: HandoffEvent[]
 }
 
 export type CrewEvent =
@@ -294,6 +314,8 @@ export type CrewEvent =
   | { type: 'import'; activity: string }
   | { type: 'board'; board: BoardState }
   | { type: 'conflict'; conflict: BoardConflict }
+  | { type: 'away'; away: AwayState }
+  | { type: 'handoffs'; handoffs: HandoffEvent[] }
 
 export interface NewAgentInput {
   name: string
@@ -303,3 +325,142 @@ export interface NewAgentInput {
 }
 
 export type PermissionDecision = 'allow' | 'always' | 'deny'
+
+// Usage as reported by the Agent SDK's result messages (cost is its estimate, not a bill).
+export interface Usage {
+  costUsd: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  turns: number
+  tasks: number
+}
+
+export interface AgentUsage {
+  // Local date (YYYY-MM-DD) that `today` counts.
+  day: string
+  today: Usage
+  total: Usage
+  lastTask: Usage | null
+}
+
+// Limits per agent; null means no limit.
+export interface BudgetCaps {
+  taskTurns: number | null
+  taskUsd: number | null
+  dayUsd: number | null
+}
+
+// A standing approval: requests it matches are allowed without asking (also while away).
+// tool "Edit" covers every file-editing tool. match: Bash = command prefix, Edit = path glob
+// inside the agent's workdir, WebFetch = domain, others = prefix of the input; "" = any use.
+export interface ApprovalRule {
+  id: string
+  tool: string
+  match: string
+}
+
+export interface RuleSuggestion {
+  tool: string
+  match: string
+}
+
+// "When this agent finishes a task, give the result to `to`."
+export interface HandoffRule {
+  id: string
+  to: string
+  instruction: string
+}
+
+export interface HandoffSpec {
+  to: string
+  instruction: string
+}
+
+export interface AgentPolicy {
+  caps: BudgetCaps
+  rules: ApprovalRule[]
+  // Standing hand-offs: apply to every task this agent finishes.
+  handoffs: HandoffRule[]
+}
+
+export interface HandoffEvent {
+  id: string
+  ts: number
+  from: string
+  fromName: string
+  to: string
+  toName: string
+  standing: boolean
+  status: 'queued' | 'skipped'
+  depth: number
+  note: string
+}
+
+// One line of the "While you were away" digest.
+export type AwayItem =
+  | {
+      kind: 'task'
+      id: string
+      ts: number
+      agentId: string
+      agentName: string
+      ok: boolean
+      text: string
+    }
+  | { kind: 'handoff'; id: string; ts: number; agentId: string; agentName: string; text: string }
+  | {
+      kind: 'denied'
+      id: string
+      ts: number
+      agentId: string
+      agentName: string
+      toolName: string
+      summary: string
+      approved: boolean
+    }
+  | { kind: 'budget'; id: string; ts: number; agentId: string; agentName: string; text: string }
+
+export interface AwayState {
+  on: boolean
+  since: number | null
+  // Collected while away; becomes the digest when away mode is turned off.
+  items: AwayItem[]
+  digest: { since: number; until: number; items: AwayItem[] } | null
+}
+
+// Review & land
+export interface ReviewFile {
+  path: string
+  status: string
+  committed: boolean
+}
+
+export interface ReviewInfo {
+  path: string
+  branch: string
+  base: string
+  ahead: number
+  behind: number
+  files: ReviewFile[]
+  diff: string
+  truncated: boolean
+}
+
+export interface CommandOutput {
+  ok: boolean
+  command: string
+  output: string
+}
+
+// A crew worktree or branch that no agent uses any more.
+export interface OrphanItem {
+  id: string
+  kind: 'worktree' | 'branch'
+  repo: string
+  path: string | null
+  branch: string | null
+  dirty: boolean
+  note: string
+}

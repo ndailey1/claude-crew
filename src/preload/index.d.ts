@@ -1,5 +1,7 @@
 import type {
+  AgentPolicy,
   AgentSettings,
+  CommandOutput,
   CrewEvent,
   CrewSnapshot,
   Effort,
@@ -9,16 +11,38 @@ import type {
   ModelOption,
   NewAgentInput,
   OfficeLayout,
-  PermissionDecision
+  PermissionDecision,
+  HandoffSpec,
+  OrphanItem,
+  ReviewInfo,
+  RuleSuggestion
 } from '../shared/types'
 
 interface CrewApi {
   snapshot(): Promise<CrewSnapshot>
-  run(id: string, prompt: string, effort?: Effort): Promise<number>
+  run(id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null): Promise<number>
   startBriefing(): Promise<void>
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
-  respond(id: string, requestId: string, decision: PermissionDecision): Promise<void>
+  respond(
+    id: string,
+    requestId: string,
+    decision: PermissionDecision,
+    rule?: RuleSuggestion | null
+  ): Promise<void>
+  names(): Promise<{ id: string; name: string }[]>
+  setPolicy(id: string, patch: Partial<AgentPolicy>): Promise<void>
+  resumeQueue(id: string): Promise<void>
+  clearQueue(id: string): Promise<void>
+  setAway(on: boolean): Promise<void>
+  dismissDigest(): Promise<void>
+  approveDenied(itemId: string): Promise<number>
+  review(id: string): Promise<ReviewInfo>
+  commit(id: string, message: string): Promise<CommandOutput>
+  rebase(id: string): Promise<CommandOutput>
+  openPr(id: string, title: string, body: string): Promise<CommandOutput>
+  orphans(): Promise<OrphanItem[]>
+  removeOrphan(orphanId: string): Promise<CommandOutput>
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>

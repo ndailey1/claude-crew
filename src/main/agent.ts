@@ -11,17 +11,23 @@ import type {
   AgentInfo,
   AccessMode,
   AgentSnapshot,
+  AgentUsage,
+  ApprovalRule,
+  BudgetCaps,
   Effort,
   AgentStatus,
+  HandoffSpec,
   ToolRef,
   LogEntry,
   PermissionDecision,
   PermissionRequest,
   StaffMember,
-  TeamId
+  TeamId,
+  Usage
 } from '../shared/types'
 import type { Coordination } from './board'
 import { currentBranch } from './git'
+import { describeRule, emptyAgentUsage, matchRule, rollDay, addUsage, suggestRule } from './policy'
 
 interface PendingPermission {
   request: PermissionRequest
@@ -42,9 +48,77 @@ export interface AgentConfig {
   access: AccessMode
   blockedTools: string[]
   staff: StaffMember[]
+  caps: BudgetCaps
+  rules: ApprovalRule[]
 }
 
-export type SessionSnapshot = Omit<AgentSnapshot, 'settings'>
+export type SessionSnapshot = Omit<AgentSnapshot, 'settings' | 'policy'>
+
+// A task waiting to run (or running), with where it came from and what follows it.
+export interface QueuedTask {
+  prompt: string
+  effort?: Effort
+  source?: 'ceo' | 'handoff' | 'dm' | 'approved'
+  // Shown instead of "You" on the task bubble, e.g. "Hand-off from Ada".
+  from?: string
+  // A one-off hand-off chosen when the task was sent.
+  handoff?: HandoffSpec | null
+  // Hand-off chains: every task in a chain shares the id; depth counts hand-offs so far.
+  chain?: { id: string; depth: number }
+  // A one-shot approval for an action the CEO approved after it was denied in away mode.
+  grant?: { toolName: string; key: string }
+  // Interrupted by an app restart; resumed with a note to continue.
+  resumed?: boolean
+}
+
+// What survives an app restart.
+export interface StoredSession {
+  sessionId: string | null
+  model?: string | null
+  log: LogEntry[]
+  queue: QueuedTask[]
+  current: QueuedTask | null
+  paused: string | null
+  usage: AgentUsage
+  totals: SessionTotals | null
+}
+
+// The SDK's running totals for one session: results report them cumulatively across resumes.
+interface SessionTotals {
+  sessionId: string
+  costUsd: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
+export interface TaskOutcome {
+  ok: boolean
+  text: string
+}
+
+// What the session needs from the crew around it.
+export interface SessionHooks {
+  away(): boolean
+  // Something worth persisting changed.
+  changed(): void
+  taskEnded(task: QueuedTask, outcome: TaskOutcome): void
+  // A request denied because the CEO is away.
+  denied(toolName: string, summary: string, agentName: string): void
+  budgetStop(text: string): void
+}
+
+export const PAUSED_RESTART = 'Paused after the app restarted'
+const PAUSED_BUDGET = 'Daily budget reached'
+const LOG_KEEP = 300
+const AWAY_MESSAGE =
+  "The CEO is away and can't approve this right now, so it was denied. Don't retry it or look " +
+  "for a workaround: skip this step, note in your final summary that it needs the CEO's " +
+  'approval, and carry on with the rest of the task.'
+const RESUME_NOTE =
+  'The Claude Crew app restarted while you were working on the task below. Check what you ' +
+  'already did and continue where you left off.\n\nTask: '
 
 interface Subagent {
   info: AgentInfo
@@ -92,6 +166,8 @@ function summarizeToolInput(input: Record<string, unknown>): string {
   return JSON.stringify(input)
 }
 
+const usd = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
+
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
@@ -108,12 +184,22 @@ export class AgentSession {
   private abort: AbortController | null = null
   private briefingAbort: AbortController | null = null
   private subs = new Map<string, Subagent>()
-  private queue: { prompt: string; effort?: Effort }[] = []
+  private queue: QueuedTask[] = []
+  private current: QueuedTask | null = null
+  private usage: AgentUsage = emptyAgentUsage()
+  private totals: SessionTotals | null = null
+  private grants: { toolName: string; key: string }[] = []
+  private shuttingDown = false
+  // Per run: whether the SDK session started, and how the task ended.
+  private sawInit = false
+  private outcome: TaskOutcome | null = null
 
   constructor(
     private config: AgentConfig,
     private emit: (event: AgentEvent) => void,
-    private coord?: Coordination
+    private coord?: Coordination,
+    private hooks?: SessionHooks,
+    restored?: StoredSession | null
   ) {
     mkdirSync(config.workdir, { recursive: true })
     this.info = {
@@ -131,7 +217,26 @@ export class AgentSession {
       parentId: null,
       accent: config.accent,
       queued: 0,
-      kind: 'manager'
+      kind: 'manager',
+      paused: null
+    }
+    if (restored) {
+      this.log = restored.log ?? []
+      this.usage = rollDay({ ...emptyAgentUsage(), ...restored.usage })
+      this.totals = restored.totals ?? null
+      // A task cut off by quitting goes back to the front, marked to carry on.
+      this.queue = [
+        ...(restored.current ? [{ ...restored.current, resumed: true }] : []),
+        ...(restored.queue ?? [])
+      ]
+      this.info = {
+        ...this.info,
+        sessionId: restored.sessionId ?? null,
+        model: restored.model ?? null,
+        queued: this.queue.length,
+        paused: this.queue.length ? (restored.paused ?? PAUSED_RESTART) : null,
+        activity: this.queue.length ? 'Queue paused' : this.info.activity
+      }
     }
   }
 
@@ -141,8 +246,32 @@ export class AgentSession {
       staff: this.staffInfos(),
       subagents: this.subagentList(),
       log: this.log,
-      permission: this.oldestPending()?.request ?? null
+      permission: this.oldestPending()?.request ?? null,
+      permissions: this.pendingRequests(),
+      usage: this.usage
     }
+  }
+
+  persist(): StoredSession {
+    const log = this.log
+      .slice(-LOG_KEEP)
+      .map((e) =>
+        e.kind === 'tool_result' && e.text.length > 1500 ? { ...e, text: e.text.slice(0, 1500) } : e
+      )
+    return {
+      sessionId: this.info.sessionId,
+      model: this.info.model,
+      log,
+      queue: this.queue,
+      current: this.busy ? this.current : null,
+      paused: this.info.paused ?? null,
+      usage: this.usage,
+      totals: this.totals
+    }
+  }
+
+  get paused(): boolean {
+    return !!this.info.paused
   }
 
   get busy(): boolean {
@@ -158,24 +287,90 @@ export class AgentSession {
   setWorkdir(workdir: string): void {
     if (this.busy) throw new Error('Cannot change workdir while a task is running')
     this.config.workdir = workdir
+    this.totals = null
     this.update({ workdir, sessionId: null })
+    this.hooks?.changed()
   }
 
   resetSession(): void {
     if (this.busy) throw new Error('Cannot reset while a task is running')
     this.log = []
     this.queue = []
+    this.totals = null
     this.subs.clear()
     this.emitSubs()
-    this.update({ sessionId: null, status: 'idle', activity: 'Waiting for a task' })
+    this.update({
+      sessionId: null,
+      status: 'idle',
+      activity: 'Waiting for a task',
+      queued: 0,
+      paused: null
+    })
+    this.hooks?.changed()
   }
 
-  async run(prompt: string, effort?: Effort): Promise<void> {
+  // Quitting: the running task and the queue are saved (see persist) and resumed on restart.
+  shutdown(): void {
+    this.shuttingDown = true
+    this.stop()
+  }
+
+  resumeQueue(): void {
+    if (!this.info.paused) return
+    this.update({ paused: null })
+    this.hooks?.changed()
+    if (!this.busy) this.next()
+  }
+
+  clearQueue(): void {
+    this.queue = []
+    this.update({
+      queued: 0,
+      paused: null,
+      activity: this.busy ? this.info.activity : 'Queue cleared'
+    })
+    this.hooks?.changed()
+  }
+
+  async run(task: QueuedTask): Promise<void> {
     if (this.busy) throw new Error(`${this.info.name} is already working on a task`)
+    this.usage = rollDay(this.usage)
+    const caps = this.config.caps
+    const dayLeft = caps.dayUsd !== null ? caps.dayUsd - this.usage.today.costUsd : null
+    if (dayLeft !== null && dayLeft <= 0) {
+      // Over the daily budget: keep the task and hold the queue until the CEO resumes it.
+      this.queue.unshift(task)
+      this.update({ paused: PAUSED_BUDGET, queued: this.queue.length, activity: 'Out of budget' })
+      this.budgetStop(
+        `Daily budget of ${usd(caps.dayUsd!)} reached (${usd(this.usage.today.costUsd)} spent ` +
+          'today), so the next task was not started. Raise the cap in Config or wait until ' +
+          'tomorrow, then resume the queue.'
+      )
+      this.hooks?.changed()
+      return
+    }
+    // Whichever cap is tighter: the per-task budget or what is left of today's.
+    const budget =
+      caps.taskUsd !== null && dayLeft !== null
+        ? Math.min(caps.taskUsd, dayLeft)
+        : (caps.taskUsd ?? dayLeft)
+    const dayBound = dayLeft !== null && (caps.taskUsd === null || dayLeft < caps.taskUsd)
+    const prompt = task.resumed ? RESUME_NOTE + task.prompt : task.prompt
+
     this.abort = new AbortController()
-    this.update({ running: true })
-    this.push({ kind: 'task', ts: Date.now(), text: prompt, effort })
+    this.current = task
+    this.outcome = null
+    if (task.grant) this.grants.push(task.grant)
+    this.update({ running: true, paused: null, queued: this.queue.length })
+    this.push({
+      kind: 'task',
+      ts: Date.now(),
+      text: task.resumed ? `${task.prompt}\n\n(Resumed after a restart.)` : task.prompt,
+      effort: task.effort,
+      ...(task.from && { from: task.from })
+    })
     this.setStatus('thinking', 'Starting session…')
+    this.hooks?.changed()
 
     try {
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -188,63 +383,78 @@ export class AgentSession {
         notes = coord.drainNotes()
         if (notes) this.push({ kind: 'board', ts: Date.now(), text: notes })
       }
-      const q = query({
-        prompt,
-        options: {
-          cwd: this.config.workdir,
-          resume: this.info.sessionId ?? undefined,
-          abortController: this.abort,
-          permissionMode: this.config.access,
-          model: this.config.model ?? undefined,
-          effort,
-          disallowedTools: this.config.blockedTools,
-          agents: this.config.staff.length ? this.staffDefinitions() : undefined,
-          systemPrompt: {
-            type: 'preset',
-            preset: 'claude_code',
-            append: [this.config.persona, coord?.context(), notes && `Notes for you:\n${notes}`]
-              .filter(Boolean)
-              .join('\n\n')
-          },
-          ...(coord && {
-            mcpServers: { crew: await coord.server() },
-            // Crew tools are approved in canUseTool below (an allowedTools entry would shadow it).
-            // Board notes (conflicts, other agents' claims) reach the model mid-task.
-            hooks: {
-              PostToolUse: [
-                {
-                  hooks: [
-                    async (input) => {
-                      // A subagent's tool call: leave the notes for the manager to read.
-                      if (input.agent_id) return {}
-                      const note = coord.drainNotes()
-                      if (note) this.push({ kind: 'board', ts: Date.now(), text: note })
-                      return note
-                        ? {
-                            hookSpecificOutput: {
-                              hookEventName: 'PostToolUse' as const,
-                              additionalContext: note
+      // Each attempt gets its own crew MCP server instance.
+      const start = async (resume: string | undefined): Promise<ReturnType<typeof query>> =>
+        query({
+          prompt,
+          options: {
+            cwd: this.config.workdir,
+            resume,
+            abortController: this.abort!,
+            permissionMode: this.config.access,
+            model: this.config.model ?? undefined,
+            effort: task.effort,
+            maxTurns: caps.taskTurns ?? undefined,
+            maxBudgetUsd: budget ?? undefined,
+            disallowedTools: this.config.blockedTools,
+            agents: this.config.staff.length ? this.staffDefinitions() : undefined,
+            systemPrompt: {
+              type: 'preset',
+              preset: 'claude_code',
+              append: [this.config.persona, coord?.context(), notes && `Notes for you:\n${notes}`]
+                .filter(Boolean)
+                .join('\n\n')
+            },
+            ...(coord && {
+              mcpServers: { crew: await coord.server() },
+              // Crew tools are approved in canUseTool below (an allowedTools entry would shadow it).
+              // Board notes (conflicts, other agents' claims) reach the model mid-task.
+              hooks: {
+                PostToolUse: [
+                  {
+                    hooks: [
+                      async (input) => {
+                        // A subagent's tool call: leave the notes for the manager to read.
+                        if (input.agent_id) return {}
+                        const note = coord.drainNotes()
+                        if (note) this.push({ kind: 'board', ts: Date.now(), text: note })
+                        return note
+                          ? {
+                              hookSpecificOutput: {
+                                hookEventName: 'PostToolUse' as const,
+                                additionalContext: note
+                              }
                             }
-                          }
-                        : {}
-                    }
-                  ]
-                }
-              ]
-            }
-          }),
-          canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
-            toolName.startsWith(`${CREW_TOOLS}__`)
-              ? Promise.resolve({ behavior: 'allow', updatedInput: input })
-              : this.requestPermission(toolName, input, signal, suggestions, agentID)
-        }
-      })
-      for await (const msg of q) this.handle(msg)
+                          : {}
+                      }
+                    ]
+                  }
+                ]
+              }
+            }),
+            canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
+              this.decide(toolName, input, signal, suggestions, agentID)
+          }
+        })
+      const resume = this.info.sessionId ?? undefined
+      this.sawInit = false
+      try {
+        for await (const msg of await start(resume)) this.handle(msg, dayBound)
+      } catch (err) {
+        // The saved conversation is gone (e.g. deleted from ~/.claude): start a fresh one.
+        const missing = /No conversation found/i.test(String((err as Error)?.message ?? err))
+        if (!resume || this.sawInit || !missing || this.abort?.signal.aborted) throw err
+        this.totals = null
+        this.update({ sessionId: null })
+        this.notice("Couldn't find the previous conversation, so this task starts a new session.")
+        for await (const msg of await start(undefined)) this.handle(msg, dayBound)
+      }
     } catch (err) {
       if (this.abort?.signal.aborted) {
-        this.push({ kind: 'error', ts: Date.now(), text: 'Task stopped' })
+        if (!this.shuttingDown) this.push({ kind: 'error', ts: Date.now(), text: 'Task stopped' })
         this.setStatus('idle', 'Stopped')
-      } else {
+      } else if (!this.outcome) {
+        // Error results (limits, failures) were already reported by handle(); the SDK then throws.
         this.push({
           kind: 'error',
           ts: Date.now(),
@@ -257,34 +467,51 @@ export class AgentSession {
       const aborted = this.abort.signal.aborted
       for (const id of this.subs.keys()) this.finishSub(id, !aborted)
       this.abort = null
-      const finished =
-        this.info.status === 'done'
-          ? 'Task complete'
-          : this.info.status === 'failed'
-            ? 'Task failed'
-            : this.info.activity
-      if (aborted) this.queue = []
-      const next = this.queue.shift()
-      this.update({ running: false, activity: finished, queued: this.queue.length })
-      if (next)
-        setTimeout(() => {
-          // Something else may have started in the gap; keep this one at the front of the queue.
-          if (this.busy) {
-            this.queue.unshift(next)
-            this.update({ queued: this.queue.length })
-          } else void this.run(next.prompt, next.effort)
-        }, 0)
+      const task = this.current!
+      this.current = null
+      this.grants = []
+      // Quitting: leave the queue as persisted so it resumes on restart.
+      if (!this.shuttingDown) {
+        const finished =
+          this.info.status === 'done'
+            ? 'Task complete'
+            : this.info.status === 'failed'
+              ? 'Task failed'
+              : this.info.activity
+        if (aborted) this.queue = []
+        this.update({ running: false, activity: finished, queued: this.queue.length })
+        const outcome = this.outcome ?? { ok: false, text: aborted ? 'Stopped' : 'Session error' }
+        this.hooks?.taskEnded(task, { ...outcome, ok: outcome.ok && !aborted })
+        this.hooks?.changed()
+        this.next()
+      }
     }
   }
 
+  // Starts the next queued task, unless the queue is paused.
+  private next(): void {
+    if (this.info.paused || !this.queue.length) return
+    setTimeout(() => {
+      // Something else may have started in the gap, or the queue was paused or cleared.
+      if (this.busy || this.info.paused) return
+      const next = this.queue.shift()
+      if (!next) return
+      this.update({ queued: this.queue.length })
+      void this.run(next)
+    }, 0)
+  }
+
   // Runs now if idle, otherwise queues; returns the position in the queue (0 = started now).
-  enqueue(prompt: string, effort?: Effort): number {
-    if (!this.busy) {
-      void this.run(prompt, effort)
+  // A task from the CEO also resumes a paused queue; other tasks wait behind the pause.
+  enqueue(task: QueuedTask): number {
+    if (!this.busy && (!this.info.paused || task.source === 'ceo')) {
+      if (this.info.paused) this.update({ paused: null })
+      void this.run(task)
       return 0
     }
-    this.queue.push({ prompt, effort })
+    this.queue.push(task)
     this.update({ queued: this.queue.length })
+    this.hooks?.changed()
     return this.queue.length
   }
 
@@ -351,10 +578,25 @@ export class AgentSession {
     this.briefingAbort?.abort()
   }
 
-  respond(requestId: string, decision: PermissionDecision): void {
+  // Away mode just turned on: nothing waits for the CEO any more.
+  denyPendingForAway(): void {
+    for (const p of [...this.pending.values()]) {
+      this.awayDeny(p.request.toolName, p.request.input, p.request.agentName)
+      this.settle(p.request.id, { behavior: 'deny', message: AWAY_MESSAGE })
+    }
+    if (this.info.status === 'waiting_approval') this.setStatus('thinking', 'Skipped (CEO away)')
+  }
+
+  respond(requestId: string, decision: PermissionDecision, ruleSaved?: string): void {
     const p = this.pending.get(requestId)
     if (!p) return
-    this.push({ kind: 'permission', ts: Date.now(), toolName: p.request.toolName, decision })
+    this.push({
+      kind: 'permission',
+      ts: Date.now(),
+      toolName: p.request.toolName,
+      decision,
+      ...(ruleSaved && { by: `saved rule: ${ruleSaved}` })
+    })
     this.settle(
       requestId,
       decision === 'deny'
@@ -376,12 +618,67 @@ export class AgentSession {
           ? { status: 'thinking', tool: null, activity: 'Action denied' }
           : { status: 'running_tool', tool, activity: `Running ${tool.name}` }
       )
-    } else if (decision === 'deny') this.setStatus('thinking', 'Action denied')
-    else
-      this.setStatus('running_tool', `Running ${p.request.toolName}`, {
-        name: p.request.toolName,
-        summary: summarizeToolInput(p.request.input)
+      return
+    }
+    // Another of the manager's own requests is already on screen: it is still waiting.
+    const waiting = [...this.pending.values()].find(
+      (q) => !q.askerKey || !this.subs.has(q.askerKey)
+    )
+    if (waiting) {
+      const r = waiting.request
+      this.setStatus('waiting_approval', `Needs approval: ${r.toolName}`, {
+        name: r.toolName,
+        summary: summarizeToolInput(r.input)
       })
+    } else if (decision === 'deny') this.setStatus('thinking', 'Action denied')
+    else this.setStatus('running_tool', `Running ${tool.name}`, tool)
+  }
+
+  // Standing rules and one-shot grants first; in away mode anything else is denied, never allowed.
+  private decide(
+    toolName: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+    suggestions?: PermissionUpdate[],
+    agentID?: string
+  ): Promise<PermissionResult> {
+    const allow: PermissionResult = { behavior: 'allow', updatedInput: input }
+    if (toolName.startsWith(`${CREW_TOOLS}__`)) return Promise.resolve(allow)
+    const key = summarizeToolInput(input)
+    const grant = this.grants.findIndex((g) => g.toolName === toolName && g.key === key)
+    if (grant >= 0) {
+      this.grants.splice(grant, 1)
+      this.push({
+        kind: 'permission',
+        ts: Date.now(),
+        toolName,
+        decision: 'allow',
+        by: 'approved after away mode'
+      })
+      return Promise.resolve(allow)
+    }
+    const rule = matchRule(this.config.rules, toolName, input, this.config.workdir)
+    if (rule) {
+      this.push({
+        kind: 'permission',
+        ts: Date.now(),
+        toolName,
+        decision: 'allow',
+        by: `rule: ${describeRule(rule)}`
+      })
+      return Promise.resolve(allow)
+    }
+    if (this.hooks?.away()) {
+      const asker = this.subagentFor(agentID)?.[1].info.name ?? this.info.name
+      this.awayDeny(toolName, input, asker)
+      return Promise.resolve({ behavior: 'deny', message: AWAY_MESSAGE })
+    }
+    return this.requestPermission(toolName, input, signal, suggestions, agentID)
+  }
+
+  private awayDeny(toolName: string, input: Record<string, unknown>, asker: string): void {
+    this.push({ kind: 'permission', ts: Date.now(), toolName, decision: 'deny', by: 'CEO away' })
+    this.hooks?.denied(toolName, summarizeToolInput(input), asker)
   }
 
   private requestPermission(
@@ -398,17 +695,18 @@ export class AgentSession {
         id: randomUUID(),
         toolName,
         input,
-        canAlwaysAllow: !!suggestions?.length,
+        // "Always allow" can always save a standing rule, even without SDK suggestions.
+        canAlwaysAllow: true,
         agentId: asker?.id ?? this.info.id,
-        agentName: asker?.name ?? this.info.name
+        agentName: asker?.name ?? this.info.name,
+        suggestedRule: suggestRule(toolName, input, this.config.workdir)
       }
-      const first = this.pending.size === 0
       this.pending.set(request.id, { request, suggestions, resolve, askerKey: found?.[0] })
       signal.addEventListener('abort', () =>
         this.settle(request.id, { behavior: 'deny', message: 'Aborted' })
       )
-      // Later requests queue behind the one on screen and are shown as it is answered.
-      if (first) this.emit({ type: 'permission', request })
+      // Later requests queue behind the one on screen (`permission`); `requests` lists them all.
+      this.emitPermissions()
       const tool = { name: toolName, summary: summarizeToolInput(input) }
       if (found) {
         this.updateSub(found[0], {
@@ -424,14 +722,25 @@ export class AgentSession {
     return this.pending.values().next().value
   }
 
-  // Answers one request; if it was the one on screen, shows the next (or none).
+  private pendingRequests(): PermissionRequest[] {
+    return [...this.pending.values()].map((p) => p.request)
+  }
+
+  private emitPermissions(): void {
+    this.emit({
+      type: 'permission',
+      request: this.oldestPending()?.request ?? null,
+      requests: this.pendingRequests()
+    })
+  }
+
+  // Answers one request; the next one (if any) takes its place on screen.
   private settle(requestId: string, result: PermissionResult): void {
     const p = this.pending.get(requestId)
     if (!p) return
-    const shown = this.oldestPending() === p
     this.pending.delete(requestId)
     p.resolve(result)
-    if (shown) this.emit({ type: 'permission', request: this.oldestPending()?.request ?? null })
+    this.emitPermissions()
   }
 
   private clearPending(result: PermissionResult): void {
@@ -439,15 +748,68 @@ export class AgentSession {
     const all = [...this.pending.values()]
     this.pending.clear()
     for (const p of all) p.resolve(result)
-    this.emit({ type: 'permission', request: null })
+    this.emitPermissions()
   }
 
-  private handle(msg: SDKMessage): void {
+  private budgetStop(text: string): void {
+    this.push({ kind: 'error', ts: Date.now(), text: `Budget stop: ${text}` })
+    this.emit({ type: 'budget_stop', text })
+    this.hooks?.budgetStop(text)
+  }
+
+  // Adds this task's usage. Results carry the session's running totals (resumes included),
+  // so the task's share is the growth since the last result of the same session.
+  private tally(msg: Extract<SDKMessage, { type: 'result' }>): Usage {
+    const models = Object.values(msg.modelUsage ?? {})
+    const sum = (f: (m: (typeof models)[number]) => number): number =>
+      models.reduce((n, m) => n + (f(m) || 0), 0)
+    const now: SessionTotals = {
+      sessionId: msg.session_id,
+      costUsd: msg.total_cost_usd || 0,
+      inputTokens: sum((m) => m.inputTokens),
+      outputTokens: sum((m) => m.outputTokens),
+      cacheReadTokens: sum((m) => m.cacheReadInputTokens),
+      cacheWriteTokens: sum((m) => m.cacheCreationInputTokens)
+    }
+    const base = this.totals?.sessionId === now.sessionId ? this.totals : null
+    const grew =
+      !!base &&
+      now.costUsd >= base.costUsd &&
+      now.inputTokens >= base.inputTokens &&
+      now.outputTokens >= base.outputTokens
+    const d = (k: Exclude<keyof SessionTotals, 'sessionId'>): number =>
+      grew ? now[k] - base![k] : now[k]
+    const task: Usage = {
+      costUsd: d('costUsd'),
+      inputTokens: d('inputTokens'),
+      outputTokens: d('outputTokens'),
+      cacheReadTokens: d('cacheReadTokens'),
+      cacheWriteTokens: d('cacheWriteTokens'),
+      turns: msg.num_turns || 0,
+      tasks: 1
+    }
+    // Crashed runs report zeros; keep the last real totals as the baseline.
+    if (now.costUsd > 0 || now.inputTokens > 0) this.totals = now
+    const u = rollDay(this.usage)
+    this.usage = {
+      ...u,
+      today: addUsage(u.today, task),
+      total: addUsage(u.total, task),
+      lastTask: task
+    }
+    this.emit({ type: 'usage', usage: this.usage })
+    return task
+  }
+
+  private handle(msg: SDKMessage, dayBound = false): void {
     const ts = Date.now()
     switch (msg.type) {
       case 'system':
-        if (msg.subtype === 'init') this.update({ model: msg.model, sessionId: msg.session_id })
-        else if (msg.subtype === 'task_started' && msg.tool_use_id) {
+        if (msg.subtype === 'init') {
+          this.sawInit = true
+          this.update({ model: msg.model, sessionId: msg.session_id })
+          this.hooks?.changed()
+        } else if (msg.subtype === 'task_started' && msg.tool_use_id) {
           const sub = this.subs.get(msg.tool_use_id)
           if (sub) {
             sub.taskId = msg.task_id
@@ -522,18 +884,33 @@ export class AgentSession {
         break
       }
       case 'result': {
+        // A result before the session started is a startup failure (e.g. a missing
+        // conversation to resume); run() reports or retries it.
+        if (!this.sawInit) break
         const ok = msg.subtype === 'success'
+        const usage = this.tally(msg)
+        const caps = this.config.caps
+        const limit =
+          msg.subtype === 'error_max_turns'
+            ? `reached the limit of ${caps.taskTurns ?? '?'} turn${caps.taskTurns === 1 ? '' : 's'} for one task`
+            : msg.subtype === 'error_max_budget_usd'
+              ? dayBound
+                ? `reached the daily budget of ${usd(caps.dayUsd ?? 0)}`
+                : `reached the ${usd(caps.taskUsd ?? 0)} budget for one task`
+              : null
+        const text = ok ? msg.result : limit ? `Stopped: ${limit}` : msg.subtype.replace(/_/g, ' ')
+        this.outcome = { ok, text }
         this.push({
           kind: 'result',
           ts,
-          result: {
-            ok,
-            durationMs: msg.duration_ms,
-            turns: msg.num_turns,
-            text: ok ? msg.result : msg.subtype.replace(/_/g, ' ')
-          }
+          result: { ok, durationMs: msg.duration_ms, turns: msg.num_turns, text, usage }
         })
         this.setStatus(ok ? 'done' : 'failed', 'Wrapping up session…')
+        if (limit) {
+          if (dayBound && msg.subtype === 'error_max_budget_usd')
+            this.update({ paused: PAUSED_BUDGET })
+          this.budgetStop(`${this.info.name} ${limit} (${usd(usage.costUsd)} spent on it).`)
+        }
         break
       }
     }
@@ -694,9 +1071,16 @@ export class AgentSession {
   private push(entry: LogEntry): void {
     this.log.push(entry)
     this.emit({ type: 'log', entry })
+    this.hooks?.changed()
   }
 
   private setStatus(status: AgentStatus, activity: string, tool: ToolRef | null = null): void {
+    // While one of the manager's own requests is on screen, progress from parallel tool calls
+    // must not hide it.
+    const waiting = [...this.pending.values()].some(
+      (q) => !q.askerKey || !this.subs.has(q.askerKey)
+    )
+    if (waiting && (status === 'thinking' || status === 'running_tool')) return
     this.update({ status, activity, tool })
   }
 

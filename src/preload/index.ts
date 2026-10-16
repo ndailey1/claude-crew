@@ -1,23 +1,45 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
+  AgentPolicy,
   AgentSettings,
   Effort,
+  HandoffSpec,
   ImportMode,
   OrgProposal,
   CrewEvent,
   NewAgentInput,
   OfficeLayout,
-  PermissionDecision
+  PermissionDecision,
+  RuleSuggestion
 } from '../shared/types'
 
 const api = {
   snapshot: () => ipcRenderer.invoke('crew:snapshot'),
-  run: (id: string, prompt: string, effort?: Effort) =>
-    ipcRenderer.invoke('crew:run', id, prompt, effort),
+  run: (id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null) =>
+    ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
-  respond: (id: string, requestId: string, decision: PermissionDecision) =>
-    ipcRenderer.invoke('crew:respond', id, requestId, decision),
+  respond: (
+    id: string,
+    requestId: string,
+    decision: PermissionDecision,
+    rule?: RuleSuggestion | null
+  ) => ipcRenderer.invoke('crew:respond', id, requestId, decision, rule ?? undefined),
+  names: () => ipcRenderer.invoke('crew:names'),
+  setPolicy: (id: string, patch: Partial<AgentPolicy>) =>
+    ipcRenderer.invoke('crew:policy', id, patch),
+  resumeQueue: (id: string) => ipcRenderer.invoke('crew:resumeQueue', id),
+  clearQueue: (id: string) => ipcRenderer.invoke('crew:clearQueue', id),
+  setAway: (on: boolean) => ipcRenderer.invoke('crew:away', on),
+  dismissDigest: () => ipcRenderer.invoke('crew:dismissDigest'),
+  approveDenied: (itemId: string) => ipcRenderer.invoke('crew:approveDenied', itemId),
+  review: (id: string) => ipcRenderer.invoke('crew:review', id),
+  commit: (id: string, message: string) => ipcRenderer.invoke('crew:commit', id, message),
+  rebase: (id: string) => ipcRenderer.invoke('crew:rebase', id),
+  openPr: (id: string, title: string, body: string) =>
+    ipcRenderer.invoke('crew:pr', id, title, body),
+  orphans: () => ipcRenderer.invoke('crew:orphans'),
+  removeOrphan: (orphanId: string) => ipcRenderer.invoke('crew:removeOrphan', orphanId),
   addAgent: (input: NewAgentInput) => ipcRenderer.invoke('crew:add', input),
   startBriefing: () => ipcRenderer.invoke('crew:briefing'),
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>

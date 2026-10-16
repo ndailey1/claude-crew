@@ -7,14 +7,17 @@ import { Alerts } from './alerts'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
 import type {
+  AgentPolicy,
   AgentSettings,
   Effort,
+  HandoffSpec,
   ImportMode,
   OrgProposal,
   CrewEvent,
   NewAgentInput,
   OfficeLayout,
-  PermissionDecision
+  PermissionDecision,
+  RuleSuggestion
 } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
@@ -93,14 +96,34 @@ function createWindow(): void {
 
 function registerIpc(): void {
   handle('crew:snapshot', () => crew.snapshot())
-  handle('crew:run', (_, id: string, prompt: string, effort?: Effort) =>
-    crew.run(id, prompt, effort)
+  handle('crew:run', (_, id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec) =>
+    crew.run(id, prompt, effort, handoff)
   )
   handle('crew:stop', (_, id: string) => crew.stop(id))
   handle('crew:reset', (_, id: string) => crew.reset(id))
-  handle('crew:respond', (_, id: string, requestId: string, decision: PermissionDecision) =>
-    crew.respond(id, requestId, decision === 'allow' || decision === 'always' ? decision : 'deny')
+  handle(
+    'crew:respond',
+    (_, id: string, requestId: string, decision: PermissionDecision, rule?: RuleSuggestion) =>
+      crew.respond(
+        id,
+        requestId,
+        decision === 'allow' || decision === 'always' ? decision : 'deny',
+        rule
+      )
   )
+  handle('crew:names', () => crew.names())
+  handle('crew:policy', (_, id: string, patch: Partial<AgentPolicy>) => crew.setPolicy(id, patch))
+  handle('crew:resumeQueue', (_, id: string) => crew.resumeQueue(id))
+  handle('crew:clearQueue', (_, id: string) => crew.clearQueue(id))
+  handle('crew:away', (_, on: boolean) => crew.setAway(!!on))
+  handle('crew:dismissDigest', () => crew.dismissDigest())
+  handle('crew:approveDenied', (_, itemId: string) => crew.approveDenied(itemId))
+  handle('crew:review', (_, id: string) => crew.review(id))
+  handle('crew:commit', (_, id: string, message: string) => crew.commit(id, message))
+  handle('crew:rebase', (_, id: string) => crew.rebase(id))
+  handle('crew:pr', (_, id: string, title: string, body: string) => crew.openPr(id, title, body))
+  handle('crew:orphans', () => crew.orphans())
+  handle('crew:removeOrphan', (_, orphanId: string) => crew.removeOrphan(orphanId))
   handle('crew:add', (_, input: NewAgentInput) => {
     if (!isTeam(input?.team)) throw new Error('Unknown team')
     return crew.add(input)
@@ -151,7 +174,11 @@ app.whenReady().then(() => {
   })
 
   crew = new Crew(send)
-  alerts = new Alerts(() => mainWindow, crew.snapshot().agents)
+  alerts = new Alerts(
+    () => mainWindow,
+    crew.snapshot().agents,
+    () => crew.isAway()
+  )
 
   registerIpc()
   createWindow()
@@ -161,7 +188,8 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', () => crew?.stopAll())
+// Sessions, queues and the running task are saved so they resume after a restart.
+app.on('before-quit', () => crew?.shutdown())
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

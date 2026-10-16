@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { LogEntry } from '../../../shared/types'
+import { usd } from './fmt'
 
 type ToolResult = Extract<LogEntry, { kind: 'tool_result' }>
 
@@ -73,7 +74,7 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
             return (
               <div key={i} className="entry task">
                 <div className="entry-meta">
-                  You · {time(e.ts)}
+                  {e.from ?? 'You'} · {time(e.ts)}
                   {e.effort ? ` · ${e.effort} effort` : ''}
                 </div>
                 <div className="bubble">{e.text}</div>
@@ -103,6 +104,7 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
                     ? 'Always allowed'
                     : 'Allowed'}{' '}
                 <span className="mono">{e.toolName}</span>
+                {e.by && <span> · {e.by}</span>}
               </div>
             )
           case 'result':
@@ -111,6 +113,7 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
                 <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
                 <span className="mono">
                   {(e.result.durationMs / 1000).toFixed(1)}s · {e.result.turns} turns
+                  {e.result.usage && ` · ${usd(e.result.usage.costUsd)}`}
                 </span>
               </div>
             )

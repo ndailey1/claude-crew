@@ -1,4 +1,5 @@
-import type { PermissionDecision, PermissionRequest } from '../../../shared/types'
+import type { PermissionDecision, PermissionRequest, RuleSuggestion } from '../../../shared/types'
+import { AlwaysAllow } from './RuleOffer'
 
 function Preview({ request }: { request: PermissionRequest }): React.JSX.Element {
   const input = request.input
@@ -31,7 +32,7 @@ function Preview({ request }: { request: PermissionRequest }): React.JSX.Element
 
 interface Props {
   request: PermissionRequest
-  onDecide: (decision: PermissionDecision) => void
+  onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
 }
 
 export function ApprovalPanel({ request, onDecide }: Props): React.JSX.Element {
@@ -48,7 +49,9 @@ export function ApprovalPanel({ request, onDecide }: Props): React.JSX.Element {
         <button className="primary" onClick={() => onDecide('allow')}>
           Allow
         </button>
-        {request.canAlwaysAllow && <button onClick={() => onDecide('always')}>Always allow</button>}
+        {request.canAlwaysAllow && (
+          <AlwaysAllow key={request.id} request={request} onDecide={onDecide} />
+        )}
         <button className="danger" onClick={() => onDecide('deny')}>
           Deny
         </button>

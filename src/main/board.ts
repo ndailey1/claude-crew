@@ -66,7 +66,7 @@ const scopeOf = (a: BoardAgent): string => a.repo ?? a.workdir
 const label = (r: string): string =>
   r.startsWith('branch:') ? `branch ${r.slice(7)}` : r.startsWith('pr:') ? `PR #${r.slice(3)}` : r
 
-function globRe(glob: string): RegExp {
+export function globRe(glob: string): RegExp {
   let re = ''
   for (let i = 0; i < glob.length; i++) {
     const ch = glob[i]

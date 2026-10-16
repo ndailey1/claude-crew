@@ -2,6 +2,7 @@ import type { AgentInfo, AgentSnapshot } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
 import { STATUS_LABEL } from './status'
+import { CrewSpend } from './UsageBadge'
 
 function Row({
   agent,
@@ -128,6 +129,7 @@ export function CrewList({
         <span>
           <span className={`dot ${working ? 'on' : ''}`} /> {working} working
         </span>
+        <CrewSpend agents={agents} />
         <span>{agents.length - working} idle</span>
       </footer>
     </aside>

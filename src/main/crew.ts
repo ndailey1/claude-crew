@@ -3,18 +3,42 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
-import { AgentSession, type AgentConfig } from './agent'
+import {
+  AgentSession,
+  type AgentConfig,
+  type QueuedTask,
+  type StoredSession,
+  type TaskOutcome
+} from './agent'
 import { Board, writeJson } from './board'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
+import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
+import {
+  commitAll,
+  findOrphans,
+  openPullRequest,
+  rebaseOntoBase,
+  removeOrphan,
+  reviewInfo
+} from './review'
 import {
   ACCESS_MODES,
   PERSONALITIES,
   TEAMS,
   EFFORTS,
   MAX_STAFF,
+  type AgentPolicy,
   type AgentSettings,
+  type AwayItem,
+  type AwayState,
+  type CommandOutput,
+  type HandoffEvent,
+  type HandoffSpec,
+  type OrphanItem,
+  type ReviewInfo,
+  type RuleSuggestion,
   type GitStatus,
   type ImportMode,
   type OrgProposal,
@@ -31,7 +55,32 @@ import {
   type TeamId
 } from '../shared/types'
 
-type StoredAgent = AgentSettings & { id: string; workdir: string }
+// Approval rules, caps and standing hand-offs live next to the settings in crew.json, but are
+// edited separately (the Config form's Save never touches them).
+type StoredAgent = AgentSettings & { id: string; workdir: string } & Partial<AgentPolicy>
+
+// Crew-wide state that isn't part of the roster.
+interface Runtime {
+  away: AwayState
+  handoffs: HandoffEvent[]
+  repos: string[]
+}
+
+// Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
+export const MAX_HANDOFF_DEPTH = 3
+const MAX_HANDOFF_EVENTS = 30
+const MAX_AWAY_ITEMS = 200
+const SAVE_DELAY_MS = 1000
+const POLICY_KEYS = ['caps', 'rules', 'handoffs'] as const
+
+const policyOf = (a: StoredAgent): AgentPolicy => ({
+  caps: a.caps ?? EMPTY_CAPS,
+  rules: a.rules ?? [],
+  handoffs: a.handoffs ?? []
+})
+
+const clip = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text
 
 const SETTING_DEFAULTS = {
   purpose: '',
@@ -165,6 +214,16 @@ export class Crew {
   private worktreeRoot = join(app.getPath('userData'), 'worktrees')
   private modelList: Promise<ModelOption[]> | null = null
   private board: Board
+  private sessionsFile = join(app.getPath('userData'), 'sessions.json')
+  private runtimeFile = join(app.getPath('userData'), 'runtime.json')
+  private runtime: Runtime = {
+    away: { on: false, since: null, items: [], digest: null },
+    handoffs: [],
+    repos: []
+  }
+  private saveTimer: NodeJS.Timeout | null = null
+  // Set once the app is quitting: the state on disk is final.
+  private frozen = false
 
   constructor(private emit: (event: CrewEvent) => void) {
     this.board = new Board(
@@ -175,14 +234,19 @@ export class Crew {
         log: (id, text) => this.sessions.get(id)?.notice(text),
         wake: (id, prompt) => {
           const s = this.sessions.get(id)
-          if (!s || s.busy) return false
-          s.enqueue(prompt)
+          if (!s || s.busy || s.paused) return false
+          s.enqueue({ prompt, source: 'dm' })
           return true
         }
       }
     )
+    this.loadRuntime()
     this.agents = this.load()
-    for (const a of this.agents) this.start(a)
+    const stored = this.loadSessions()
+    for (const a of this.agents) this.start(a, stored[a.id])
+    for (const a of this.agents) if (a.repo) this.knowRepo(a.repo)
+    // Away mode means "keep working without me", so a restart doesn't hold the queues.
+    if (this.runtime.away.on) for (const s of this.sessions.values()) s.resumeQueue()
     try {
       if (existsSync(this.briefingFile)) {
         const stored = JSON.parse(readFileSync(this.briefingFile, 'utf8')) as Briefing
@@ -299,6 +363,7 @@ export class Crew {
       }
     })
     const made: string[] = []
+    this.knowRepo(root)
     try {
       for (const a of added) {
         await ensureWorktree(root, a.workdir, a.id)
@@ -314,6 +379,7 @@ export class Crew {
       for (const a of this.agents) this.session(a.id).stop()
       this.sessions.clear()
       this.agents = added
+      this.saveSessions()
     } else this.agents.push(...added)
     for (const a of added) this.start(a)
     this.save()
@@ -344,7 +410,9 @@ export class Crew {
   async update(id: string, patch: Partial<AgentSettings>): Promise<void> {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent) throw new Error(`Unknown agent: ${id}`)
-    const next: StoredAgent = { ...agent, ...patch, id, workdir: agent.workdir }
+    const settings = { ...patch } as Partial<StoredAgent>
+    for (const key of POLICY_KEYS) delete settings[key]
+    const next: StoredAgent = { ...agent, ...settings, id, workdir: agent.workdir }
     next.staff = cleanStaff(next.staff)
     next.name = next.name.trim().slice(0, 12)
     if (!next.name) throw new Error('Agent needs a name')
@@ -361,6 +429,7 @@ export class Crew {
         if (!root) throw new Error('That folder is not inside a git repository')
         next.repo = root
         next.workdir = worktreePath(this.worktreeRoot, root, id)
+        this.knowRepo(root)
         await ensureWorktree(root, next.workdir, id)
       } else {
         next.repo = null
@@ -421,14 +490,284 @@ export class Crew {
       agents: this.agentSnapshots(),
       briefing: this.briefing,
       layout: this.layout,
-      board: this.board.snapshot()
+      board: this.board.snapshot(),
+      away: this.runtime.away,
+      handoffs: this.runtime.handoffs
     }
   }
 
-  run(id: string, prompt: string, effort?: Effort): number {
+  names(): { id: string; name: string }[] {
+    return this.agents.map((a) => ({ id: a.id, name: a.name }))
+  }
+
+  run(id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null): number {
     if (!prompt.trim()) throw new Error('Empty request')
     if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
-    return this.session(id).enqueue(prompt.trim(), effort)
+    let spec: HandoffSpec | null = null
+    if (handoff?.to) {
+      if (handoff.to === id) throw new Error("An agent can't hand off to itself")
+      if (!this.agents.some((a) => a.id === handoff.to))
+        throw new Error('Hand-off to an unknown agent')
+      spec = {
+        to: handoff.to,
+        instruction: String(handoff.instruction ?? '')
+          .trim()
+          .slice(0, 1000)
+      }
+    }
+    return this.session(id).enqueue({ prompt: prompt.trim(), effort, source: 'ceo', handoff: spec })
+  }
+
+  resumeQueue(id: string): void {
+    this.session(id).resumeQueue()
+  }
+
+  clearQueue(id: string): void {
+    this.session(id).clearQueue()
+  }
+
+  // ---- Policy: budget caps, standing approval rules, standing hand-offs ----
+
+  setPolicy(id: string, patch: Partial<AgentPolicy>): void {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent) throw new Error(`Unknown agent: ${id}`)
+    const next: Partial<AgentPolicy> = {}
+    if (patch.caps !== undefined) next.caps = cleanCaps(patch.caps)
+    if (patch.rules !== undefined) next.rules = cleanRules(patch.rules)
+    if (patch.handoffs !== undefined)
+      next.handoffs = cleanHandoffs(
+        patch.handoffs,
+        (to) => to !== id && this.agents.some((a) => a.id === to)
+      )
+    Object.assign(agent, next)
+    this.session(id).applyConfig(this.config(agent))
+    this.save()
+    this.emitRoster()
+  }
+
+  private addRule(id: string, rule: RuleSuggestion): string {
+    const agent = this.agents.find((a) => a.id === id)!
+    const [clean] = cleanRules([rule])
+    const rules = policyOf(agent).rules
+    if (!rules.some((r) => r.tool === clean.tool && r.match === clean.match))
+      this.setPolicy(id, { rules: [...rules, clean] })
+    return describeRule(clean)
+  }
+
+  // ---- Hand-offs ----
+
+  private taskEnded(id: string, task: QueuedTask, outcome: TaskOutcome): void {
+    const source = this.agents.find((a) => a.id === id)
+    if (!source) return
+    if (this.runtime.away.on && task.source !== 'dm')
+      this.addAwayItem({
+        kind: 'task',
+        id: randomUUID(),
+        ts: Date.now(),
+        agentId: id,
+        agentName: source.name,
+        ok: outcome.ok,
+        text: clip(outcome.text.replace(/\s+/g, ' ').trim() || task.prompt, 300)
+      })
+    if (!outcome.ok) return
+    // The one-off hand-off chosen with the task, then the standing ones (not for quick DM replies).
+    const specs = [
+      ...(task.handoff ? [{ ...task.handoff, standing: false }] : []),
+      ...(task.source === 'dm'
+        ? []
+        : policyOf(source).handoffs.map((h) => ({ ...h, standing: true })))
+    ].filter((h, i, all) => all.findIndex((x) => x.to === h.to) === i)
+    if (!specs.length) return
+    const depth = (task.chain?.depth ?? 0) + 1
+    const chain = task.chain?.id ?? randomUUID()
+    for (const spec of specs) {
+      const target = this.agents.find((a) => a.id === spec.to)
+      const event: HandoffEvent = {
+        id: randomUUID(),
+        ts: Date.now(),
+        from: id,
+        fromName: source.name,
+        to: spec.to,
+        toName: target?.name ?? spec.to,
+        standing: spec.standing,
+        status: 'queued',
+        depth,
+        note: ''
+      }
+      if (!target) {
+        event.status = 'skipped'
+        event.note = 'That agent has left the crew'
+      } else if (depth > MAX_HANDOFF_DEPTH) {
+        event.status = 'skipped'
+        event.note = `Chain stopped after ${MAX_HANDOFF_DEPTH} hand-offs, to avoid a loop`
+      } else {
+        const where = source.repo
+          ? `Their changes are on branch crew/${source.id} (worktree ${source.workdir}).`
+          : `They worked in ${source.workdir}.`
+        const prompt = [
+          `Hand-off from ${source.name} (${source.role}). They just finished this task:`,
+          `"${clip(task.prompt, 600)}"`,
+          `Their final summary:\n${clip(outcome.text, 6000)}`,
+          where,
+          spec.instruction ||
+            'Take it from here: review their result and continue the work in your area.'
+        ].join('\n\n')
+        const pos = this.session(target.id).enqueue({
+          prompt,
+          source: 'handoff',
+          from: `Hand-off from ${source.name}`,
+          chain: { id: chain, depth }
+        })
+        event.note = pos ? `Queued (position ${pos})` : 'Started'
+      }
+      this.session(id).notice(
+        event.status === 'queued'
+          ? `Handed the result to ${event.toName}.`
+          : `Hand-off to ${event.toName} skipped: ${event.note}.`
+      )
+      if (this.runtime.away.on)
+        this.addAwayItem({
+          kind: 'handoff',
+          id: randomUUID(),
+          ts: event.ts,
+          agentId: id,
+          agentName: source.name,
+          text:
+            event.status === 'queued'
+              ? `${source.name} handed off to ${event.toName}`
+              : `${source.name} → ${event.toName} skipped: ${event.note}`
+        })
+      this.runtime.handoffs = [event, ...this.runtime.handoffs].slice(0, MAX_HANDOFF_EVENTS)
+    }
+    this.saveRuntime()
+    this.emit({ type: 'handoffs', handoffs: this.runtime.handoffs })
+  }
+
+  // ---- Away mode ----
+
+  isAway(): boolean {
+    return this.runtime.away.on
+  }
+
+  setAway(on: boolean): void {
+    const away = this.runtime.away
+    if (on === away.on) return
+    if (on) {
+      this.runtime.away = { on: true, since: Date.now(), items: [], digest: away.digest }
+      for (const s of this.sessions.values()) s.denyPendingForAway()
+    } else {
+      this.runtime.away = {
+        on: false,
+        since: null,
+        items: [],
+        digest: { since: away.since ?? Date.now(), until: Date.now(), items: away.items }
+      }
+    }
+    this.publishAway()
+  }
+
+  dismissDigest(): void {
+    this.runtime.away = { ...this.runtime.away, digest: null }
+    this.publishAway()
+  }
+
+  // "Approve now" on a request denied while away: the step comes back as a task, with a one-off
+  // approval for that exact action.
+  approveDenied(itemId: string): number {
+    const away = this.runtime.away
+    const lists = [away.items, away.digest?.items ?? []]
+    const item = lists.flat().find((i) => i.id === itemId)
+    if (!item || item.kind !== 'denied') throw new Error('That request is no longer in the digest')
+    if (item.approved) throw new Error('Already approved')
+    const agent = this.agents.find((a) => a.id === item.agentId)
+    if (!agent) throw new Error('That agent has left the crew')
+    const pos = this.session(item.agentId).enqueue({
+      prompt:
+        `While the CEO was away, a request to use ${item.toolName} was denied` +
+        `${item.agentName === agent.name ? '' : ` (asked by ${item.agentName})`}:\n` +
+        `${clip(item.summary, 2000)}\n\n` +
+        'The CEO has now approved it. Do that step now, finish whatever depended on it, and summarize.',
+      source: 'approved',
+      from: 'CEO (approved after away mode)',
+      grant: { toolName: item.toolName, key: item.summary }
+    })
+    const mark = (list: AwayItem[]): AwayItem[] =>
+      list.map((i) => (i.id === itemId ? { ...i, approved: true } : i))
+    this.runtime.away = {
+      ...away,
+      items: mark(away.items),
+      digest: away.digest && { ...away.digest, items: mark(away.digest.items) }
+    }
+    this.publishAway()
+    return pos
+  }
+
+  private addAwayItem(item: AwayItem): void {
+    if (!this.runtime.away.on) return
+    const away = this.runtime.away
+    this.runtime.away = { ...away, items: [...away.items, item].slice(-MAX_AWAY_ITEMS) }
+    this.publishAway()
+  }
+
+  private publishAway(): void {
+    this.saveRuntime()
+    this.emit({ type: 'away', away: this.runtime.away })
+  }
+
+  // ---- Review & land ----
+
+  private repoAgent(id: string): StoredAgent & { repo: string } {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent) throw new Error(`Unknown agent: ${id}`)
+    if (!agent.repo) throw new Error(`${agent.name} doesn't work in a repo worktree`)
+    return agent as StoredAgent & { repo: string }
+  }
+
+  review(id: string): Promise<ReviewInfo> {
+    const a = this.repoAgent(id)
+    return reviewInfo(a.repo, a.workdir)
+  }
+
+  private idle(id: string): void {
+    if (this.session(id).busy) throw new Error('Wait for the task to finish (or stop it) first')
+  }
+
+  commit(id: string, message: string): Promise<CommandOutput> {
+    const a = this.repoAgent(id)
+    this.idle(id)
+    return commitAll(a.workdir, String(message ?? ''))
+  }
+
+  rebase(id: string): Promise<CommandOutput> {
+    const a = this.repoAgent(id)
+    this.idle(id)
+    return rebaseOntoBase(a.repo, a.workdir)
+  }
+
+  openPr(id: string, title: string, body: string): Promise<CommandOutput> {
+    const a = this.repoAgent(id)
+    return openPullRequest(a.repo, a.workdir, String(title ?? ''), String(body ?? ''))
+  }
+
+  orphans(): Promise<OrphanItem[]> {
+    return findOrphans(
+      this.worktreeRoot,
+      this.runtime.repos,
+      this.agents.map((a) => ({ id: a.id, repo: a.repo, workdir: a.workdir }))
+    )
+  }
+
+  // Looked up again by id, so only something that is still an orphan can be removed.
+  async removeOrphan(orphanId: string): Promise<CommandOutput> {
+    const item = (await this.orphans()).find((o) => o.id === orphanId)
+    if (!item) throw new Error('That worktree or branch is in use again, or already gone')
+    return removeOrphan(item)
+  }
+
+  private knowRepo(repo: string): void {
+    if (this.runtime.repos.includes(repo)) return
+    this.runtime.repos = [...this.runtime.repos, repo]
+    this.saveRuntime()
   }
 
   async startBriefing(): Promise<void> {
@@ -473,8 +812,15 @@ export class Crew {
     this.session(id).resetSession()
   }
 
-  respond(id: string, requestId: string, decision: PermissionDecision): void {
-    this.session(id).respond(requestId, decision)
+  // With "always" and a rule, the rule is saved for the agent and applies from now on.
+  respond(
+    id: string,
+    requestId: string,
+    decision: PermissionDecision,
+    rule?: RuleSuggestion | null
+  ): void {
+    const saved = decision === 'always' && rule?.tool ? this.addRule(id, rule) : undefined
+    this.session(id).respond(requestId, decision, saved)
   }
 
   // A hand-picked folder replaces any worktree, so the agent no longer counts as on the repo.
@@ -519,13 +865,27 @@ export class Crew {
     if (session.busy) throw new Error('Stop the agent before removing it')
     this.sessions.delete(id)
     this.agents = this.agents.filter((a) => a.id !== id)
+    for (const a of this.agents)
+      if (a.handoffs?.some((h) => h.to === id)) {
+        a.handoffs = a.handoffs.filter((h) => h.to !== id)
+        this.session(a.id).applyConfig(this.config(a))
+      }
     this.save()
+    this.saveSessions()
     this.emitRoster()
     this.refreshLayout()
   }
 
   stopAll(): void {
     for (const s of this.sessions.values()) s.stop()
+  }
+
+  // Quitting: save each agent's session, queue and running task, then stop them.
+  shutdown(): void {
+    if (this.frozen) return
+    this.saveSessions()
+    this.frozen = true
+    for (const s of this.sessions.values()) s.shutdown()
   }
 
   private session(id: string): AgentSession {
@@ -546,23 +906,116 @@ export class Crew {
       access: a.access,
       blockedTools: a.blockedTools,
       staff: a.staff,
-      persona: persona(a)
+      persona: persona(a),
+      caps: policyOf(a).caps,
+      rules: policyOf(a).rules
     }
   }
 
-  private start(a: StoredAgent): void {
+  private start(a: StoredAgent, restored?: StoredSession): void {
+    const id = a.id
+    const name = (): string => this.agents.find((x) => x.id === id)?.name ?? id
     this.sessions.set(
-      a.id,
+      id,
       new AgentSession(
         this.config(a),
-        (event) => this.emit({ agentId: a.id, ...event }),
-        this.board.forAgent(a.id)
+        (event) => this.emit({ agentId: id, ...event }),
+        this.board.forAgent(id),
+        {
+          away: () => this.runtime.away.on,
+          changed: () => this.scheduleSave(),
+          taskEnded: (task, outcome) => this.taskEnded(id, task, outcome),
+          denied: (toolName, summary, agentName) =>
+            this.addAwayItem({
+              kind: 'denied',
+              id: randomUUID(),
+              ts: Date.now(),
+              agentId: id,
+              agentName,
+              toolName,
+              summary: clip(summary, 2000),
+              approved: false
+            }),
+          budgetStop: (text) =>
+            this.addAwayItem({
+              kind: 'budget',
+              id: randomUUID(),
+              ts: Date.now(),
+              agentId: id,
+              agentName: name(),
+              text
+            })
+        },
+        restored
       )
     )
   }
 
   private agentSnapshots(): AgentSnapshot[] {
-    return this.agents.map((a) => ({ ...this.session(a.id).snapshot(), settings: settingsOf(a) }))
+    return this.agents.map((a) => ({
+      ...this.session(a.id).snapshot(),
+      settings: settingsOf(a),
+      policy: policyOf(a)
+    }))
+  }
+
+  // ---- Persistence of sessions and crew-wide runtime state ----
+
+  private scheduleSave(): void {
+    if (this.frozen || this.saveTimer) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      this.saveSessions()
+    }, SAVE_DELAY_MS)
+  }
+
+  private saveSessions(): void {
+    if (this.frozen) return
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = null
+    const all: Record<string, StoredSession> = {}
+    for (const [id, s] of this.sessions) all[id] = s.persist()
+    try {
+      mkdirSync(app.getPath('userData'), { recursive: true })
+      writeJson(this.sessionsFile, all)
+    } catch (err) {
+      console.warn('Could not save sessions', err)
+    }
+  }
+
+  private loadSessions(): Record<string, StoredSession> {
+    try {
+      if (!existsSync(this.sessionsFile)) return {}
+      const stored = JSON.parse(readFileSync(this.sessionsFile, 'utf8'))
+      return stored && typeof stored === 'object' ? stored : {}
+    } catch (err) {
+      console.warn(`Could not read ${this.sessionsFile}; starting fresh sessions.`, err)
+      return {}
+    }
+  }
+
+  private saveRuntime(): void {
+    if (this.frozen) return
+    try {
+      mkdirSync(app.getPath('userData'), { recursive: true })
+      writeJson(this.runtimeFile, this.runtime)
+    } catch (err) {
+      console.warn('Could not save runtime state', err)
+    }
+  }
+
+  private loadRuntime(): void {
+    try {
+      if (!existsSync(this.runtimeFile)) return
+      const stored = JSON.parse(readFileSync(this.runtimeFile, 'utf8')) as Partial<Runtime>
+      this.runtime = {
+        away: { ...this.runtime.away, ...stored.away },
+        handoffs: Array.isArray(stored.handoffs) ? stored.handoffs : [],
+        repos: Array.isArray(stored.repos) ? stored.repos : []
+      }
+    } catch (err) {
+      console.warn(`Could not read ${this.runtimeFile}`, err)
+    }
   }
 
   private emitRoster(): void {

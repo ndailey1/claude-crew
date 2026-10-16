@@ -1,9 +1,11 @@
-import type { AgentSnapshot, BoardState } from '../../../shared/types'
+import type { AgentSnapshot, BoardState, HandoffEvent } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
+import { HandoffList } from './HandoffList'
 
 interface Props {
   board: BoardState
+  handoffs: HandoffEvent[]
   crew: AgentSnapshot[]
   palette: Palette
   tabs: React.ReactNode
@@ -17,7 +19,7 @@ function ago(ts: number): string {
   return min < 1 ? 'just now' : min < 60 ? `${min}m ago` : `${Math.round(min / 60)}h ago`
 }
 
-export function BoardPanel({ board, crew, palette, tabs }: Props): React.JSX.Element {
+export function BoardPanel({ board, handoffs, crew, palette, tabs }: Props): React.JSX.Element {
   const conflicts = board.conflicts.slice(0, 10)
   return (
     <aside className="panel comms-panel">
@@ -31,6 +33,7 @@ export function BoardPanel({ board, crew, palette, tabs }: Props): React.JSX.Ele
         </div>
       </div>
       <div className="feed">
+        <HandoffList handoffs={handoffs} crew={crew} />
         {conflicts.map((c) => (
           <div key={c.id} className="briefing-update speaking">
             <div className="briefing-who">
