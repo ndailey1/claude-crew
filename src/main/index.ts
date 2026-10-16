@@ -7,6 +7,8 @@ import { repoRoot } from './git'
 import type {
   AgentSettings,
   Effort,
+  ImportMode,
+  OrgProposal,
   CrewEvent,
   NewAgentInput,
   OfficeLayout,
@@ -74,6 +76,11 @@ function registerIpc(): void {
   )
   ipcMain.handle('crew:models', () => crew.models())
   ipcMain.handle('crew:git', (_, id: string) => crew.gitStatus(id))
+  ipcMain.handle('crew:analyze', (_, repo: string) => crew.analyze(repo))
+  ipcMain.handle('crew:cancelAnalysis', () => crew.cancelAnalysis())
+  ipcMain.handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
+    crew.importOrg(proposal, repo, mode === 'replace' ? 'replace' : 'add')
+  )
   ipcMain.handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
   ipcMain.handle('crew:pickRepo', async () => {
     if (!mainWindow) return null

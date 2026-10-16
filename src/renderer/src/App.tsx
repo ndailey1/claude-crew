@@ -3,6 +3,7 @@ import { useCrew } from './useCrew'
 import { CrewList } from './components/CrewList'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
+import { ImportDialog } from './components/ImportDialog'
 import { BriefingPanel } from './components/BriefingPanel'
 import { ConfigPanel } from './components/ConfigPanel'
 import { World } from './world/World'
@@ -82,6 +83,7 @@ function App(): React.JSX.Element {
   const [state] = useCrew()
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
@@ -204,6 +206,7 @@ function App(): React.JSX.Element {
             setView({ mode: 'agent', id: followId ?? id })
           }}
           onAdd={() => setAdding(true)}
+          onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
           onCeo={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
         />
@@ -240,6 +243,13 @@ function App(): React.JSX.Element {
         )}
       </main>
 
+      {importing && (
+        <ImportDialog
+          activity={state.importActivity}
+          crewSize={crew.length}
+          onClose={() => setImporting(false)}
+        />
+      )}
       {adding && (
         <AddAgentDialog
           onClose={() => setAdding(false)}

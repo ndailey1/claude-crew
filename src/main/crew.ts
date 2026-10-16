@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { AgentSession, type AgentConfig } from './agent'
 import { generateHQ, layoutProblem } from '../shared/layout'
+import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
 import {
   ACCESS_MODES,
@@ -14,6 +15,8 @@ import {
   MAX_STAFF,
   type AgentSettings,
   type GitStatus,
+  type ImportMode,
+  type OrgProposal,
   type StaffMember,
   type Effort,
   type ModelOption,
@@ -204,6 +207,74 @@ export class Crew {
   // Keeps an auto-generated HQ in step with the roster (hires, team moves, staff changes).
   private refreshLayout(): void {
     if (!this.layout.auto) return
+    this.layout = this.generate()
+    writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
+    this.emit({ type: 'layout', layout: this.layout })
+  }
+
+  private analysis: AbortController | null = null
+
+  async analyze(repo: string): Promise<OrgProposal> {
+    const root = await repoRoot(repo)
+    if (!root) throw new Error('That folder is not inside a git repository')
+    this.analysis?.abort()
+    const abort = new AbortController()
+    this.analysis = abort
+    try {
+      return await analyzeRepo(
+        root,
+        (activity) => this.emit({ type: 'import', activity }),
+        abort.signal
+      )
+    } finally {
+      if (this.analysis === abort) this.analysis = null
+    }
+  }
+
+  cancelAnalysis(): void {
+    this.analysis?.abort()
+  }
+
+  // Creates the proposed managers (each with its own worktree of the repo) and rebuilds the HQ.
+  async importOrg(raw: OrgProposal, repo: string, mode: ImportMode): Promise<void> {
+    const proposal = cleanProposal(raw)
+    if (!proposal.managers.length) throw new Error('The proposal has no managers')
+    const root = await repoRoot(repo)
+    if (!root) throw new Error('That folder is not inside a git repository')
+    if (mode === 'replace') {
+      if (this.agents.some((a) => this.session(a.id).busy))
+        throw new Error('Stop all running agents before replacing the crew')
+      for (const a of this.agents) this.session(a.id).stop()
+      this.sessions.clear()
+      this.agents = []
+    }
+    let accent = this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0)
+    const taken = new Set(this.agents.map((a) => a.id))
+    for (const m of proposal.managers) {
+      let id = slug(m.name)
+      for (let i = 2; taken.has(id); i++) id = `${slug(m.name)}-${i}`
+      taken.add(id)
+      const workdir = worktreePath(this.worktreeRoot, root, id)
+      await ensureWorktree(root, workdir, id)
+      const scope = m.scope.length ? `You own these parts of the repo: ${m.scope.join(', ')}.` : ''
+      const agent: StoredAgent = {
+        ...SETTING_DEFAULTS,
+        id,
+        name: m.name,
+        role: m.role,
+        team: m.team,
+        accent: accent++,
+        purpose: m.purpose,
+        instructions: [scope, m.instructions].filter(Boolean).join(' '),
+        repo: root,
+        workdir,
+        staff: cleanStaff(m.staff.map((st) => ({ ...st, key: '', model: null })))
+      }
+      this.agents.push(agent)
+      this.start(agent)
+    }
+    this.save()
+    this.emitRoster()
     this.layout = this.generate()
     writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
     this.emit({ type: 'layout', layout: this.layout })

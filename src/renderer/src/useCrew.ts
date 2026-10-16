@@ -14,6 +14,7 @@ export interface CrewState {
   rateLimit: RateLimit | null
   briefing: Briefing | null
   layout: OfficeLayout
+  importActivity: string
   loaded: boolean
 }
 
@@ -42,6 +43,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'rate_limit') return { ...state, rateLimit: e.rateLimit }
   if (e.type === 'briefing') return { ...state, briefing: e.briefing }
   if (e.type === 'layout') return { ...state, layout: e.layout }
+  if (e.type === 'import') return { ...state, importActivity: e.activity }
   const current = state.byId[e.agentId]
   if (!current) return state
   let next: AgentSnapshot
@@ -69,6 +71,7 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     rateLimit: null,
     briefing: null,
     layout: DEFAULT_LAYOUT,
+    importActivity: '',
     loaded: false
   })
 

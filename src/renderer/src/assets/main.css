@@ -1385,3 +1385,98 @@ textarea:focus {
   color: var(--text);
   white-space: nowrap;
 }
+
+/* Import project */
+.head-actions {
+  display: flex;
+  gap: 4px;
+}
+.import-modal {
+  width: min(820px, 92vw);
+  max-height: 86vh;
+}
+.import-body {
+  overflow-y: auto;
+  min-height: 0;
+}
+.import-body p {
+  margin: 0;
+}
+.import-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 4px;
+}
+.import-spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--border-hi);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.import-project {
+  font: 12px var(--pixel);
+  color: var(--accent);
+}
+.import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.import-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.import-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.import-name {
+  width: 120px;
+  font-weight: 700;
+}
+.import-staff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.staff-chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--border-hi);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.staff-chip em {
+  color: var(--muted);
+}
+.import-mode label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.import-card details textarea {
+  width: 100%;
+  margin-top: 6px;
+}

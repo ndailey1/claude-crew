@@ -42,6 +42,7 @@ interface Props {
   palette: Palette
   onSelect: (id: string, followId?: string) => void
   onAdd: () => void
+  onImport: () => void
   playing: boolean
   onCeo: () => void
 }
@@ -52,6 +53,7 @@ export function CrewList({
   palette,
   onSelect,
   onAdd,
+  onImport,
   playing,
   onCeo
 }: Props): React.JSX.Element {
@@ -60,9 +62,14 @@ export function CrewList({
     <aside className="panel crew-panel">
       <header className="panel-head">
         <span>Crew</span>
-        <button className="ghost" onClick={onAdd}>
-          + Add agent
-        </button>
+        <span className="head-actions">
+          <button className="ghost" onClick={onImport} title="Build a crew from a repository">
+            Import
+          </button>
+          <button className="ghost" onClick={onAdd}>
+            + Agent
+          </button>
+        </span>
       </header>
       <div className="crew-list">
         <button

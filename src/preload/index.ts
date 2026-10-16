@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AgentSettings,
   Effort,
+  ImportMode,
+  OrgProposal,
   CrewEvent,
   NewAgentInput,
   OfficeLayout,
@@ -24,6 +26,10 @@ const api = {
   gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
   pickRepo: () => ipcRenderer.invoke('crew:pickRepo'),
+  analyzeRepo: (repo: string) => ipcRenderer.invoke('crew:analyze', repo),
+  cancelAnalysis: () => ipcRenderer.invoke('crew:cancelAnalysis'),
+  importOrg: (proposal: OrgProposal, repo: string, mode: ImportMode) =>
+    ipcRenderer.invoke('crew:import', proposal, repo, mode),
   setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),

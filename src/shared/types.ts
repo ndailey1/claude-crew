@@ -161,6 +161,31 @@ export interface GitStatus {
   behind: number
 }
 
+export interface ProposedStaff {
+  name: string
+  role: string
+  instructions: string
+  readOnly: boolean
+}
+
+export interface ProposedManager {
+  name: string
+  team: TeamId
+  role: string
+  purpose: string
+  scope: string[]
+  instructions: string
+  staff: ProposedStaff[]
+}
+
+export interface OrgProposal {
+  project: string
+  summary: string
+  managers: ProposedManager[]
+}
+
+export type ImportMode = 'add' | 'replace'
+
 export interface AgentSettings {
   name: string
   role: string
@@ -221,6 +246,7 @@ export type CrewEvent =
   | { type: 'roster'; agents: AgentSnapshot[] }
   | { type: 'briefing'; briefing: Briefing }
   | { type: 'layout'; layout: OfficeLayout }
+  | { type: 'import'; activity: string }
 
 export interface NewAgentInput {
   name: string

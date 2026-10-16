@@ -517,11 +517,45 @@ export class WorldEngine {
     return path
   }
 
+  // Tiles someone else stands on, is walking to, or has claimed.
+  private claimed(c: Character): Set<string> {
+    const taken = new Set<string>()
+    for (const o of this.chars.values()) {
+      if (o === c) continue
+      taken.add(`${o.x},${o.y}`)
+      taken.add(`${o.nx},${o.ny}`)
+      if (o.slot) taken.add(`${o.slot.x},${o.slot.y}`)
+    }
+    return taken
+  }
+
+  // A free spot from the list, or the nearest free floor tile when they're all taken —
+  // two characters never end up stacked on one tile.
   private pickSlot(c: Character, slots: Slot[], random = false): Slot {
-    const taken = [...this.chars.values()].filter((o) => o !== c).map((o) => o.slot)
-    const free = slots.filter((s) => !taken.some((t) => t && t.x === s.x && t.y === s.y))
-    const pool = free.length ? free : slots
-    return random ? pool[Math.floor(Math.random() * pool.length)] : pool[0]
+    const taken = this.claimed(c)
+    const free = slots.filter((s) => !taken.has(`${s.x},${s.y}`))
+    if (free.length) return random ? free[Math.floor(Math.random() * free.length)] : free[0]
+    return this.nearbyFree(c, slots[0])
+  }
+
+  private nearbyFree(c: Character, around: Slot): Slot {
+    const taken = this.claimed(c)
+    const seen = new Set<string>([`${around.x},${around.y}`])
+    const queue: [number, number][] = [[around.x, around.y]]
+    for (let head = 0; head < queue.length && head < 400; head++) {
+      const [x, y] = queue[head]
+      if (!taken.has(`${x},${y}`) && this.office.isWalkable(x, y)) {
+        return { x, y, dir: facingDir(x, y, around.x, around.y), tag: '' }
+      }
+      for (const [dx, dy] of Object.values(DELTA)) {
+        const nx = x + dx
+        const ny = y + dy
+        if (seen.has(`${nx},${ny}`) || !this.office.canStep(x, y, nx, ny)) continue
+        seen.add(`${nx},${ny}`)
+        queue.push([nx, ny])
+      }
+    }
+    return around
   }
 
   private goTo(c: Character, slot: Slot): void {
@@ -624,6 +658,12 @@ export class WorldEngine {
     if (this.moving(c) || !c.path.length) return
     const [tx, ty] = c.path[0]
     const blocked = this.occupied(tx, ty, c)
+    // Someone is standing on our destination: settle for a free tile nearby instead.
+    if (blocked && c.path.length === 1 && c.slot) {
+      c.blockedSince = 0
+      this.goTo(c, this.nearbyFree(c, c.slot))
+      return
+    }
     if (blocked && !c.blockedSince) c.blockedSince = now
     if (!blocked || now - c.blockedSince > UNBLOCK_AFTER_MS) {
       c.blockedSince = 0
