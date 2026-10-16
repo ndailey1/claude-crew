@@ -532,8 +532,76 @@ export function World({
     setHovering(!!hit)
   }
 
+  // Scroll to zoom (around the followed character, else the pointer); drag to pan.
+  const viewRef = useRef(view)
+  const onViewRef = useRef(onView)
+  useEffect(() => {
+    viewRef.current = view
+    onViewRef.current = onView
+  })
+  const dragged = useRef(false)
+  useEffect(() => {
+    const canvas = canvasRef.current!
+    const toFree = (): boolean => {
+      const mode = viewRef.current.mode
+      if (mode === 'build') return false
+      if (mode === 'map' || mode === 'room' || mode === 'follow') {
+        engineRef.current?.setView({ mode: 'free' })
+        onViewRef.current({ mode: 'free' })
+      }
+      return true
+    }
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault()
+      const engine = engineRef.current
+      if (!engine || !toFree()) return
+      const rect = canvas.getBoundingClientRect()
+      engine.zoom(
+        (e.clientX - rect.left) / rect.width,
+        (e.clientY - rect.top) / rect.height,
+        Math.exp(-e.deltaY * 0.0008)
+      )
+    }
+    let start: { x: number; y: number } | null = null
+    const onDown = (e: MouseEvent): void => {
+      const mode = viewRef.current.mode
+      dragged.current = false
+      start =
+        mode === 'build' || mode === 'play' || mode === 'agent'
+          ? null
+          : { x: e.clientX, y: e.clientY }
+    }
+    const onMoveDrag = (e: MouseEvent): void => {
+      if (!start) return
+      if (!dragged.current && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return
+      if (!dragged.current) {
+        dragged.current = true
+        toFree()
+      }
+      engineRef.current?.pan(e.clientX - start.x, e.clientY - start.y)
+      start = { x: e.clientX, y: e.clientY }
+    }
+    const onUp = (): void => {
+      start = null
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    canvas.addEventListener('mousedown', onDown)
+    window.addEventListener('mousemove', onMoveDrag)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      canvas.removeEventListener('wheel', onWheel)
+      canvas.removeEventListener('mousedown', onDown)
+      window.removeEventListener('mousemove', onMoveDrag)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [])
+
   const onClick = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     const engine = engineRef.current
+    if (dragged.current) {
+      dragged.current = false
+      return
+    }
     if (!engine || playing || building) return
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
@@ -572,7 +640,15 @@ export function World({
       <header className="panel-head">
         <span>
           CAM · {building ? 'Build mode' : (shownRoom?.name ?? 'Office')}
-          {view.mode === 'follow' ? ' · follow' : playing ? ' · playing as CEO' : ''}
+          {view.mode === 'follow'
+            ? ' · follow'
+            : view.mode === 'agent'
+              ? ` · following ${agents.find((a) => a.id === view.id)?.name ?? ''}`
+              : view.mode === 'free'
+                ? ' · free camera'
+                : playing
+                  ? ' · playing as CEO'
+                  : ''}
         </span>
         <span className={`live ${working ? 'on' : ''}`}>
           {working ? `${working} working` : 'live'}
@@ -703,7 +779,7 @@ export function World({
             Map
           </button>
           <button
-            className={view.mode === 'follow' ? 'on' : ''}
+            className={view.mode === 'follow' || view.mode === 'agent' ? 'on' : ''}
             onClick={() => onView({ mode: 'follow' })}
           >
             Follow
@@ -718,7 +794,7 @@ export function World({
         <span className="hint">
           {playing
             ? 'Walk up to anyone and press Z'
-            : 'Click a crew member · click a room · P to play'}
+            : 'Scroll to zoom · drag to pan · click a room · P to play'}
         </span>
         <button onClick={onCyclePalette} title="Change palette">
           Palette · {palette.name}

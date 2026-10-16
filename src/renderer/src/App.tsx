@@ -198,9 +198,10 @@ function App(): React.JSX.Element {
           agents={crew}
           selectedId={selectedId}
           palette={palette}
-          onSelect={(id) => {
+          onSelect={(id, followId) => {
             setSelected(id)
             setTab((t) => (t === 'briefing' ? 'comms' : t))
+            setView({ mode: 'agent', id: followId ?? id })
           }}
           onAdd={() => setAdding(true)}
           playing={view.mode === 'play'}

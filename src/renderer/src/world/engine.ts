@@ -37,6 +37,8 @@ export type View =
   | { mode: 'follow' }
   | { mode: 'play' }
   | { mode: 'build' }
+  | { mode: 'free' }
+  | { mode: 'agent'; id: string }
   | { mode: 'room'; room: RoomId }
 
 export type Facing =
@@ -152,6 +154,8 @@ export class WorldEngine {
   private mode: View = { mode: 'map' }
   private cam: Camera = { cx: 0, cy: 0, z: 1 }
   private camReady = false
+  private freeCam: Camera | null = null
+  private zoomScale = 1
   private shownRoom: RoomId | null | undefined = undefined
   private held: Dir[] = []
   private talking: string | null = null
@@ -204,6 +208,12 @@ export class WorldEngine {
   }
 
   setView(view: View): void {
+    const was = this.mode
+    if (view.mode === 'free') this.freeCam ??= { ...this.cam }
+    else this.freeCam = null
+    const sameTarget =
+      was.mode === view.mode && (view.mode !== 'agent' || (was as { id: string }).id === view.id)
+    if (!sameTarget && (view.mode === 'agent' || view.mode === 'play')) this.zoomScale = 1
     this.mode = view
     if (view.mode !== 'play') {
       this.held = []
@@ -298,6 +308,44 @@ export class WorldEngine {
     this.view.canvas.height = Math.round(height * this.dpr)
     this.camReady = false
     return { width, height }
+  }
+
+  // Scroll zoom: around the followed character in agent/play views, around the pointer otherwise.
+  zoom(fx: number, fy: number, factor: number): void {
+    if (this.mode.mode === 'agent' || this.mode.mode === 'play') {
+      this.zoomScale = Math.min(3, Math.max(0.3, this.zoomScale * factor))
+      return
+    }
+    if (this.mode.mode !== 'free' || !this.freeCam) return
+    const { sx, sy, sw, sh } = this.source()
+    const wx = sx + fx * sw
+    const wy = sy + fy * sh
+    const z = Math.min(this.maxZoom(), Math.max(this.minZoom(), this.freeCam.z * factor))
+    const devW = this.view.canvas.width
+    const devH = this.view.canvas.height
+    this.freeCam = { cx: wx - (fx - 0.5) * (devW / z), cy: wy - (fy - 0.5) * (devH / z), z }
+    this.cam = { ...this.freeCam }
+  }
+
+  // Drag-to-pan in the free camera, in CSS pixels.
+  pan(dx: number, dy: number): void {
+    if (!this.freeCam) return
+    const k = this.dpr / this.freeCam.z
+    const o = this.office
+    this.freeCam = {
+      ...this.freeCam,
+      cx: Math.min(Math.max(this.freeCam.cx - dx * k, 0), o.width),
+      cy: Math.min(Math.max(this.freeCam.cy - dy * k, 0), o.height)
+    }
+    this.cam = { ...this.freeCam }
+  }
+
+  private minZoom(): number {
+    return this.fit(this.office.width, this.office.height) * 0.6
+  }
+
+  private maxZoom(): number {
+    return 8 * this.dpr
   }
 
   // Converts a point on the canvas (0..1) to world tile coordinates.
@@ -763,26 +811,47 @@ export class WorldEngine {
         const id = this.focusRoom()
         return { cam: roomCam(id), room: id }
       }
+      case 'free':
+        return { cam: this.freeCam ?? { ...this.cam }, room: null }
+      case 'agent': {
+        const target = this.chars.get(this.mode.id)
+        if (!target) return { cam: roomCam('hangout'), room: 'hangout' }
+        const roomId = o.roomAt(target.nx, target.ny)?.spec.id ?? 'hangout'
+        const z = this.snap(roomCam(roomId).z * this.zoomScale)
+        const { px, py } = this.position(target)
+        return { cam: this.follow(px + 8, py + 12, z), room: roomId }
+      }
       case 'play': {
         const devW = this.view.canvas.width
         const devH = this.view.canvas.height
-        const z = Math.max(
+        const base = Math.max(
           1,
           Math.floor(Math.min(devW / (PLAY_VIEW_TILES.w * TILE), devH / (PLAY_VIEW_TILES.h * TILE)))
         )
         const { px, py } = this.position(this.ceo)
-        const clamp = (v: number, half: number, max: number): number =>
-          half * 2 >= max ? max / 2 : Math.min(Math.max(v, half), max - half)
         return {
-          cam: {
-            cx: clamp(px + 8, devW / z / 2, o.width),
-            cy: clamp(py + 12, devH / z / 2, o.height),
-            z
-          },
+          cam: this.follow(px + 8, py + 12, this.snap(base * this.zoomScale)),
           room: o.roomAt(this.ceo.nx, this.ceo.ny)?.spec.id ?? null
         }
       }
     }
+  }
+
+  // Centers on a point, keeping the view inside the office where it can.
+  private follow(x: number, y: number, z: number): Camera {
+    const o = this.office
+    const clamp = (v: number, half: number, max: number): number =>
+      half * 2 >= max ? max / 2 : Math.min(Math.max(v, half), max - half)
+    return {
+      cx: clamp(x, this.view.canvas.width / z / 2, o.width),
+      cy: clamp(y, this.view.canvas.height / z / 2, o.height),
+      z
+    }
+  }
+
+  private snap(z: number): number {
+    const whole = Math.round(z)
+    return whole >= 1 && Math.abs(whole - z) / z < 0.08 ? whole : z
   }
 
   private updateCamera(dt: number): void {
@@ -791,6 +860,10 @@ export class WorldEngine {
       this.shownRoom = target
       const room = target ? this.office.room(target) : undefined
       this.callbacks.onRoom(room ? { id: room.spec.id, name: room.spec.name } : null)
+    }
+    if (this.mode.mode === 'free') {
+      this.cam = { ...goal }
+      return
     }
     if (!this.camReady) {
       this.cam = goal

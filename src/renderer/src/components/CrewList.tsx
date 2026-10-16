@@ -40,7 +40,7 @@ interface Props {
   agents: AgentSnapshot[]
   selectedId: string | null
   palette: Palette
-  onSelect: (id: string) => void
+  onSelect: (id: string, followId?: string) => void
   onAdd: () => void
   playing: boolean
   onCeo: () => void
@@ -91,7 +91,13 @@ export function CrewList({
               ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
               ...subagents.filter((s) => s.kind === 'contractor')
             ].map((s) => (
-              <Row key={s.id} agent={s} palette={palette} sub onClick={() => onSelect(agent.id)} />
+              <Row
+                key={s.id}
+                agent={s}
+                palette={palette}
+                sub
+                onClick={() => onSelect(agent.id, s.id)}
+              />
             ))}
           </div>
         ))}
