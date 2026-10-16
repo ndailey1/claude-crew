@@ -58,7 +58,7 @@ const teleport = async (x: number, y: number, dir: string): Promise<void> => {
   )
   await page.waitForTimeout(700)
 }
-await teleport(14, 10, 'down')
+await teleport(19, 17, 'down')
 await page.keyboard.down('ArrowRight')
 await page.waitForTimeout(400)
 await page.keyboard.up('ArrowRight')
@@ -66,10 +66,10 @@ await shot('c2-ceo-walks-hangout', 600)
 
 // Each game, started from its furniture in the hangout
 const games: [string, number, number, string][] = [
-  ['tetris', 10, 9, 'up'],
-  ['asteroids', 11, 9, 'up'],
-  ['pong', 12, 10, 'right'],
-  ['pool', 13, 12, 'left']
+  ['tetris', 12, 13, 'up'],
+  ['asteroids', 13, 13, 'up'],
+  ['pong', 16, 14, 'right'],
+  ['pool', 15, 18, 'left']
 ]
 for (const [name, x, y, dir] of games) {
   await teleport(x, y, dir)

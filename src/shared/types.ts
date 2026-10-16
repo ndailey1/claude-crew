@@ -11,6 +11,34 @@ export const TEAMS: { id: TeamId; name: string }[] = [
   { id: 'design', name: 'Design' }
 ]
 
+export type RoomKind = 'team' | 'hangout' | 'lobby' | 'ceo' | 'briefing' | 'hall'
+
+export interface RoomSpec {
+  id: string
+  name: string
+  kind: RoomKind
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface OfficeLayout {
+  rooms: RoomSpec[]
+}
+
+// Smallest size (in tiles) at which each kind of room still fits its furniture.
+export const MIN_ROOM: Record<RoomKind, { w: number; h: number }> = {
+  team: { w: 10, h: 7 },
+  hangout: { w: 11, h: 8 },
+  lobby: { w: 8, h: 6 },
+  ceo: { w: 9, h: 6 },
+  briefing: { w: 8, h: 6 },
+  hall: { w: 1, h: 1 }
+}
+
+export const REQUIRED_ROOMS: RoomKind[] = ['hangout', 'lobby', 'ceo', 'briefing']
+
 export interface ToolRef {
   name: string
   summary: string
@@ -158,12 +186,14 @@ export interface Briefing {
 export interface CrewSnapshot {
   agents: AgentSnapshot[]
   briefing: Briefing | null
+  layout: OfficeLayout
 }
 
 export type CrewEvent =
   | ({ agentId: string } & AgentEvent)
   | { type: 'roster'; agents: AgentSnapshot[] }
   | { type: 'briefing'; briefing: Briefing }
+  | { type: 'layout'; layout: OfficeLayout }
 
 export interface NewAgentInput {
   name: string

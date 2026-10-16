@@ -4,6 +4,7 @@ import type {
   Effort,
   CrewEvent,
   NewAgentInput,
+  OfficeLayout,
   PermissionDecision
 } from '../shared/types'
 
@@ -20,6 +21,7 @@ const api = {
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
+  setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),

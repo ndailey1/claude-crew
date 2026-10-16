@@ -1,16 +1,29 @@
 import { useEffect, useReducer } from 'react'
-import type { AgentSnapshot, Briefing, CrewEvent, RateLimit } from '../../shared/types'
+import type {
+  AgentSnapshot,
+  Briefing,
+  CrewEvent,
+  OfficeLayout,
+  RateLimit
+} from '../../shared/types'
+import { DEFAULT_LAYOUT } from '../../shared/layout'
 
 export interface CrewState {
   order: string[]
   byId: Record<string, AgentSnapshot>
   rateLimit: RateLimit | null
   briefing: Briefing | null
+  layout: OfficeLayout
   loaded: boolean
 }
 
 type Action =
-  | { type: 'roster'; agents: AgentSnapshot[]; briefing?: Briefing | null }
+  | {
+      type: 'roster'
+      agents: AgentSnapshot[]
+      briefing?: Briefing | null
+      layout?: OfficeLayout
+    }
   | { type: 'event'; event: CrewEvent }
 
 function reducer(state: CrewState, action: Action): CrewState {
@@ -19,6 +32,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       ...state,
       loaded: true,
       briefing: action.briefing === undefined ? state.briefing : action.briefing,
+      layout: action.layout ?? state.layout,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -27,6 +41,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'roster') return reducer(state, { type: 'roster', agents: e.agents })
   if (e.type === 'rate_limit') return { ...state, rateLimit: e.rateLimit }
   if (e.type === 'briefing') return { ...state, briefing: e.briefing }
+  if (e.type === 'layout') return { ...state, layout: e.layout }
   const current = state.byId[e.agentId]
   if (!current) return state
   let next: AgentSnapshot
@@ -53,12 +68,13 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     byId: {},
     rateLimit: null,
     briefing: null,
+    layout: DEFAULT_LAYOUT,
     loaded: false
   })
 
   const resync = async (): Promise<void> => {
     const snap = await window.api.snapshot()
-    dispatch({ type: 'roster', agents: snap.agents, briefing: snap.briefing })
+    dispatch({ type: 'roster', agents: snap.agents, briefing: snap.briefing, layout: snap.layout })
   }
 
   useEffect(() => {

@@ -198,6 +198,7 @@ function App(): React.JSX.Element {
           onCeo={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
         />
         <World
+          layout={state.layout}
           crew={crew}
           agents={everyone}
           selectedId={selectedId}

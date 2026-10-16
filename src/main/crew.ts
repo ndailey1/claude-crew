@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { AgentSession, type AgentConfig } from './agent'
+import { DEFAULT_LAYOUT, layoutProblem } from '../shared/layout'
 import {
   ACCESS_MODES,
   PERSONALITIES,
@@ -12,6 +13,7 @@ import {
   type AgentSettings,
   type Effort,
   type ModelOption,
+  type OfficeLayout,
   type AgentSnapshot,
   type Briefing,
   type CrewEvent,
@@ -125,6 +127,8 @@ export class Crew {
   private file = join(app.getPath('userData'), 'crew.json')
   private briefingFile = join(app.getPath('userData'), 'briefing.json')
   private briefing: Briefing | null = null
+  private layoutFile = join(app.getPath('userData'), 'layout.json')
+  private layout: OfficeLayout = DEFAULT_LAYOUT
   private modelList: Promise<ModelOption[]> | null = null
 
   constructor(private emit: (event: CrewEvent) => void) {
@@ -139,6 +143,23 @@ export class Crew {
     } catch {
       this.briefing = null
     }
+    try {
+      if (existsSync(this.layoutFile)) {
+        const stored = JSON.parse(readFileSync(this.layoutFile, 'utf8')) as OfficeLayout
+        if (!layoutProblem(stored)) this.layout = stored
+      }
+    } catch {
+      this.layout = DEFAULT_LAYOUT
+    }
+  }
+
+  setLayout(layout: OfficeLayout | null): void {
+    const next = layout ?? DEFAULT_LAYOUT
+    const problem = layoutProblem(next)
+    if (problem) throw new Error(problem)
+    this.layout = { rooms: next.rooms.map((r) => ({ ...r })) }
+    writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
+    this.emit({ type: 'layout', layout: this.layout })
   }
 
   update(id: string, patch: Partial<AgentSettings>): void {
@@ -196,7 +217,7 @@ export class Crew {
   }
 
   snapshot(): CrewSnapshot {
-    return { agents: this.agentSnapshots(), briefing: this.briefing }
+    return { agents: this.agentSnapshots(), briefing: this.briefing, layout: this.layout }
   }
 
   run(id: string, prompt: string, effort?: Effort): number {

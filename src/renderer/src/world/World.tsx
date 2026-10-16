@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { AgentInfo, AgentSnapshot, Briefing, PermissionDecision } from '../../../shared/types'
+import {
+  TEAMS,
+  type AgentInfo,
+  type AgentSnapshot,
+  type Briefing,
+  type OfficeLayout,
+  type PermissionDecision
+} from '../../../shared/types'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
 import { CEO_ID, WorldEngine, type View, type WorldAction } from './engine'
-import { GAME_NAMES, ROOMS, room, type Dir, type GameId, type RoomId } from './office'
+import { GAME_NAMES, type Dir, type GameId, type RoomId } from './office'
+import { BuildEditor } from './BuildEditor'
 import type { Palette } from './palette'
 
 const TEXTBOX_SPACE = 80
@@ -73,7 +81,7 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
     case 'failed':
       return `${name} fainted! The task failed.`
     case 'arrive':
-      return `${name} joined ${room(agent.team).name.toUpperCase()}!`
+      return `${name} joined ${(TEAMS.find((t) => t.id === agent.team)?.name ?? agent.team).toUpperCase()}!`
     case 'leave':
       return `${name} clocked out. See you later!`
     case 'meeting':
@@ -189,6 +197,7 @@ interface GameSession {
 }
 
 interface Props {
+  layout: OfficeLayout
   crew: AgentSnapshot[]
   agents: AgentInfo[]
   selectedId: string | null
@@ -203,6 +212,7 @@ interface Props {
 }
 
 export function World({
+  layout,
   crew,
   agents,
   selectedId,
@@ -219,7 +229,9 @@ export function World({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<WorldEngine | null>(null)
   const [message, setMessage] = useState('')
-  const [shownRoom, setShownRoom] = useState<RoomId | null>(null)
+  const [shownRoom, setShownRoom] = useState<{ id: RoomId; name: string } | null>(null)
+  const [engine, setEngine] = useState<WorldEngine | null>(null)
+  const initialLayout = useRef(layout)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [hovering, setHovering] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -233,19 +245,24 @@ export function World({
   }, [crew])
 
   useLayoutEffect(() => {
-    const engine = new WorldEngine(canvasRef.current!, {
-      onAction: (agent, action) => {
-        const text = dialogue(agent, action)
-        if (text) setMessage(text)
+    const engine = new WorldEngine(
+      canvasRef.current!,
+      {
+        onAction: (agent, action) => {
+          const text = dialogue(agent, action)
+          if (text) setMessage(text)
+        },
+        onRoom: setShownRoom,
+        onInvite: (agent, g) => {
+          setInvite(g ? { agent, game: g } : (cur) => (cur?.agent.id === agent.id ? null : cur))
+          if (g)
+            setMessage(`${agent.name.toUpperCase()} wants to play ${GAME_NAMES[g].toUpperCase()}!`)
+        }
       },
-      onRoom: setShownRoom,
-      onInvite: (agent, g) => {
-        setInvite(g ? { agent, game: g } : (cur) => (cur?.agent.id === agent.id ? null : cur))
-        if (g)
-          setMessage(`${agent.name.toUpperCase()} wants to play ${GAME_NAMES[g].toUpperCase()}!`)
-      }
-    })
+      initialLayout.current
+    )
     engineRef.current = engine
+    setEngine(engine)
     engine.start()
     if (location.hash.includes('debug')) Object.assign(window, { __crewWorld: engine })
 
@@ -264,6 +281,12 @@ export function World({
   useEffect(() => {
     engineRef.current?.sync(agents)
   }, [agents])
+
+  // Build mode edits a draft; everywhere else the office shows the saved layout.
+  const building = view.mode === 'build'
+  useEffect(() => {
+    if (!building) engineRef.current?.setLayout(layout)
+  }, [layout, building])
 
   useEffect(() => {
     engineRef.current?.setPalette(palette)
@@ -511,7 +534,7 @@ export function World({
 
   const onClick = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     const engine = engineRef.current
-    if (!engine || playing) return
+    if (!engine || playing || building) return
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
     if (hit?.id === CEO_ID) return onView({ mode: 'play' })
@@ -548,7 +571,7 @@ export function World({
     <section className="panel cam-panel">
       <header className="panel-head">
         <span>
-          CAM · {shownRoom ? room(shownRoom).name : 'Office'}
+          CAM · {building ? 'Build mode' : (shownRoom?.name ?? 'Office')}
           {view.mode === 'follow' ? ' · follow' : playing ? ' · playing as CEO' : ''}
         </span>
         <span className={`live ${working ? 'on' : ''}`}>
@@ -581,19 +604,6 @@ export function World({
                 setHovering(false)
               }}
             />
-            {shownRoom === null && (
-              <div className="cam-labels">
-                {ROOMS.map((r) => (
-                  <span
-                    key={r.id}
-                    className="cam-label"
-                    style={{ left: `${(r.cx / 3) * 100}%`, top: `${(r.cy / 3) * 100}%` }}
-                  >
-                    {r.name}
-                  </span>
-                ))}
-              </div>
-            )}
             {!playing && approvalId && (
               <ChoiceMenu
                 key={approvalId}
@@ -622,6 +632,9 @@ export function World({
             )}
             {playing && !talk && !game && (
               <div className="play-hint">Arrows walk · Z talk/use · X back · P exit</div>
+            )}
+            {building && engine && (
+              <BuildEditor engine={engine} layout={layout} onDone={() => onView({ mode: 'map' })} />
             )}
             {game && (
               <GameOverlay
@@ -697,6 +710,9 @@ export function World({
           </button>
           <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
             Play as CEO
+          </button>
+          <button className={building ? 'on' : ''} onClick={() => onView({ mode: 'build' })}>
+            Build
           </button>
         </div>
         <span className="hint">

@@ -1282,3 +1282,62 @@ textarea:focus {
     sans-serif;
   padding: 4px 6px;
 }
+
+/* Build mode */
+.build-panel {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 250px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--overlay);
+  border: 1px solid var(--border-hi);
+  border-radius: 6px;
+  backdrop-filter: blur(6px);
+  z-index: 1;
+}
+.build-panel .hint {
+  margin: 0;
+}
+.build-title {
+  font: 9px var(--pixel);
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.build-room {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.build-room label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.build-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+.build-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.build-add button {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+.build-status {
+  font-size: 11px;
+  color: var(--warn);
+}
+.build-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}

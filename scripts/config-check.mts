@@ -55,6 +55,22 @@ await page.locator('.crew-row:has-text("Researcher") .crew-status:has-text("Done
 })
 console.log('[c4] model used:', await page.locator('.comms-meta .muted').innerText())
 
+// Per-request effort on the Engineer (default model).
+await page.click('.crew-row:has-text("Engineer")')
+await page.waitForSelector('.effort-pick select')
+console.log(
+  '[c5] effort options:',
+  (await page.locator('.effort-pick select option').allInnerTexts()).join(' | ')
+)
+await page.selectOption('.effort-pick select', 'low')
+await page.fill('.composer textarea', 'Reply with exactly one word: low')
+await page.click('button:has-text("Send task")')
+await page.locator('.crew-row:has-text("Engineer") .crew-status:has-text("Done")').waitFor({
+  timeout: 120_000
+})
+console.log('[c5] task meta:', await page.locator('.entry.task .entry-meta').last().innerText())
+console.log('[c5] reply:', (await page.locator('.entry.text .prose').allInnerTexts()).at(-1))
+
 // Restore defaults so other tests aren't affected.
 await page.click('.tabs button:has-text("Config")')
 await page.evaluate(() =>

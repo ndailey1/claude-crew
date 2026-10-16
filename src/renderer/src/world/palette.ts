@@ -125,6 +125,7 @@ export const PALETTES: Palette[] = [
       hangout: { wall: '#f2d48c', wallDark: '#c9a24f', floor: '#e9cfa6', floorLine: '#d2ad7c' },
       ceo: { wall: '#3b3550', wallDark: '#26213a', floor: '#6b4a5e', floorLine: '#5a3d4f' },
       briefing: { wall: '#b8c4cf', wallDark: '#86939f', floor: '#dfe5ea', floorLine: '#c3ccd4' },
+      hall: { wall: '#8a92a6', wallDark: '#5d6478', floor: '#d6d9e0', floorLine: '#bcc1cc' },
       lobby: { wall: '#e6e1d6', wallDark: '#b3ab9a', floor: '#f4f1ea', floorLine: '#dfd8c8' }
     }
   },

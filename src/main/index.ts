@@ -8,6 +8,7 @@ import type {
   Effort,
   CrewEvent,
   NewAgentInput,
+  OfficeLayout,
   PermissionDecision
 } from '../shared/types'
 
@@ -71,6 +72,7 @@ function registerIpc(): void {
     crew.update(id, patch)
   )
   ipcMain.handle('crew:models', () => crew.models())
+  ipcMain.handle('crew:layout', (_, layout: OfficeLayout | null) => crew.setLayout(layout))
   ipcMain.handle('crew:remove', (_, id: string) => crew.remove(id))
   ipcMain.handle('crew:pickWorkdir', async (_, id: string) => {
     if (!mainWindow) return null

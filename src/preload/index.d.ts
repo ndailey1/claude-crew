@@ -5,6 +5,7 @@ import type {
   Effort,
   ModelOption,
   NewAgentInput,
+  OfficeLayout,
   PermissionDecision
 } from '../shared/types'
 
@@ -18,6 +19,7 @@ interface CrewApi {
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
+  setLayout(layout: OfficeLayout | null): Promise<void>
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
