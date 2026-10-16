@@ -1,13 +1,28 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GAME_NAMES, type GameId } from '../world/office'
 import type { Palette } from '../world/palette'
 import { asteroids } from './asteroids'
-import { H, W, type GameFactory, type GameResult } from './common'
+import { H, W, type GameColors, type GameFactory, type GameResult } from './common'
 import { pong } from './pong'
 import { pool } from './pool'
 import { tetris } from './tetris'
 
 const GAMES: Record<GameId, GameFactory> = { pong, tetris, asteroids, pool }
+// Largest on-screen size, in CSS pixels per game pixel.
+const MAX_CSS_SCALE = 4
+
+function gameColors(palette: Palette): GameColors {
+  const [s0, s1, s2, s3] = palette.shades
+  return {
+    bg: s3,
+    fg: s0,
+    mid: s1,
+    dim: s2,
+    accent: palette.brand,
+    gold: palette.boss,
+    felt: palette.pongTable
+  }
+}
 
 interface Props {
   game: GameId
@@ -17,25 +32,45 @@ interface Props {
 }
 
 export function GameOverlay({ game, opponent, palette, onExit }: Props): React.JSX.Element {
+  const overlayRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [result, setResult] = useState<GameResult | null>(null)
+  const [size, setSize] = useState({ width: W * 3, height: H * 3 })
   const ended = useRef(false)
+  // One colours object for the whole game: cycling the palette recolours it in place
+  // instead of restarting the game.
+  const colors = useRef<GameColors | null>(null)
+  colors.current ??= gameColors(palette)
+  useEffect(() => {
+    Object.assign(colors.current!, gameColors(palette))
+  }, [palette])
+
+  // Scales the canvas by a whole number of device pixels per game pixel, so every game
+  // pixel comes out the same size.
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current!
+    const fit = (): void => {
+      const dpr = window.devicePixelRatio || 1
+      const room = Math.min(
+        (overlay.clientWidth * 0.9) / W,
+        (overlay.clientHeight * 0.8) / H,
+        MAX_CSS_SCALE
+      )
+      const k = Math.max(1, Math.floor(room * dpr))
+      setSize({ width: (W * k) / dpr, height: (H * k) / dpr })
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(overlay)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const ctx = canvasRef.current!.getContext('2d')!
-    const [s0, s1, s2, s3] = palette.shades
     const instance = GAMES[game]({
       ctx,
       opponent,
-      colors: {
-        bg: s3,
-        fg: s0,
-        mid: s1,
-        dim: s2,
-        accent: palette.brand,
-        gold: palette.boss,
-        felt: palette.pongTable
-      },
+      colors: colors.current!,
       end: (r) => {
         ended.current = true
         setResult(r)
@@ -62,7 +97,8 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
       'a',
       's',
       'd',
-      'z'
+      'z',
+      'Enter'
     ]
     const handle = (down: boolean) => (e: KeyboardEvent) => {
       if (ended.current || !GAME_KEYS.includes(e.key)) return
@@ -79,7 +115,7 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
       window.removeEventListener('keydown', onDown, true)
       window.removeEventListener('keyup', onUp, true)
     }
-  }, [game, opponent, palette])
+  }, [game, opponent])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -99,14 +135,19 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
   }, [result, onExit])
 
   return (
-    <div className="game-overlay" role="dialog" aria-label={`${GAME_NAMES[game]} with ${opponent}`}>
-      <div className="game-head">
+    <div
+      ref={overlayRef}
+      className="game-overlay"
+      role="dialog"
+      aria-label={`${GAME_NAMES[game]} with ${opponent}`}
+    >
+      <div className="game-head" style={{ width: size.width }}>
         <span>
           {GAME_NAMES[game]} · vs {opponent}
         </span>
         <span className="muted">Esc to quit</span>
       </div>
-      <canvas ref={canvasRef} width={W} height={H} className="game-canvas" />
+      <canvas ref={canvasRef} width={W} height={H} className="game-canvas" style={size} />
       {result && (
         <div className="game-result">
           <div className={result.won ? 'won' : 'lost'}>{result.won ? 'You win!' : 'You lose!'}</div>

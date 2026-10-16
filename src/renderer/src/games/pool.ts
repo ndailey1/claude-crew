@@ -30,7 +30,8 @@ type Turn = 'you' | 'them'
 
 export const pool: GameFactory = (g) => {
   const c = g.colors
-  const colors = [c.gold, c.accent, c.mid, c.fg]
+  // Read at draw time: the colours change when the palette is cycled mid-game.
+  const ballColor = (i: number): string => [c.gold, c.accent, c.mid, c.fg][i % 4]
   const head = { x: LEFT + (RIGHT - LEFT) * 0.25, y: (TOP + BOTTOM) / 2 }
   const balls: Ball[] = [{ ...head, vx: 0, vy: 0, cue: true, sunk: false, color: -1 }]
   const rackX = LEFT + (RIGHT - LEFT) * 0.68
@@ -44,7 +45,7 @@ export const pool: GameFactory = (g) => {
         vy: 0,
         cue: false,
         sunk: false,
-        color: n++ % colors.length
+        color: n++
       })
     }
   const cue = balls[0]
@@ -201,8 +202,8 @@ export const pool: GameFactory = (g) => {
       for (const [px, py] of POCKETS) rect(g, px - 3, py - 3, 6, 6, c.bg)
       for (const b of balls) {
         if (b.sunk) continue
-        rect(g, b.x - R + 1, b.y - R, R * 2 - 2, R * 2, b.cue ? c.fg : colors[b.color])
-        rect(g, b.x - R, b.y - R + 1, R * 2, R * 2 - 2, b.cue ? c.fg : colors[b.color])
+        rect(g, b.x - R + 1, b.y - R, R * 2 - 2, R * 2, b.cue ? c.fg : ballColor(b.color))
+        rect(g, b.x - R, b.y - R + 1, R * 2, R * 2 - 2, b.cue ? c.fg : ballColor(b.color))
       }
       if (turn === 'you' && !shooting && !over) {
         const len = 14 + power * 18
