@@ -25,15 +25,27 @@ interface Props {
   palette: Palette
   onDecide: (decision: PermissionDecision) => void
   tabs: React.ReactNode
+  // Owned by App so unsent text and effort survive switching tabs.
+  drafts: Record<string, string>
+  setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  efforts: Record<string, Effort | ''>
+  setEfforts: React.Dispatch<React.SetStateAction<Record<string, Effort | ''>>>
 }
 
-export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.Element {
+export function Comms({
+  snapshot,
+  palette,
+  onDecide,
+  tabs,
+  drafts,
+  setDrafts,
+  efforts,
+  setEfforts
+}: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const error = failure?.id === agent.id ? failure.text : null
   const draft = drafts[agent.id] ?? ''
-  const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -157,7 +169,14 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
               Workdir
             </button>
           )}
-          <button disabled={busy} onClick={() => void attempt(() => window.api.reset(agent.id))}>
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (!confirm(`Start a new session for ${agent.name}? They forget this conversation.`))
+                return
+              void attempt(() => window.api.reset(agent.id))
+            }}
+          >
             New session
           </button>
           <button className="danger" disabled={busy} onClick={remove}>
@@ -170,7 +189,7 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
         </div>
       </div>
 
-      <Feed log={log} name={agent.name} />
+      <Feed key={agent.id} log={log} name={agent.name} />
       {permission && <ApprovalPanel request={permission} onDecide={onDecide} />}
 
       <form
@@ -217,7 +236,11 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
             </label>
           )}
           {busy && (
-            <button type="button" className="danger" onClick={() => window.api.stop(agent.id)}>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => void attempt(() => window.api.stop(agent.id))}
+            >
               Stop
             </button>
           )}

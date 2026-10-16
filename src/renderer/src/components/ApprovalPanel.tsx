@@ -45,7 +45,7 @@ export function ApprovalPanel({ request, onDecide }: Props): React.JSX.Element {
       </div>
       <Preview request={request} />
       <div className="approval-actions">
-        <button className="primary" onClick={() => onDecide('allow')} autoFocus>
+        <button className="primary" onClick={() => onDecide('allow')}>
           Allow
         </button>
         {request.canAlwaysAllow && <button onClick={() => onDecide('always')}>Always allow</button>}

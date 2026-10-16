@@ -23,7 +23,9 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
   const [step, setStep] = useState<Step>('pick')
   const [repo, setRepo] = useState<string | null>(null)
   const [proposal, setProposal] = useState<OrgProposal | null>(null)
-  const [mode, setMode] = useState<ImportMode>(crewSize ? 'replace' : 'add')
+  const [mode, setMode] = useState<ImportMode>('add')
+  // Raw text of each manager's paths field, so commas and spaces survive typing.
+  const [scopeText, setScopeText] = useState<Record<number, string>>({})
   const [error, setError] = useState<string | null>(null)
 
   const pick = async (): Promise<void> => {
@@ -51,6 +53,11 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
 
   const create = async (): Promise<void> => {
     if (!repo || !proposal) return
+    if (
+      mode === 'replace' &&
+      !confirm(`Replace the current crew of ${crewSize}? Their sessions are stopped and dropped.`)
+    )
+      return
     setError(null)
     setStep('creating')
     try {
@@ -147,12 +154,13 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
                     />
                     <button
                       className="danger"
-                      onClick={() =>
+                      onClick={() => {
+                        setScopeText({})
                         setProposal({
                           ...proposal,
                           managers: proposal.managers.filter((_, j) => j !== i)
                         })
-                      }
+                      }}
                     >
                       Remove
                     </button>
@@ -165,15 +173,17 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
                   />
                   <input
                     className="mono"
-                    value={m.scope.join(', ')}
-                    onChange={(e) =>
+                    value={scopeText[i] ?? m.scope.join(', ')}
+                    onChange={(e) => {
+                      const text = e.target.value
+                      setScopeText((t) => ({ ...t, [i]: text }))
                       setManager(i, {
-                        scope: e.target.value
+                        scope: text
                           .split(',')
                           .map((x) => x.trim())
                           .filter(Boolean)
                       })
-                    }
+                    }}
                     placeholder="Owned paths, comma separated"
                   />
                   <details>
@@ -274,7 +284,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
             >
               {step === 'creating'
                 ? 'Hiring & creating worktrees…'
-                : `Hire ${proposal.managers.length} managers`}
+                : `Hire ${proposal.managers.length} manager${proposal.managers.length === 1 ? '' : 's'}`}
             </button>
           )}
         </footer>

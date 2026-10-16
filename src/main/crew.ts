@@ -1,10 +1,10 @@
 import { app } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { AgentSession, type AgentConfig } from './agent'
-import { Board } from './board'
+import { Board, writeJson } from './board'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
@@ -210,7 +210,7 @@ export class Crew {
     const problem = layoutProblem(next)
     if (problem) throw new Error(problem)
     this.layout = next
-    writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
+    writeJson(this.layoutFile, this.layout)
     this.emit({ type: 'layout', layout: this.layout })
   }
 
@@ -224,7 +224,7 @@ export class Crew {
   private refreshLayout(): void {
     if (!this.layout.auto) return
     this.layout = this.generate()
-    writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
+    writeJson(this.layoutFile, this.layout)
     this.emit({ type: 'layout', layout: this.layout })
   }
 
@@ -252,28 +252,39 @@ export class Crew {
   }
 
   // Creates the proposed managers (each with its own worktree of the repo) and rebuilds the HQ.
+  // The roster only changes once every worktree exists, so a failure leaves the crew as it was.
   async importOrg(raw: OrgProposal, repo: string, mode: ImportMode): Promise<void> {
     const proposal = cleanProposal(raw)
     if (!proposal.managers.length) throw new Error('The proposal has no managers')
     const root = await repoRoot(repo)
     if (!root) throw new Error('That folder is not inside a git repository')
+    const anyBusy = (): boolean => this.agents.some((a) => this.session(a.id).busy)
     if (mode === 'replace') {
-      if (this.agents.some((a) => this.session(a.id).busy))
-        throw new Error('Stop all running agents before replacing the crew')
-      for (const a of this.agents) this.session(a.id).stop()
-      this.sessions.clear()
-      this.agents = []
+      if (anyBusy()) throw new Error('Stop all running agents before replacing the crew')
+      const dirty: string[] = []
+      for (const a of this.agents) {
+        if (!a.repo) continue
+        const status = await worktreeStatus(a.repo, a.workdir).catch(() => null)
+        if (status && status.changed > 0) dirty.push(a.name)
+      }
+      if (dirty.length)
+        throw new Error(
+          `Can't replace the crew: ${dirty.join(', ')} still ${dirty.length > 1 ? 'have' : 'has'} ` +
+            'uncommitted changes in their worktree. Commit or discard them first.'
+        )
     }
-    let accent = this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0)
-    const taken = new Set(this.agents.map((a) => a.id))
-    for (const m of proposal.managers) {
+    const kept = mode === 'replace' ? [] : this.agents
+    let accent = kept.reduce((m, a) => Math.max(m, a.accent + 1), 0)
+    const taken = new Set(kept.map((a) => a.id))
+    // Skip ids whose worktree folder already exists (e.g. a replaced agent's), so none is reused.
+    const free = (id: string): boolean =>
+      !taken.has(id) && !existsSync(worktreePath(this.worktreeRoot, root, id))
+    const added = proposal.managers.map((m): StoredAgent => {
       let id = slug(m.name)
-      for (let i = 2; taken.has(id); i++) id = `${slug(m.name)}-${i}`
+      for (let i = 2; !free(id); i++) id = `${slug(m.name)}-${i}`
       taken.add(id)
-      const workdir = worktreePath(this.worktreeRoot, root, id)
-      await ensureWorktree(root, workdir, id)
       const scope = m.scope.length ? `You own these parts of the repo: ${m.scope.join(', ')}.` : ''
-      const agent: StoredAgent = {
+      return {
         ...SETTING_DEFAULTS,
         id,
         name: m.name,
@@ -283,16 +294,32 @@ export class Crew {
         purpose: m.purpose,
         instructions: [scope, m.instructions].filter(Boolean).join(' '),
         repo: root,
-        workdir,
+        workdir: worktreePath(this.worktreeRoot, root, id),
         staff: cleanStaff(m.staff.map((st) => ({ ...st, key: '', model: null })))
       }
-      this.agents.push(agent)
-      this.start(agent)
+    })
+    const made: string[] = []
+    try {
+      for (const a of added) {
+        await ensureWorktree(root, a.workdir, a.id)
+        made.push(a.workdir)
+      }
+      if (mode === 'replace' && anyBusy())
+        throw new Error('Stop all running agents before replacing the crew')
+    } catch (err) {
+      for (const path of made) await removeWorktree(root, path).catch(() => undefined)
+      throw err
     }
+    if (mode === 'replace') {
+      for (const a of this.agents) this.session(a.id).stop()
+      this.sessions.clear()
+      this.agents = added
+    } else this.agents.push(...added)
+    for (const a of added) this.start(a)
     this.save()
     this.emitRoster()
     this.layout = this.generate()
-    writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
+    writeJson(this.layoutFile, this.layout)
     this.emit({ type: 'layout', layout: this.layout })
   }
 
@@ -319,6 +346,14 @@ export class Crew {
     if (!agent) throw new Error(`Unknown agent: ${id}`)
     const next: StoredAgent = { ...agent, ...patch, id, workdir: agent.workdir }
     next.staff = cleanStaff(next.staff)
+    next.name = next.name.trim().slice(0, 12)
+    if (!next.name) throw new Error('Agent needs a name')
+    if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
+    if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
+    if (!PERSONALITIES.some((p) => p.id === next.personality))
+      throw new Error('Unknown personality')
+    next.model = next.model?.trim() || null
+    // Validated first, so a bad patch can't leave a new worktree or workdir half-applied.
     if ((next.repo ?? null) !== (agent.repo ?? null)) {
       if (this.session(id).busy) throw new Error('Stop the agent before changing its repo')
       if (next.repo) {
@@ -333,13 +368,6 @@ export class Crew {
       }
       this.session(id).setWorkdir(next.workdir)
     }
-    next.name = next.name.trim().slice(0, 12)
-    if (!next.name) throw new Error('Agent needs a name')
-    if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
-    if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
-    if (!PERSONALITIES.some((p) => p.id === next.personality))
-      throw new Error('Unknown personality')
-    next.model = next.model?.trim() || null
     const reshaped =
       next.team !== agent.team ||
       next.name !== agent.name ||
@@ -434,7 +462,7 @@ export class Crew {
     }
     briefing.finishedAt = Date.now()
     publish()
-    writeFileSync(this.briefingFile, JSON.stringify(this.briefing, null, 2))
+    writeJson(this.briefingFile, this.briefing)
   }
 
   stop(id: string): void {
@@ -449,10 +477,14 @@ export class Crew {
     this.session(id).respond(requestId, decision)
   }
 
+  // A hand-picked folder replaces any worktree, so the agent no longer counts as on the repo.
   setWorkdir(id: string, workdir: string): void {
     this.session(id).setWorkdir(workdir)
-    this.agents.find((a) => a.id === id)!.workdir = workdir
+    const agent = this.agents.find((a) => a.id === id)!
+    agent.workdir = workdir
+    agent.repo = null
     this.save()
+    this.emitRoster()
   }
 
   add(input: NewAgentInput): string {
@@ -542,20 +574,28 @@ export class Crew {
   }
 
   private load(): StoredAgent[] {
-    if (existsSync(this.file)) {
-      try {
-        const stored = JSON.parse(readFileSync(this.file, 'utf8')) as StoredAgent[]
-        if (Array.isArray(stored) && stored.length)
-          return stored.map((a) => ({ ...SETTING_DEFAULTS, ...a }))
-      } catch {
-        copyFileSync(this.file, `${this.file}.bak`)
-      }
-    }
     const crew: StoredAgent[] = DEFAULT_CREW.map((a) => ({
       ...a,
       ...SETTING_DEFAULTS,
       workdir: this.defaultWorkdir(a.id)
     }))
+    if (existsSync(this.file)) {
+      let raw = ''
+      try {
+        raw = readFileSync(this.file, 'utf8')
+        const stored = JSON.parse(raw) as StoredAgent[]
+        if (!Array.isArray(stored)) throw new Error('not a list of agents')
+        if (stored.length) return stored.map((a) => ({ ...SETTING_DEFAULTS, ...a }))
+      } catch (err) {
+        // Never overwrite a roster we couldn't read: keep a copy and run the default crew
+        // in memory, so crew.json is only replaced once the user changes something.
+        if (raw.trim()) {
+          copyFileSync(this.file, `${this.file}.bak`)
+          console.warn(`Could not read ${this.file}; a copy is in ${this.file}.bak.`, err)
+          return crew
+        }
+      }
+    }
     this.agents = crew
     this.save()
     return crew
@@ -563,7 +603,7 @@ export class Crew {
 
   private save(): void {
     mkdirSync(app.getPath('userData'), { recursive: true })
-    writeFileSync(this.file, JSON.stringify(this.agents, null, 2))
+    writeJson(this.file, this.agents)
   }
 }
 

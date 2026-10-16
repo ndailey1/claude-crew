@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, relative } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
@@ -13,8 +13,17 @@ const MAX_CONFLICTS = 30
 const MAX_DMS_PER_TASK = 3
 const MAX_DM_CHARS = 1000
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
-const REDIRECT = /(?:^|[^>&\d])>>?\s*([^\s;&|<>()]+)/g
-const SWITCH_BRANCH = /\bgit\s+(?:checkout|switch)\s+(?:-[bBcC]\s+)?([\w./-]+)\s*(?:$|[;&|])/
+const REDIRECT = /(?:^|\s)>>?\s*([^\s;&|<>()]+)/g
+// `git switch [-c] <branch>` / `git checkout -b <branch>`, or a bare `git checkout <name>` that
+// doesn't look like a pathspec (`.`, `--`, `./x`, `src/x`, `file.ts`).
+const SWITCH_BRANCH =
+  /\bgit\s+(?:(?:switch\s+(?:-[bBcC]\s+)?|checkout\s+-[bBcC]\s+)(\w[\w./-]*)|checkout\s+(\w[\w-]*))\s*(?:$|[;&|])/
+
+// Writes via a temp file and a rename, so a crash mid-write can't leave half a file behind.
+export function writeJson(file: string, value: unknown): void {
+  writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2))
+  renameSync(`${file}.tmp`, file)
+}
 
 export interface BoardAgent {
   id: string
@@ -72,16 +81,21 @@ function globRe(glob: string): RegExp {
 }
 
 // Paths, directories and globs overlap when one could name a file the other also names.
+// "." is the repo root and overlaps every path.
 export function overlaps(a: string, b: string): boolean {
   if (a === b) return true
   if (/^(branch|pr):/.test(a) || /^(branch|pr):/.test(b)) return false
+  if (a === '.' || b === '.' || !a || !b) return true
   const wildA = /[*?]/.test(a)
   const wildB = /[*?]/.test(b)
   if (!wildA && !wildB) return a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
   if (wildA && !wildB) return globRe(a).test(b)
   if (!wildA && wildB) return globRe(b).test(a)
-  const [pa, pb] = [a.split(/[*?]/)[0], b.split(/[*?]/)[0]]
-  return pa.startsWith(pb) || pb.startsWith(pa)
+  // Two globs: a file matching both must start with both literal prefixes and end with both
+  // literal suffixes (so "*.ts" and "**/*.md" don't overlap).
+  const [sa, sb] = [a.split(/[*?]/), b.split(/[*?]/)]
+  const [pa, pb, ea, eb] = [sa[0], sb[0], sa[sa.length - 1], sb[sb.length - 1]]
+  return (pa.startsWith(pb) || pb.startsWith(pa)) && (ea.endsWith(eb) || eb.endsWith(ea))
 }
 
 function ago(ts: number): string {
@@ -157,7 +171,7 @@ export class Board {
           if (typeof raw === 'string') this.touch(agent, raw)
         } else if (toolName === 'Bash' && typeof input.command === 'string') {
           const m = SWITCH_BRANCH.exec(input.command)
-          if (m) this.setBranch(agent, m[1])
+          if (m) this.setBranch(agent, m[1] ?? m[2])
           for (const [, path] of input.command.matchAll(REDIRECT))
             if (!path.startsWith('/dev/')) this.touch(agent, path)
         }
@@ -292,15 +306,16 @@ export class Board {
     if (pr) return `pr:${pr[1]}`
     const branch = /^branch:\s*(.+)$/i.exec(r)
     if (branch) return `branch:${branch[1].trim()}`
+    // The repo root itself ("", ".", "./" or the workdir) is ".", which overlaps everything.
     if (isAbsolute(r)) {
       for (const base of [agent.workdir, agent.repo]) {
         if (!base) continue
         const rel = relative(base, r)
-        if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return rel
+        if (!rel.startsWith('..') && !isAbsolute(rel)) return rel || '.'
       }
-      return r
+      return r.replace(/(.)\/+$/, '$1')
     }
-    return r.replace(/^\.\//, '')
+    return r.replace(/^\.\//, '').replace(/\/+$/, '') || '.'
   }
 
   private touch(agent: BoardAgent, raw: string): void {
@@ -317,9 +332,12 @@ export class Board {
   }
 
   private setBranch(agent: BoardAgent, branch: string): void {
-    if (this.state.branches[agent.id] === branch) return
-    this.state.branches = { ...this.state.branches, [agent.id]: branch }
-    this.check(agent, `branch:${branch}`, 'switched to', true)
+    // "HEAD" means detached: on no branch, so it can't collide with anyone's.
+    if ((this.state.branches[agent.id] ?? 'HEAD') === branch) return
+    const branches = { ...this.state.branches, [agent.id]: branch }
+    if (branch === 'HEAD') delete branches[agent.id]
+    this.state.branches = branches
+    if (branch !== 'HEAD') this.check(agent, `branch:${branch}`, 'switched to', true)
     this.changed()
   }
 
@@ -337,14 +355,17 @@ export class Board {
       if (other.id === agent.id) continue
       if (scopeOf(other) !== scope && !isAbsolute(resource)) continue
       const branch = this.state.branches[other.id]
+      // Absolute paths (outside any repo) are compared across scopes.
       const held: Held[] = [
         ...this.state.claims
-          .filter((c) => c.agentId === other.id && c.scope === scope)
+          .filter((c) => c.agentId === other.id && (c.scope === scope || isAbsolute(c.resource)))
           .map((c) => ({ resource: c.resource, how: 'has claimed', you: 'claimed' })),
         ...this.state.touches
-          .filter((t) => t.agentId === other.id && t.scope === scope)
+          .filter((t) => t.agentId === other.id && (t.scope === scope || isAbsolute(t.path)))
           .map((t) => ({ resource: t.path, how: 'is editing', you: 'are editing' })),
-        ...(branch ? [{ resource: `branch:${branch}`, how: 'is on', you: 'are on' }] : [])
+        ...(branch && branch !== 'HEAD'
+          ? [{ resource: `branch:${branch}`, how: 'is on', you: 'are on' }]
+          : [])
       ]
       const hit = held.find((h) => overlaps(resource, h.resource))
       if (!hit) continue
@@ -469,7 +490,7 @@ export class Board {
 
   private changed(): void {
     this.prune()
-    writeFileSync(this.file, JSON.stringify(this.state, null, 2))
+    writeJson(this.file, this.state)
     this.emit({ type: 'board', board: this.state })
   }
 }

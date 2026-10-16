@@ -105,6 +105,9 @@ const SLEEP_AFTER_MS = 60_000
 const UNBLOCK_AFTER_MS = 1200
 const INVITE_EVERY_MS = 4 * 60_000
 const INVITE_LASTS_MS = 90_000
+// Everything about a layout except room names.
+const layoutShape = (l: OfficeLayout): string =>
+  JSON.stringify(l.rooms.map((r) => [r.id, r.kind, r.x, r.y, r.w, r.h, r.owner, r.seats]))
 const PLAY_VIEW_TILES = { w: 14, h: 10 }
 const BUILD_PANEL_CSS = 270
 const GAMES: GameId[] = ['pong', 'tetris', 'asteroids', 'pool']
@@ -158,6 +161,7 @@ export class WorldEngine {
   private camReady = false
   private freeCam: Camera | null = null
   private zoomScale = 1
+  private layoutShape = ''
   private shownRoom: RoomId | null | undefined = undefined
   private held: Dir[] = []
   private talking: string | null = null
@@ -175,6 +179,7 @@ export class WorldEngine {
   ) {
     this.view = canvas.getContext('2d')!
     this.world = document.createElement('canvas').getContext('2d')!
+    this.layoutShape = layoutShape(layout)
     this.office = new Office(layout)
     this.world.canvas.width = this.office.width
     this.world.canvas.height = this.office.height
@@ -245,7 +250,12 @@ export class WorldEngine {
 
   // Rebuilds the office; everyone is moved somewhere valid and re-plans their route.
   setLayout(layout: OfficeLayout): void {
+    // A rename (same geometry) only relabels rooms; nobody needs to stop and re-plan.
+    const shape = layoutShape(layout)
+    const renameOnly = shape === this.layoutShape
+    this.layoutShape = shape
     this.office = new Office(layout)
+    if (renameOnly) return
     this.world.canvas.width = this.office.width
     this.world.canvas.height = this.office.height
     const free = this.office.floorTiles('hangout')
@@ -455,9 +465,14 @@ export class WorldEngine {
   }
 
   private spawn(info: AgentInfo, now: number): void {
-    const deskIndex = [...this.chars.values()].filter(
-      (o) => o.info.kind === 'staff' && o.info.parentId === info.parentId
-    ).length
+    // Lowest desk no sibling is using, so a leaver's desk is reused instead of doubling up.
+    const taken = new Set(
+      [...this.chars.values()]
+        .filter((o) => o.info.kind === 'staff' && o.info.parentId === info.parentId)
+        .map((o) => o.deskIndex)
+    )
+    let deskIndex = 0
+    while (taken.has(deskIndex)) deskIndex++
     let start: { x: number; y: number }
     if (info.kind === 'staff') {
       const probe = { info, deskIndex } as Character

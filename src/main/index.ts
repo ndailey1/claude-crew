@@ -1,5 +1,6 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
-import { join } from 'path'
+import { join, sep } from 'path'
+import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
@@ -25,6 +26,33 @@ function send(event: CrewEvent): void {
   alerts?.handle(event)
 }
 
+const rendererDir = join(__dirname, '../renderer')
+const devUrl = is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined
+
+// True only for pages of the app's own renderer (the dev server in dev, out/renderer otherwise).
+function isAppUrl(url: string | undefined): boolean {
+  if (!url) return false
+  try {
+    const u = new URL(url)
+    if (devUrl) return u.origin === new URL(devUrl).origin
+    return u.protocol === 'file:' && fileURLToPath(u).startsWith(rendererDir + sep)
+  } catch {
+    return false
+  }
+}
+
+function openExternal(url: string): void {
+  if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+// Like ipcMain.handle, but refuses calls from any frame that isn't the app's renderer.
+function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isAppUrl(event.senderFrame?.url)) throw new Error(`Refused ${channel} from another page`)
+    return listener(event, ...args)
+  })
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -46,8 +74,14 @@ function createWindow(): void {
   mainWindow.on('closed', () => (mainWindow = null))
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    openExternal(details.url)
     return { action: 'deny' }
+  })
+  // Links in agent output must never replace the app; web links open in the browser instead.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isAppUrl(url)) return
+    event.preventDefault()
+    openExternal(url)
   })
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
@@ -58,34 +92,32 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('crew:snapshot', () => crew.snapshot())
-  ipcMain.handle('crew:run', (_, id: string, prompt: string, effort?: Effort) =>
+  handle('crew:snapshot', () => crew.snapshot())
+  handle('crew:run', (_, id: string, prompt: string, effort?: Effort) =>
     crew.run(id, prompt, effort)
   )
-  ipcMain.handle('crew:stop', (_, id: string) => crew.stop(id))
-  ipcMain.handle('crew:reset', (_, id: string) => crew.reset(id))
-  ipcMain.handle('crew:respond', (_, id: string, requestId: string, decision: PermissionDecision) =>
-    crew.respond(id, requestId, decision)
+  handle('crew:stop', (_, id: string) => crew.stop(id))
+  handle('crew:reset', (_, id: string) => crew.reset(id))
+  handle('crew:respond', (_, id: string, requestId: string, decision: PermissionDecision) =>
+    crew.respond(id, requestId, decision === 'allow' || decision === 'always' ? decision : 'deny')
   )
-  ipcMain.handle('crew:add', (_, input: NewAgentInput) => {
+  handle('crew:add', (_, input: NewAgentInput) => {
     if (!isTeam(input?.team)) throw new Error('Unknown team')
     return crew.add(input)
   })
-  ipcMain.handle('crew:briefing', () => {
+  handle('crew:briefing', () => {
     void crew.startBriefing().catch(() => undefined)
   })
-  ipcMain.handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) =>
-    crew.update(id, patch)
-  )
-  ipcMain.handle('crew:models', () => crew.models())
-  ipcMain.handle('crew:git', (_, id: string) => crew.gitStatus(id))
-  ipcMain.handle('crew:analyze', (_, repo: string) => crew.analyze(repo))
-  ipcMain.handle('crew:cancelAnalysis', () => crew.cancelAnalysis())
-  ipcMain.handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
+  handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) => crew.update(id, patch))
+  handle('crew:models', () => crew.models())
+  handle('crew:git', (_, id: string) => crew.gitStatus(id))
+  handle('crew:analyze', (_, repo: string) => crew.analyze(repo))
+  handle('crew:cancelAnalysis', () => crew.cancelAnalysis())
+  handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
     crew.importOrg(proposal, repo, mode === 'replace' ? 'replace' : 'add')
   )
-  ipcMain.handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
-  ipcMain.handle('crew:pickRepo', async () => {
+  handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
+  handle('crew:pickRepo', async () => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory'],
@@ -96,9 +128,9 @@ function registerIpc(): void {
     if (!root) throw new Error('That folder is not inside a git repository')
     return root
   })
-  ipcMain.handle('crew:layout', (_, layout: OfficeLayout | null) => crew.setLayout(layout))
-  ipcMain.handle('crew:remove', (_, id: string) => crew.remove(id))
-  ipcMain.handle('crew:pickWorkdir', async (_, id: string) => {
+  handle('crew:layout', (_, layout: OfficeLayout | null) => crew.setLayout(layout))
+  handle('crew:remove', (_, id: string) => crew.remove(id))
+  handle('crew:pickWorkdir', async (_, id: string) => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory', 'createDirectory'],
@@ -108,7 +140,7 @@ function registerIpc(): void {
     crew.setWorkdir(id, result.filePaths[0])
     return result.filePaths[0]
   })
-  ipcMain.handle('shell:openPath', (_, path: string) => shell.openPath(path))
+  handle('shell:openPath', (_, path: string) => shell.openPath(path))
 }
 
 app.whenReady().then(() => {

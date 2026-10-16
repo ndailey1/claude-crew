@@ -120,7 +120,14 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return
+      // Only keys aimed at the map count: a focused button, select or field elsewhere keeps its own keys.
+      const t = e.target
+      if (
+        e.repeat ||
+        (t instanceof HTMLElement && t !== document.body && !t.closest('.cam-screen'))
+      )
+        return
+      if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return
       if (e.key === 'ArrowUp' || e.key === 'w') {
         e.preventDefault()
         setCursor((c) => (c + options.length - 1) % options.length)
@@ -503,14 +510,14 @@ export function World({
       e.target instanceof HTMLSelectElement
     const onDown = (e: KeyboardEvent): void => {
       if (typing(e) || game) return
-      if (e.key === 'p' && !(playing && dialog)) {
+      if (e.key === 'p' && !(playing && dialog) && !building) {
         close()
         onView(playing ? { mode: 'map' } : { mode: 'play' })
         return
       }
       if (!playing) return
       if (dialog?.kind === 'pages') {
-        if (OK_KEYS.includes(e.key) || BACK_KEYS.includes(e.key)) {
+        if (!e.repeat && (OK_KEYS.includes(e.key) || BACK_KEYS.includes(e.key))) {
           e.preventDefault()
           advancePages()
         }
@@ -530,13 +537,20 @@ export function World({
       const dir = MOVE_KEYS[e.key]
       if (dir) engineRef.current?.release(dir)
     }
+    // Keys released while the window is unfocused never arrive; stop walking instead.
+    const onBlur = (): void => {
+      for (const dir of Object.values(MOVE_KEYS)) engineRef.current?.release(dir)
+    }
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
+      window.removeEventListener('blur', onBlur)
+      onBlur()
     }
-  }, [playing, dialog, game, onView, close])
+  }, [playing, dialog, game, building, onView, close])
 
   const pointer = (e: React.MouseEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect()
@@ -651,7 +665,7 @@ export function World({
     showMore = false
   }
 
-  const watchInvite = !playing && !approvalId && invite
+  const watchInvite = !playing && !game && !approvalId && invite
   return (
     <section className="panel cam-panel">
       <header className="panel-head">
@@ -697,7 +711,7 @@ export function World({
                 setHovering(false)
               }}
             />
-            {!playing && approvalId && (
+            {!playing && !game && approvalId && (
               <ChoiceMenu
                 key={approvalId}
                 options={['YES', 'NO']}

@@ -35,6 +35,9 @@ function ToolCall({
 
 export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
+  // Follow new entries only while the reader is at (or near) the bottom.
+  const atBottom = useRef(true)
+  const first = useRef(true)
   const results = useMemo(() => {
     const map = new Map<string, ToolResult>()
     for (const e of log) if (e.kind === 'tool_result') map.set(e.toolUseId, e)
@@ -42,7 +45,9 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
   }, [log])
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    if (!atBottom.current) return
+    endRef.current?.scrollIntoView({ behavior: first.current ? 'auto' : 'smooth', block: 'end' })
+    first.current = false
   }, [log.length])
 
   if (log.length === 0) {
@@ -55,7 +60,13 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
   }
 
   return (
-    <div className="feed">
+    <div
+      className="feed"
+      onScroll={(e) => {
+        const el = e.currentTarget
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+      }}
+    >
       {log.map((e, i) => {
         switch (e.kind) {
           case 'task':

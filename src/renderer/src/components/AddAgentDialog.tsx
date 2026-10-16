@@ -12,13 +12,17 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
   const [team, setTeam] = useState<TeamId>('engineering')
   const [instructions, setInstructions] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
 
   const submit = async (): Promise<void> => {
+    if (pending) return
+    setPending(true)
     try {
       const id = await window.api.addAgent({ name, role, team, instructions })
       onCreated(id)
     } catch (err) {
       setError((err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, ''))
+      setPending(false)
     }
   }
 
@@ -82,7 +86,7 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={!name.trim()}>
+          <button type="submit" className="primary" disabled={!name.trim() || pending}>
             Add to crew
           </button>
         </footer>

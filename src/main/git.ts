@@ -41,14 +41,23 @@ export function worktreePath(root: string, repo: string, agentId: string): strin
 // Creates (or reuses) the agent's worktree on its own branch, starting from the repo's HEAD.
 export async function ensureWorktree(repo: string, path: string, agentId: string): Promise<void> {
   if (existsSync(path) && (await repoRoot(path)) === path) return
+  // Forget worktrees whose folders were deleted, or git refuses to reuse their path or branch.
+  await git(repo, 'worktree', 'prune')
   const branch = branchFor(agentId)
   const exists = await git(repo, 'branch', '--list', branch)
   if (exists) await git(repo, 'worktree', 'add', path, branch)
-  else await git(repo, 'worktree', 'add', '-b', branch, path, 'HEAD')
+  else {
+    await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => {
+      throw new Error('This repository has no commits yet')
+    })
+    await git(repo, 'worktree', 'add', '-b', branch, path, 'HEAD')
+  }
 }
 
 // Refuses (via git) when the worktree has uncommitted changes; the branch is always kept.
 export async function removeWorktree(repo: string, path: string): Promise<void> {
+  await git(repo, 'worktree', 'prune')
+  if (!existsSync(path)) return
   await git(repo, 'worktree', 'remove', path)
 }
 

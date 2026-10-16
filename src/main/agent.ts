@@ -57,6 +57,7 @@ const SPAWN_TOOLS = new Set(['Task', 'Agent'])
 const SUBAGENT_TEAMS: Record<string, TeamId> = { Explore: 'research', Plan: 'product' }
 const SUBAGENT_NAMES: Record<string, string> = { Explore: 'Explorer', Plan: 'Planner' }
 const SUB_LINGER_MS = 2500
+const BRIEFING_TIMEOUT_MS = 3 * 60 * 1000
 const CREW_TOOLS = 'mcp__crew'
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite']
 
@@ -102,8 +103,10 @@ function toolResultText(content: unknown): string {
 export class AgentSession {
   private info: AgentInfo
   private log: LogEntry[] = []
-  private pending: PendingPermission | null = null
+  // Requests waiting on the CEO, oldest first; the dashboard shows the oldest.
+  private pending = new Map<string, PendingPermission>()
   private abort: AbortController | null = null
+  private briefingAbort: AbortController | null = null
   private subs = new Map<string, Subagent>()
   private queue: { prompt: string; effort?: Effort }[] = []
 
@@ -138,7 +141,7 @@ export class AgentSession {
       staff: this.staffInfos(),
       subagents: this.subagentList(),
       log: this.log,
-      permission: this.pending?.request ?? null
+      permission: this.oldestPending()?.request ?? null
     }
   }
 
@@ -205,13 +208,15 @@ export class AgentSession {
           },
           ...(coord && {
             mcpServers: { crew: await coord.server() },
-            allowedTools: [CREW_TOOLS],
+            // Crew tools are approved in canUseTool below (an allowedTools entry would shadow it).
             // Board notes (conflicts, other agents' claims) reach the model mid-task.
             hooks: {
               PostToolUse: [
                 {
                   hooks: [
-                    async () => {
+                    async (input) => {
+                      // A subagent's tool call: leave the notes for the manager to read.
+                      if (input.agent_id) return {}
                       const note = coord.drainNotes()
                       if (note) this.push({ kind: 'board', ts: Date.now(), text: note })
                       return note
@@ -261,7 +266,14 @@ export class AgentSession {
       if (aborted) this.queue = []
       const next = this.queue.shift()
       this.update({ running: false, activity: finished, queued: this.queue.length })
-      if (next) setTimeout(() => void this.run(next.prompt, next.effort), 0)
+      if (next)
+        setTimeout(() => {
+          // Something else may have started in the gap; keep this one at the front of the queue.
+          if (this.busy) {
+            this.queue.unshift(next)
+            this.update({ queued: this.queue.length })
+          } else void this.run(next.prompt, next.effort)
+        }, 0)
     }
   }
 
@@ -294,6 +306,10 @@ export class AgentSession {
     }
     if (this.busy || !this.info.sessionId) return fromState()
 
+    // A hung fork must not leave the briefing stuck; stop() also aborts it.
+    const abort = new AbortController()
+    this.briefingAbort = abort
+    const timer = setTimeout(() => abort.abort(), BRIEFING_TIMEOUT_MS)
     try {
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const q = query({
@@ -302,6 +318,7 @@ export class AgentSession {
           cwd: this.config.workdir,
           resume: this.info.sessionId,
           forkSession: true,
+          abortController: abort,
           model: this.config.model ?? undefined,
           maxTurns: 1,
           allowedTools: [],
@@ -317,6 +334,9 @@ export class AgentSession {
       return parts.join('\n').trim() || fromState()
     } catch {
       return fromState()
+    } finally {
+      clearTimeout(timer)
+      if (this.briefingAbort === abort) this.briefingAbort = null
     }
   }
 
@@ -328,13 +348,15 @@ export class AgentSession {
   stop(): void {
     this.clearPending({ behavior: 'deny', message: 'Stopped by user', interrupt: true })
     this.abort?.abort()
+    this.briefingAbort?.abort()
   }
 
   respond(requestId: string, decision: PermissionDecision): void {
-    const p = this.pending
-    if (!p || p.request.id !== requestId) return
+    const p = this.pending.get(requestId)
+    if (!p) return
     this.push({ kind: 'permission', ts: Date.now(), toolName: p.request.toolName, decision })
-    this.clearPending(
+    this.settle(
+      requestId,
       decision === 'deny'
         ? {
             behavior: 'deny',
@@ -380,11 +402,13 @@ export class AgentSession {
         agentId: asker?.id ?? this.info.id,
         agentName: asker?.name ?? this.info.name
       }
-      this.pending = { request, suggestions, resolve, askerKey: found?.[0] }
+      const first = this.pending.size === 0
+      this.pending.set(request.id, { request, suggestions, resolve, askerKey: found?.[0] })
       signal.addEventListener('abort', () =>
-        this.clearPending({ behavior: 'deny', message: 'Aborted' })
+        this.settle(request.id, { behavior: 'deny', message: 'Aborted' })
       )
-      this.emit({ type: 'permission', request })
+      // Later requests queue behind the one on screen and are shown as it is answered.
+      if (first) this.emit({ type: 'permission', request })
       const tool = { name: toolName, summary: summarizeToolInput(input) }
       if (found) {
         this.updateSub(found[0], {
@@ -396,11 +420,25 @@ export class AgentSession {
     })
   }
 
+  private oldestPending(): PendingPermission | undefined {
+    return this.pending.values().next().value
+  }
+
+  // Answers one request; if it was the one on screen, shows the next (or none).
+  private settle(requestId: string, result: PermissionResult): void {
+    const p = this.pending.get(requestId)
+    if (!p) return
+    const shown = this.oldestPending() === p
+    this.pending.delete(requestId)
+    p.resolve(result)
+    if (shown) this.emit({ type: 'permission', request: this.oldestPending()?.request ?? null })
+  }
+
   private clearPending(result: PermissionResult): void {
-    if (!this.pending) return
-    const { resolve } = this.pending
-    this.pending = null
-    resolve(result)
+    if (!this.pending.size) return
+    const all = [...this.pending.values()]
+    this.pending.clear()
+    for (const p of all) p.resolve(result)
     this.emit({ type: 'permission', request: null })
   }
 
@@ -626,7 +664,9 @@ export class AgentSession {
   private updateSub(id: string, patch: Partial<AgentInfo>): void {
     const sub = this.subs.get(id)
     if (!sub || sub.finished) return
-    const awaitingApproval = sub.info.status === 'waiting_approval' && this.pending?.askerKey === id
+    const awaitingApproval =
+      sub.info.status === 'waiting_approval' &&
+      [...this.pending.values()].some((p) => p.askerKey === id)
     if (awaitingApproval && patch.status !== 'waiting_approval') return
     sub.info = { ...sub.info, ...patch }
     this.emitSubs()

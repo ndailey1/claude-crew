@@ -10,7 +10,7 @@ import { ConfigPanel } from './components/ConfigPanel'
 import { World } from './world/World'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
-import type { PermissionDecision, RateLimit } from '../../shared/types'
+import type { Effort, PermissionDecision, RateLimit } from '../../shared/types'
 
 const PALETTE_KEY = 'crew.palette'
 const VIEW_KEY = 'crew.view'
@@ -89,6 +89,8 @@ function App(): React.JSX.Element {
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
   const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
   // Conflicts newer than this are unseen: they light the top-bar chip and the world's text box.
   const [seenAt, setSeenAt] = useState(() => Date.now())
   const [openedAt] = useState(() => Date.now())
@@ -280,6 +282,10 @@ function App(): React.JSX.Element {
             palette={palette}
             tabs={tabs}
             onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
+            drafts={drafts}
+            setDrafts={setDrafts}
+            efforts={efforts}
+            setEfforts={setEfforts}
           />
         ) : (
           <aside className="panel comms-panel empty">No crew yet. Add an agent to begin.</aside>

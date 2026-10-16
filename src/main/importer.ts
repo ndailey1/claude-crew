@@ -1,6 +1,6 @@
 import { MAX_STAFF, TEAMS, type OrgProposal, type TeamId } from '../shared/types'
 
-const READ_TOOLS = ['Read', 'Grep', 'Glob', 'LS']
+const READ_TOOLS = ['Read', 'Grep', 'Glob']
 const MAX_MANAGERS = 10
 
 const PROMPT = `You are designing the org chart for a company of AI agents that will build and run the software in this repository.
@@ -124,8 +124,8 @@ export async function analyzeRepo(
       cwd: repo,
       abortController: abort,
       maxTurns: 40,
-      allowedTools: READ_TOOLS,
       permissionMode: 'default',
+      // The only gate: an allowedTools list would shadow this callback.
       canUseTool: async (tool) =>
         READ_TOOLS.includes(tool)
           ? { behavior: 'allow' }
