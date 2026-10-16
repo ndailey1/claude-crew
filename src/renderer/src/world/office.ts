@@ -1,4 +1,5 @@
 import type { OfficeLayout, RoomKind, RoomSpec } from '../../../shared/types'
+import { deskRows } from '../../../shared/layout'
 import { drawText } from './font'
 import type { Palette, RoomTheme } from './palette'
 import { bake, SPRITES } from './sprites'
@@ -19,6 +20,7 @@ export type StationId =
   | 'entrance'
   | 'meeting'
   | 'home'
+  | 'desk'
 export type GameId = 'pong' | 'tetris' | 'asteroids' | 'pool'
 
 export const GAME_NAMES: Record<GameId, string> = {
@@ -81,6 +83,7 @@ const FLOORS: Record<string, FloorStyle> = {
   design: 'planks',
   hangout: 'carpet',
   lobby: 'checker',
+  office: 'carpet',
   ceo: 'carpet',
   briefing: 'tiles',
   hall: 'carpet'
@@ -128,47 +131,74 @@ function item(
 const row = (n: number, y = 0): [number, number][] => Array.from({ length: n }, (_, i) => [i, y])
 
 // Furniture for each kind of room, laid out from its size. Coordinates are room-local tiles.
-function furnish(kind: RoomKind, w: number, h: number): Item[] {
+// The manager's stations along the back wall, used by team rooms and private offices.
+function wallStations(w: number): Item[] {
+  return [
+    item('bookshelf', 0, 0, 2, 2, row(2, 1), {
+      slots: [
+        { station: 'read', x: 1, y: 2, dir: 'up' },
+        { station: 'read', x: 0, y: 2, dir: 'up' }
+      ]
+    }),
+    item('whiteboard', 2, 0, 2, 1, [], {
+      slots: [
+        { station: 'plan', x: 2, y: 1, dir: 'up' },
+        { station: 'plan', x: 3, y: 1, dir: 'up' }
+      ]
+    }),
+    item('window', Math.floor(w / 2) - 1, 0, 2, 1),
+    item('desk', w - 4, 0, 2, 2, row(2, 1), {
+      slots: [
+        { station: 'write', x: w - 4, y: 2, dir: 'up' },
+        { station: 'write', x: w - 3, y: 2, dir: 'up' }
+      ]
+    }),
+    item('racks', w - 2, 0, 2, 2, row(2, 1), {
+      slots: [
+        { station: 'bash', x: w - 2, y: 2, dir: 'up' },
+        { station: 'bash', x: w - 1, y: 2, dir: 'up' }
+      ]
+    })
+  ]
+}
+
+function centerTable(w: number, ty: number): Item {
+  const tx = Math.floor(w / 2) - 2
+  return item('table', tx, ty, 4, 1, row(4), {
+    slots: [1, 2, 0, 3].flatMap((i) => [
+      { station: 'web' as StationId, x: tx + i, y: ty + 1, dir: 'up' as Dir },
+      { station: 'think' as StationId, x: tx + i, y: ty - 1, dir: 'down' as Dir }
+    ])
+  })
+}
+
+function furnish(kind: RoomKind, w: number, h: number, seats = 0): Item[] {
   switch (kind) {
-    case 'team': {
-      const tx = Math.floor(w / 2) - 2
-      const ty = h - 3
+    case 'office': {
+      const { perRow, rows } = deskRows(seats, w)
+      const desks = Array.from({ length: seats }, (_, i) => {
+        const x = 1 + (i % perRow) * 3
+        const y = 3 + Math.floor(i / perRow) * 3
+        return item('staffDesk', x, y, 2, 1, row(2), {
+          variant: i,
+          slots: [{ station: 'desk', x, y: y + 1, dir: 'up', tag: `desk:${i}` }]
+        })
+      })
       return [
-        item('bookshelf', 0, 0, 2, 2, row(2, 1), {
-          slots: [
-            { station: 'read', x: 1, y: 2, dir: 'up' },
-            { station: 'read', x: 0, y: 2, dir: 'up' }
-          ]
-        }),
-        item('whiteboard', 2, 0, 2, 1, [], {
-          slots: [
-            { station: 'plan', x: 2, y: 1, dir: 'up' },
-            { station: 'plan', x: 3, y: 1, dir: 'up' }
-          ]
-        }),
-        item('window', Math.floor(w / 2) - 1, 0, 2, 1),
-        item('desk', w - 4, 0, 2, 2, row(2, 1), {
-          slots: [
-            { station: 'write', x: w - 4, y: 2, dir: 'up' },
-            { station: 'write', x: w - 3, y: 2, dir: 'up' }
-          ]
-        }),
-        item('racks', w - 2, 0, 2, 2, row(2, 1), {
-          slots: [
-            { station: 'bash', x: w - 2, y: 2, dir: 'up' },
-            { station: 'bash', x: w - 1, y: 2, dir: 'up' }
-          ]
-        }),
-        item('table', tx, ty, 4, 1, row(4), {
-          slots: [1, 2, 0, 3].flatMap((i) => [
-            { station: 'web' as StationId, x: tx + i, y: ty + 1, dir: 'up' as Dir },
-            { station: 'think' as StationId, x: tx + i, y: ty - 1, dir: 'down' as Dir }
-          ])
-        }),
+        ...wallStations(w),
+        ...desks,
+        centerTable(w, 3 + rows * 3),
         item('plant', 0, h - 1, 1, 1, [[0, 0]]),
         item('plant', w - 1, h - 1, 1, 1, [[0, 0]])
       ]
     }
+    case 'team':
+      return [
+        ...wallStations(w),
+        centerTable(w, h - 3),
+        item('plant', 0, h - 1, 1, 1, [[0, 0]]),
+        item('plant', w - 1, h - 1, 1, 1, [[0, 0]])
+      ]
     case 'hangout': {
       const px = Math.floor(w / 2) - 2
       const py = Math.floor(h / 2) - 1
@@ -372,7 +402,7 @@ export class Office {
 
     this.rooms = layout.rooms.map((spec) => {
       const keep = reserved.get(spec.id)!
-      const items = furnish(spec.kind, spec.w, spec.h).filter((it) => {
+      const items = furnish(spec.kind, spec.w, spec.h, spec.seats).filter((it) => {
         if (it.soft) return true
         for (let y = it.y; y < it.y + it.h; y++)
           for (let x = it.x; x < it.x + it.w; x++) if (keep.has(key(x, y))) return false
@@ -399,7 +429,7 @@ export class Office {
             x: spec.x + s.x,
             y: spec.y + s.y,
             dir: s.dir,
-            tag: s.tag ?? `${spec.id}:${s.station}`
+            tag: s.station === 'desk' ? `${spec.id}:${s.tag}` : (s.tag ?? `${spec.id}:${s.station}`)
           })
           slots.set(s.station, list)
         }
@@ -415,6 +445,10 @@ export class Office {
 
   room(id: RoomId): BuiltRoom | undefined {
     return this.rooms.find((r) => r.spec.id === id)
+  }
+
+  officeOf(owner: string): BuiltRoom | undefined {
+    return this.rooms.find((r) => r.spec.kind === 'office' && r.spec.owner === owner)
   }
 
   roomAt(x: number, y: number): BuiltRoom | undefined {
@@ -589,6 +623,19 @@ export class Office {
               }
             }
           }
+          return
+        }
+        case 'staffDesk': {
+          const working = on(`${id}:desk:${it.variant}`)
+          r(X + 1, Y + 6, 30, 10, c3)
+          r(X + 2, Y + 7, 28, 4, pal.wood)
+          r(X + 2, Y + 11, 28, 4, pal.woodDark)
+          r(X + 10, Y - 4, 12, 10, c3)
+          r(X + 11, Y - 3, 10, 7, working ? pal.screenOn : pal.screenOff)
+          if (working)
+            for (let l = 0; l < 3; l++)
+              r(X + 12, Y - 2 + l * 2, 2 + ((l * 5 + tick(140) + (it.variant ?? 0)) % 6), 1, c3)
+          r(X + 4, Y + 8, 5, 2, pal.metal)
           return
         }
         case 'table': {

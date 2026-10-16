@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Crew, isTeam } from './crew'
+import { repoRoot } from './git'
 import type {
   AgentSettings,
   Effort,
@@ -72,6 +73,19 @@ function registerIpc(): void {
     crew.update(id, patch)
   )
   ipcMain.handle('crew:models', () => crew.models())
+  ipcMain.handle('crew:git', (_, id: string) => crew.gitStatus(id))
+  ipcMain.handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
+  ipcMain.handle('crew:pickRepo', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Choose a git repository for this agent'
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    const root = await repoRoot(result.filePaths[0])
+    if (!root) throw new Error('That folder is not inside a git repository')
+    return root
+  })
   ipcMain.handle('crew:layout', (_, layout: OfficeLayout | null) => crew.setLayout(layout))
   ipcMain.handle('crew:remove', (_, id: string) => crew.remove(id))
   ipcMain.handle('crew:pickWorkdir', async (_, id: string) => {

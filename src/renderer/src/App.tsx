@@ -117,7 +117,16 @@ function App(): React.JSX.Element {
   const selectedId = selected && state.byId[selected] ? selected : (state.order[0] ?? null)
   const current = selectedId ? state.byId[selectedId] : null
 
-  const everyone = useMemo(() => crew.flatMap((a) => [a.agent, ...a.subagents]), [crew])
+  // Staff sit at their desks; while delegated to, their live subagent state replaces the placeholder.
+  const everyone = useMemo(
+    () =>
+      crew.flatMap((a) => [
+        a.agent,
+        ...a.staff.map((p) => a.subagents.find((s) => s.id === p.id) ?? p),
+        ...a.subagents.filter((s) => s.kind === 'contractor')
+      ]),
+    [crew]
+  )
 
   // The world's YES/NO prompt answers the selected agent's request first, else the oldest one.
   const asking = current?.permission ? current : crew.find((a) => a.permission)

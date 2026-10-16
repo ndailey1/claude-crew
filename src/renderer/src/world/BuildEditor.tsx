@@ -24,7 +24,8 @@ interface Props {
 }
 
 const KIND_LABEL: Record<RoomSpec['kind'], string> = {
-  team: 'Team room',
+  team: 'Department commons',
+  office: 'Manager office',
   hangout: 'Hangout',
   lobby: 'Lobby',
   ceo: 'CEO office',
@@ -151,7 +152,10 @@ export function BuildEditor({ engine, layout, onDone }: Props): React.JSX.Elemen
   return (
     <div className="build-panel" onMouseDown={(e) => e.stopPropagation()}>
       <div className="build-title">Build mode</div>
-      <p className="hint">Drag a room to move it · drag its corner to resize</p>
+      <p className="hint">
+        Drag a room to move it · drag its corner to resize. Saving a hand-made layout stops
+        auto-arranging when the roster changes.
+      </p>
 
       {room ? (
         <div className="build-room">
@@ -221,9 +225,9 @@ export function BuildEditor({ engine, layout, onDone }: Props): React.JSX.Elemen
             void window.api.setLayout(null)
             onDone()
           }}
-          title="Restore the default office"
+          title="Rebuild the HQ from the roster and keep it in sync automatically"
         >
-          Reset
+          Auto-arrange
         </button>
         <button disabled={!dirty} onClick={() => apply(layout)}>
           Discard

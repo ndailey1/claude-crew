@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import {
   ACCESS_MODES,
+  MAX_STAFF,
   PERSONALITIES,
   TEAMS,
   TOOL_GROUPS,
   type AgentSettings,
   type AgentSnapshot,
-  type ModelOption
+  type ModelOption,
+  type StaffMember
 } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { loadModels } from '../models'
@@ -70,12 +72,35 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
         text: snapshot.agent.running ? 'Saved — applies from the next task' : 'Saved'
       })
     } catch (err) {
-      setStatus({
-        ok: false,
-        text: (err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, '')
-      })
+      fail(err)
     }
   }
+
+  const fail = (err: unknown): void =>
+    setStatus({
+      ok: false,
+      text: (err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, '')
+    })
+
+  const pickRepo = async (): Promise<void> => {
+    try {
+      const repo = await window.api.pickRepo()
+      if (repo) set('repo', repo)
+    } catch (err) {
+      fail(err)
+    }
+  }
+
+  const setStaff = (i: number, patch: Partial<StaffMember>): void =>
+    set(
+      'staff',
+      draft.staff.map((m, j) => (j === i ? { ...m, ...patch } : m))
+    )
+  const hire = (): void =>
+    set('staff', [
+      ...draft.staff,
+      { key: '', name: '', role: '', instructions: '', model: null, readOnly: false }
+    ])
 
   const blocked = new Set(draft.blockedTools)
   const toggleGroup = (tools: string[], on: boolean): void => {
@@ -152,6 +177,123 @@ export function ConfigPanel({ snapshot, palette, tabs }: Props): React.JSX.Eleme
                 </button>
               ))}
             </div>
+          </Section>
+
+          <Section
+            title="Workspace"
+            summary={
+              draft.repo
+                ? `Worktree of ${draft.repo.split('/').pop()} on crew/${snapshot.agent.id}`
+                : 'Its own folder'
+            }
+          >
+            {draft.repo ? (
+              <div className="mono">{draft.repo}</div>
+            ) : (
+              <p className="hint">Works in its own folder: {snapshot.agent.workdir}</p>
+            )}
+            <div className="row-actions">
+              <button type="button" onClick={() => void pickRepo()}>
+                {draft.repo ? 'Change repo…' : 'Use a repo…'}
+              </button>
+              {draft.repo && (
+                <button type="button" onClick={() => set('repo', null)}>
+                  Use own folder
+                </button>
+              )}
+              {saved.repo && (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() =>
+                    void window.api
+                      .dropWorktree(snapshot.agent.id)
+                      .then(() => setDraft((d) => ({ ...d, repo: null })))
+                      .catch(fail)
+                  }
+                  title="Removes the worktree folder (git refuses if it has uncommitted changes). The branch is kept."
+                >
+                  Remove worktree
+                </button>
+              )}
+            </div>
+            <p className="hint">
+              Each manager gets its own git worktree on branch crew/{snapshot.agent.id}, so several
+              managers can work in the same repo without overwriting each other.
+            </p>
+          </Section>
+
+          <Section
+            title={`Staff (${draft.staff.length})`}
+            summary={
+              draft.staff.length
+                ? draft.staff.map((m) => m.name || 'unnamed').join(', ')
+                : 'No subordinates yet'
+            }
+          >
+            {draft.staff.map((m, i) => (
+              <div className="staff-card" key={i}>
+                <div className="staff-row">
+                  <input
+                    placeholder="Name"
+                    maxLength={12}
+                    value={m.name}
+                    onChange={(e) => setStaff(i, { name: e.target.value })}
+                  />
+                  <input
+                    placeholder="Role, e.g. Test writer"
+                    value={m.role}
+                    onChange={(e) => setStaff(i, { role: e.target.value })}
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Instructions for this subordinate"
+                  value={m.instructions}
+                  onChange={(e) => setStaff(i, { instructions: e.target.value })}
+                />
+                <div className="staff-row">
+                  <select
+                    value={m.model ?? ''}
+                    onChange={(e) => setStaff(i, { model: e.target.value || null })}
+                  >
+                    <option value="">Same model as manager</option>
+                    {models.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="inline-check">
+                    <input
+                      type="checkbox"
+                      checked={m.readOnly}
+                      onChange={(e) => setStaff(i, { readOnly: e.target.checked })}
+                    />
+                    Read-only
+                  </label>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() =>
+                      set(
+                        'staff',
+                        draft.staff.filter((_, j) => j !== i)
+                      )
+                    }
+                  >
+                    Let go
+                  </button>
+                </div>
+              </div>
+            ))}
+            <button type="button" disabled={draft.staff.length >= MAX_STAFF} onClick={hire}>
+              + Hire subordinate
+            </button>
+            <p className="hint">
+              The manager delegates to staff through the Agent tool. Each gets a desk in the
+              manager&apos;s office and lights up when given work.
+            </p>
           </Section>
 
           <Section title="Purpose" summary={draft.purpose || 'What should this agent accomplish?'}>

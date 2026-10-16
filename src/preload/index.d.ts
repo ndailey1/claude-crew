@@ -3,6 +3,7 @@ import type {
   CrewEvent,
   CrewSnapshot,
   Effort,
+  GitStatus,
   ModelOption,
   NewAgentInput,
   OfficeLayout,
@@ -19,6 +20,9 @@ interface CrewApi {
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
+  gitStatus(id: string): Promise<GitStatus | null>
+  dropWorktree(id: string): Promise<void>
+  pickRepo(): Promise<string | null>
   setLayout(layout: OfficeLayout | null): Promise<void>
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>

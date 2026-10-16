@@ -11,7 +11,7 @@ export const TEAMS: { id: TeamId; name: string }[] = [
   { id: 'design', name: 'Design' }
 ]
 
-export type RoomKind = 'team' | 'hangout' | 'lobby' | 'ceo' | 'briefing' | 'hall'
+export type RoomKind = 'team' | 'office' | 'hangout' | 'lobby' | 'ceo' | 'briefing' | 'hall'
 
 export interface RoomSpec {
   id: string
@@ -21,15 +21,19 @@ export interface RoomSpec {
   y: number
   w: number
   h: number
+  owner?: string
+  seats?: number
 }
 
 export interface OfficeLayout {
   rooms: RoomSpec[]
+  auto?: boolean
 }
 
 // Smallest size (in tiles) at which each kind of room still fits its furniture.
 export const MIN_ROOM: Record<RoomKind, { w: number; h: number }> = {
   team: { w: 10, h: 7 },
+  office: { w: 10, h: 6 },
   hangout: { w: 11, h: 8 },
   lobby: { w: 8, h: 6 },
   ceo: { w: 9, h: 6 },
@@ -59,6 +63,7 @@ export interface AgentInfo {
   parentId: string | null
   accent: number
   queued: number
+  kind: 'manager' | 'staff' | 'contractor'
 }
 
 export interface PermissionRequest {
@@ -137,6 +142,25 @@ export const TOOL_GROUPS: { id: string; label: string; tools: string[] }[] = [
   { id: 'agents', label: 'Spawn subagents', tools: ['Task', 'Agent'] }
 ]
 
+export interface StaffMember {
+  key: string
+  name: string
+  role: string
+  instructions: string
+  model: string | null
+  readOnly: boolean
+}
+
+export const MAX_STAFF = 8
+
+export interface GitStatus {
+  branch: string
+  base: string
+  changed: number
+  ahead: number
+  behind: number
+}
+
 export interface AgentSettings {
   name: string
   role: string
@@ -148,6 +172,8 @@ export interface AgentSettings {
   access: AccessMode
   blockedTools: string[]
   personality: Personality
+  repo: string | null
+  staff: StaffMember[]
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -163,6 +189,7 @@ export interface ModelOption {
 export interface AgentSnapshot {
   settings: AgentSettings
   agent: AgentInfo
+  staff: AgentInfo[]
   subagents: AgentInfo[]
   log: LogEntry[]
   permission: PermissionRequest | null

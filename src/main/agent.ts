@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import type { PermissionResult, PermissionUpdate, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  AgentDefinition,
+  PermissionResult,
+  PermissionUpdate,
+  SDKMessage
+} from '@anthropic-ai/claude-agent-sdk'
 import type {
   AgentEvent,
   AgentInfo,
@@ -12,6 +17,7 @@ import type {
   LogEntry,
   PermissionDecision,
   PermissionRequest,
+  StaffMember,
   TeamId
 } from '../shared/types'
 
@@ -19,6 +25,7 @@ interface PendingPermission {
   request: PermissionRequest
   suggestions?: PermissionUpdate[]
   resolve: (result: PermissionResult) => void
+  askerKey?: string
 }
 
 export interface AgentConfig {
@@ -32,6 +39,7 @@ export interface AgentConfig {
   model: string | null
   access: AccessMode
   blockedTools: string[]
+  staff: StaffMember[]
 }
 
 export type SessionSnapshot = Omit<AgentSnapshot, 'settings'>
@@ -47,6 +55,11 @@ const SPAWN_TOOLS = new Set(['Task', 'Agent'])
 const SUBAGENT_TEAMS: Record<string, TeamId> = { Explore: 'research', Plan: 'product' }
 const SUBAGENT_NAMES: Record<string, string> = { Explore: 'Explorer', Plan: 'Planner' }
 const SUB_LINGER_MS = 2500
+const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite']
+
+function staffAccent(key: string): number {
+  return [...key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7)
+}
 const BRIEFING_PROMPT =
   'Daily briefing with the CEO. Give a 2-3 sentence standup update in plain text: what you have done, ' +
   'what is in progress, and any blockers or decisions you need from the CEO. Do not use any tools.'
@@ -110,13 +123,15 @@ export class AgentSession {
       team: config.team,
       parentId: null,
       accent: config.accent,
-      queued: 0
+      queued: 0,
+      kind: 'manager'
     }
   }
 
   snapshot(): SessionSnapshot {
     return {
       agent: this.info,
+      staff: this.staffInfos(),
       subagents: this.subagentList(),
       log: this.log,
       permission: this.pending?.request ?? null
@@ -167,6 +182,7 @@ export class AgentSession {
           model: this.config.model ?? undefined,
           effort,
           disallowedTools: this.config.blockedTools,
+          agents: this.config.staff.length ? this.staffDefinitions() : undefined,
           systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },
           canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
             this.requestPermission(toolName, input, signal, suggestions, agentID)
@@ -280,9 +296,9 @@ export class AgentSession {
           }
     )
     const tool = { name: p.request.toolName, summary: summarizeToolInput(p.request.input) }
-    if (this.subs.has(p.request.agentId)) {
+    if (p.askerKey && this.subs.has(p.askerKey)) {
       this.updateSub(
-        p.request.agentId,
+        p.askerKey,
         decision === 'deny'
           ? { status: 'thinking', tool: null, activity: 'Action denied' }
           : { status: 'running_tool', tool, activity: `Running ${tool.name}` }
@@ -303,7 +319,8 @@ export class AgentSession {
     agentID?: string
   ): Promise<PermissionResult> {
     return new Promise((resolve) => {
-      const asker = this.subagentFor(agentID)
+      const found = this.subagentFor(agentID)
+      const asker = found?.[1].info
       const request: PermissionRequest = {
         id: randomUUID(),
         toolName,
@@ -312,14 +329,14 @@ export class AgentSession {
         agentId: asker?.id ?? this.info.id,
         agentName: asker?.name ?? this.info.name
       }
-      this.pending = { request, suggestions, resolve }
+      this.pending = { request, suggestions, resolve, askerKey: found?.[0] }
       signal.addEventListener('abort', () =>
         this.clearPending({ behavior: 'deny', message: 'Aborted' })
       )
       this.emit({ type: 'permission', request })
       const tool = { name: toolName, summary: summarizeToolInput(input) }
-      if (asker) {
-        this.updateSub(asker.id, {
+      if (found) {
+        this.updateSub(found[0], {
           status: 'waiting_approval',
           tool,
           activity: `Needs approval: ${toolName}`
@@ -440,16 +457,74 @@ export class AgentSession {
     this.emit({ type: 'subagents', subagents: this.subagentList() })
   }
 
-  private subagentFor(agentID?: string): AgentInfo | undefined {
+  private subagentFor(agentID?: string): [string, Subagent] | undefined {
     if (!agentID) return undefined
-    const live = [...this.subs.values()].filter((s) => !s.finished)
-    const match =
-      live.find((s) => s.taskId === agentID) ?? (live.length === 1 ? live[0] : undefined)
-    return match?.info
+    const live = [...this.subs.entries()].filter(([, s]) => !s.finished)
+    return live.find(([, s]) => s.taskId === agentID) ?? (live.length === 1 ? live[0] : undefined)
+  }
+
+  private staffInfo(m: StaffMember): AgentInfo {
+    return {
+      id: `${this.config.id}:${m.key}`,
+      name: m.name,
+      role: m.role,
+      workdir: this.config.workdir,
+      model: m.model,
+      sessionId: null,
+      status: 'idle',
+      running: false,
+      tool: null,
+      activity: 'At their desk',
+      team: this.config.team,
+      parentId: this.config.id,
+      accent: staffAccent(m.key),
+      queued: 0,
+      kind: 'staff'
+    }
+  }
+
+  private staffInfos(): AgentInfo[] {
+    return this.config.staff.map((m) => this.staffInfo(m))
+  }
+
+  private staffDefinitions(): Record<string, AgentDefinition> {
+    return Object.fromEntries(
+      this.config.staff.map((m) => [
+        m.key,
+        {
+          description: `${m.name}, ${m.role}. Delegate work in this area to ${m.name}.`,
+          prompt: [
+            `You are ${m.name}, ${m.role}, reporting to ${this.config.name}.`,
+            m.instructions
+          ]
+            .filter(Boolean)
+            .join(' '),
+          model: m.model ?? undefined,
+          tools: m.readOnly ? READ_ONLY_TOOLS : undefined
+        }
+      ])
+    )
   }
 
   private spawnSub(toolUseId: string, input: Record<string, unknown>): void {
     const type = typeof input.subagent_type === 'string' ? input.subagent_type : undefined
+    const member = this.config.staff.find((m) => m.key === type)
+    const busy = (id: string): boolean =>
+      [...this.subs.values()].some((s) => !s.finished && s.info.id === id)
+    if (member && !busy(`${this.config.id}:${member.key}`)) {
+      this.subs.set(toolUseId, {
+        backgrounded: false,
+        finished: false,
+        info: {
+          ...this.staffInfo(member),
+          status: 'thinking',
+          running: true,
+          activity: typeof input.description === 'string' ? input.description : 'Starting…'
+        }
+      })
+      this.emitSubs()
+      return
+    }
     this.subs.set(toolUseId, {
       backgrounded: false,
       finished: false,
@@ -467,7 +542,8 @@ export class AgentSession {
         team: (type && SUBAGENT_TEAMS[type]) || this.config.team,
         parentId: this.info.id,
         accent: this.config.accent + 1 + this.subs.size,
-        queued: 0
+        queued: 0,
+        kind: 'contractor'
       }
     })
     this.emitSubs()
@@ -496,8 +572,7 @@ export class AgentSession {
   private updateSub(id: string, patch: Partial<AgentInfo>): void {
     const sub = this.subs.get(id)
     if (!sub || sub.finished) return
-    const awaitingApproval =
-      sub.info.status === 'waiting_approval' && this.pending?.request.agentId === id
+    const awaitingApproval = sub.info.status === 'waiting_approval' && this.pending?.askerKey === id
     if (awaitingApproval && patch.status !== 'waiting_approval') return
     sub.info = { ...sub.info, ...patch }
     this.emitSubs()

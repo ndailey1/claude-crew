@@ -79,7 +79,7 @@ export function CrewList({
             </span>
           </span>
         </button>
-        {agents.map(({ agent, subagents }) => (
+        {agents.map(({ agent, subagents, staff }) => (
           <div key={agent.id}>
             <Row
               agent={agent}
@@ -87,7 +87,10 @@ export function CrewList({
               selected={agent.id === selectedId}
               onClick={() => onSelect(agent.id)}
             />
-            {subagents.map((s) => (
+            {[
+              ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
+              ...subagents.filter((s) => s.kind === 'contractor')
+            ].map((s) => (
               <Row key={s.id} agent={s} palette={palette} sub onClick={() => onSelect(agent.id)} />
             ))}
           </div>

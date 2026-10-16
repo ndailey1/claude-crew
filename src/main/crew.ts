@@ -4,13 +4,17 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { AgentSession, type AgentConfig } from './agent'
-import { DEFAULT_LAYOUT, layoutProblem } from '../shared/layout'
+import { generateHQ, layoutProblem } from '../shared/layout'
+import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
 import {
   ACCESS_MODES,
   PERSONALITIES,
   TEAMS,
   EFFORTS,
+  MAX_STAFF,
   type AgentSettings,
+  type GitStatus,
+  type StaffMember,
   type Effort,
   type ModelOption,
   type OfficeLayout,
@@ -30,7 +34,9 @@ const SETTING_DEFAULTS = {
   model: null,
   access: 'default',
   blockedTools: [],
-  personality: 'balanced'
+  personality: 'balanced',
+  repo: null,
+  staff: []
 } satisfies Partial<AgentSettings>
 
 const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>[] = [
@@ -79,30 +85,49 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
 ]
 
 function settingsOf(a: StoredAgent): AgentSettings {
-  const {
-    name,
-    role,
-    team,
-    accent,
-    purpose,
-    instructions,
-    model,
-    access,
-    blockedTools,
-    personality
-  } = a
   return {
-    name,
-    role,
-    team,
-    accent,
-    purpose,
-    instructions,
-    model,
-    access,
-    blockedTools,
-    personality
+    name: a.name,
+    role: a.role,
+    team: a.team,
+    accent: a.accent,
+    purpose: a.purpose,
+    instructions: a.instructions,
+    model: a.model,
+    access: a.access,
+    blockedTools: a.blockedTools,
+    personality: a.personality,
+    repo: a.repo,
+    staff: a.staff
   }
+}
+
+const slug = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'staff'
+
+function cleanStaff(list: StaffMember[]): StaffMember[] {
+  if (!Array.isArray(list)) throw new Error('Staff must be a list')
+  if (list.length > MAX_STAFF) throw new Error(`A manager can employ at most ${MAX_STAFF} staff`)
+  const keys = new Set<string>()
+  return list.map((m) => {
+    const name = String(m.name ?? '')
+      .trim()
+      .slice(0, 12)
+    if (!name) throw new Error('Every staff member needs a name')
+    const key = slug(name)
+    if (keys.has(key)) throw new Error(`Two staff members are called ${name}`)
+    keys.add(key)
+    return {
+      key,
+      name,
+      role: String(m.role ?? '').trim() || 'Assistant',
+      instructions: String(m.instructions ?? '').trim(),
+      model: m.model?.trim() || null,
+      readOnly: !!m.readOnly
+    }
+  })
 }
 
 function persona(a: StoredAgent): string {
@@ -114,6 +139,10 @@ function persona(a: StoredAgent): string {
     'The CEO watches your progress live and approves risky actions from the dashboard.',
     'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
     a.purpose && `Your purpose: ${a.purpose}`,
+    a.staff.length > 0 &&
+      `You manage ${a.staff.length} subordinate(s) you can delegate to with the Agent tool: ` +
+        a.staff.map((m) => `${m.key} (${m.name}, ${m.role})`).join('; ') +
+        '. Hand them focused pieces of work and review what they return.',
     a.instructions,
     style
   ]
@@ -128,7 +157,8 @@ export class Crew {
   private briefingFile = join(app.getPath('userData'), 'briefing.json')
   private briefing: Briefing | null = null
   private layoutFile = join(app.getPath('userData'), 'layout.json')
-  private layout: OfficeLayout = DEFAULT_LAYOUT
+  private layout: OfficeLayout = { rooms: [], auto: true }
+  private worktreeRoot = join(app.getPath('userData'), 'worktrees')
   private modelList: Promise<ModelOption[]> | null = null
 
   constructor(private emit: (event: CrewEvent) => void) {
@@ -144,28 +174,78 @@ export class Crew {
       this.briefing = null
     }
     try {
-      if (existsSync(this.layoutFile)) {
-        const stored = JSON.parse(readFileSync(this.layoutFile, 'utf8')) as OfficeLayout
-        if (!layoutProblem(stored)) this.layout = stored
-      }
+      const stored = existsSync(this.layoutFile)
+        ? (JSON.parse(readFileSync(this.layoutFile, 'utf8')) as OfficeLayout)
+        : null
+      this.layout = stored && !stored.auto && !layoutProblem(stored) ? stored : this.generate()
     } catch {
-      this.layout = DEFAULT_LAYOUT
+      this.layout = this.generate()
     }
   }
 
+  // A hand-edited layout is kept as is; null switches back to the auto-generated HQ.
   setLayout(layout: OfficeLayout | null): void {
-    const next = layout ?? DEFAULT_LAYOUT
+    const next = layout
+      ? { rooms: layout.rooms.map((r) => ({ ...r })), auto: false }
+      : this.generate()
     const problem = layoutProblem(next)
     if (problem) throw new Error(problem)
-    this.layout = { rooms: next.rooms.map((r) => ({ ...r })) }
+    this.layout = next
     writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
     this.emit({ type: 'layout', layout: this.layout })
   }
 
-  update(id: string, patch: Partial<AgentSettings>): void {
+  private generate(): OfficeLayout {
+    return generateHQ(
+      this.agents.map((a) => ({ id: a.id, name: a.name, team: a.team, staff: a.staff.length }))
+    )
+  }
+
+  // Keeps an auto-generated HQ in step with the roster (hires, team moves, staff changes).
+  private refreshLayout(): void {
+    if (!this.layout.auto) return
+    this.layout = this.generate()
+    writeFileSync(this.layoutFile, JSON.stringify(this.layout, null, 2))
+    this.emit({ type: 'layout', layout: this.layout })
+  }
+
+  async gitStatus(id: string): Promise<GitStatus | null> {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent?.repo) return null
+    return worktreeStatus(agent.repo, agent.workdir)
+  }
+
+  async dropWorktree(id: string): Promise<void> {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent?.repo) return
+    if (this.session(id).busy) throw new Error('Stop the agent first')
+    await removeWorktree(agent.repo, agent.workdir)
+    agent.repo = null
+    agent.workdir = this.defaultWorkdir(id)
+    this.session(id).setWorkdir(agent.workdir)
+    this.save()
+    this.emitRoster()
+  }
+
+  async update(id: string, patch: Partial<AgentSettings>): Promise<void> {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent) throw new Error(`Unknown agent: ${id}`)
     const next: StoredAgent = { ...agent, ...patch, id, workdir: agent.workdir }
+    next.staff = cleanStaff(next.staff)
+    if ((next.repo ?? null) !== (agent.repo ?? null)) {
+      if (this.session(id).busy) throw new Error('Stop the agent before changing its repo')
+      if (next.repo) {
+        const root = await repoRoot(next.repo)
+        if (!root) throw new Error('That folder is not inside a git repository')
+        next.repo = root
+        next.workdir = worktreePath(this.worktreeRoot, root, id)
+        await ensureWorktree(root, next.workdir, id)
+      } else {
+        next.repo = null
+        next.workdir = this.defaultWorkdir(id)
+      }
+      this.session(id).setWorkdir(next.workdir)
+    }
     next.name = next.name.trim().slice(0, 12)
     if (!next.name) throw new Error('Agent needs a name')
     if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
@@ -173,10 +253,15 @@ export class Crew {
     if (!PERSONALITIES.some((p) => p.id === next.personality))
       throw new Error('Unknown personality')
     next.model = next.model?.trim() || null
+    const reshaped =
+      next.team !== agent.team ||
+      next.name !== agent.name ||
+      next.staff.length !== agent.staff.length
     Object.assign(agent, next)
     this.session(id).applyConfig(this.config(agent))
     this.save()
     this.emitRoster()
+    if (reshaped) this.refreshLayout()
   }
 
   // Models the signed-in account can use, read once from the Agent SDK.
@@ -301,6 +386,7 @@ export class Crew {
     this.start(agent)
     this.save()
     this.emitRoster()
+    this.refreshLayout()
     return id
   }
 
@@ -311,6 +397,7 @@ export class Crew {
     this.agents = this.agents.filter((a) => a.id !== id)
     this.save()
     this.emitRoster()
+    this.refreshLayout()
   }
 
   stopAll(): void {
@@ -334,6 +421,7 @@ export class Crew {
       model: a.model,
       access: a.access,
       blockedTools: a.blockedTools,
+      staff: a.staff,
       persona: persona(a)
     }
   }

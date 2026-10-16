@@ -21,6 +21,9 @@ const api = {
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
+  gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
+  dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
+  pickRepo: () => ipcRenderer.invoke('crew:pickRepo'),
   setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),

@@ -81,6 +81,7 @@ interface Character {
   leaving: boolean
   invite: GameId | null
   inviteUntil: number
+  deskIndex: number
 }
 
 interface Camera {
@@ -135,7 +136,8 @@ const CEO_INFO: AgentInfo = {
   team: 'engineering',
   parentId: null,
   accent: -1,
-  queued: 0
+  queued: 0,
+  kind: 'manager'
 }
 
 export class WorldEngine {
@@ -385,21 +387,42 @@ export class WorldEngine {
       retargetAt: 0,
       leaving: false,
       invite: null,
-      inviteUntil: 0
+      inviteUntil: 0,
+      deskIndex: 0
     }
   }
 
+  // Managers work in their private office; their staff and contractors work there too.
+  // Without an office, the team's commons room is used.
+  private workRoom(info: AgentInfo): RoomId {
+    const owner = info.kind === 'manager' ? info.id : (info.parentId ?? info.id)
+    return this.office.officeOf(owner)?.spec.id ?? info.team
+  }
+
+  private deskSlot(c: Character): Slot | null {
+    const desks = this.office.slots(this.workRoom(c.info), 'desk')
+    return desks.find((s) => s.tag.endsWith(`:desk:${c.deskIndex}`)) ?? null
+  }
+
   private spawn(info: AgentInfo, now: number): void {
+    const deskIndex = [...this.chars.values()].filter(
+      (o) => o.info.kind === 'staff' && o.info.parentId === info.parentId
+    ).length
     let start: { x: number; y: number }
-    if (info.parentId) start = this.office.slots('lobby', 'entrance')[0]
+    if (info.kind === 'staff') {
+      const probe = { info, deskIndex } as Character
+      start = this.deskSlot(probe) ?? this.office.slots(this.workRoom(info), 'think')[0]
+    } else if (info.parentId) start = this.office.slots('lobby', 'entrance')[0]
     else {
       const tiles = this.office.floorTiles('hangout').filter(([x, y]) => !this.occupied(x, y))
       const [x, y] = tiles[(Math.max(0, info.accent) * 7) % tiles.length]
       start = { x, y }
     }
     const c = this.makeCharacter(info, start.x, start.y, now)
+    c.deskIndex = deskIndex
     this.chars.set(info.id, c)
-    if (info.parentId) {
+    if (info.kind === 'staff') c.dir = 'up'
+    else if (info.parentId) {
       c.dir = 'up'
       c.dwellUntil = now + ARRIVE_PAUSE_MS
       c.action = { kind: 'arrive', key: 'arrive' }
@@ -482,7 +505,7 @@ export class WorldEngine {
     const info = c.info
     const offDuty = OFF_DUTY_STATUS.includes(info.status)
     if (offDuty && !info.parentId && this.briefing.active) return { kind: 'meeting' }
-    if (offDuty && c.invite) return { kind: 'game', tool: c.invite }
+    if (offDuty && c.invite && info.kind !== 'staff') return { kind: 'game', tool: c.invite }
     switch (info.status) {
       case 'waiting_approval':
         return { kind: 'approval', tool: info.tool?.name, summary: info.tool?.summary }
@@ -505,11 +528,15 @@ export class WorldEngine {
     c.emoteUntil = 0
     c.dwellUntil = now + 600
     const o = this.office
+    const room = this.workRoom(c.info)
+    const staff = c.info.kind === 'staff'
     let slot: Slot | null = null
-    if (action.kind === 'tool') {
-      slot = this.pickSlot(c, o.slots(c.info.team, stationForTool(action.tool!)))
+    if (staff && action.kind !== 'approval') {
+      slot = this.deskSlot(c) ?? this.pickSlot(c, o.slots(room, 'think'))
+    } else if (action.kind === 'tool') {
+      slot = this.pickSlot(c, o.slots(room, stationForTool(action.tool!)))
     } else if (action.kind === 'think') {
-      slot = this.pickSlot(c, o.slots(c.info.team, 'think'))
+      slot = this.pickSlot(c, o.slots(room, 'think'))
     } else if (action.kind === 'approval') {
       slot = (this.playing && this.besideCeo(c)) || this.pickSlot(c, o.slots('ceo', 'approval'))
     } else if (action.kind === 'meeting') {
@@ -616,7 +643,8 @@ export class WorldEngine {
         c.emote = c.arrived && c.id === this.briefing.speakingId ? '…' : null
       }
 
-      if (!c.leaving && OFF_DUTY.includes(c.action.kind)) this.hangOut(c, now)
+      if (!c.leaving && c.info.kind !== 'staff' && OFF_DUTY.includes(c.action.kind))
+        this.hangOut(c, now)
       if (c.emote && c.emoteUntil && now > c.emoteUntil) {
         c.emote = null
         c.emoteUntil = 0
@@ -655,7 +683,7 @@ export class WorldEngine {
       (c) =>
         c !== this.ceo &&
         !c.leaving &&
-        !c.info.parentId &&
+        c.info.kind === 'manager' &&
         c.info.status !== 'waiting_approval' &&
         c.action.kind !== 'meeting'
     )

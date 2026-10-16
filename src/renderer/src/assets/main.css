@@ -1341,3 +1341,47 @@ textarea:focus {
   gap: 6px;
   justify-content: flex-end;
 }
+
+/* Worktree status + staff config */
+.git-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.git-branch {
+  color: var(--accent);
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.staff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.staff-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.staff-row > input,
+.staff-row > select {
+  flex: 1;
+  min-width: 0;
+}
+.config-body .inline-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  white-space: nowrap;
+}

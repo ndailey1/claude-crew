@@ -3,6 +3,7 @@ import {
   EFFORTS,
   type AgentSnapshot,
   type Effort,
+  type GitStatus,
   type ModelOption,
   type PermissionDecision
 } from '../../../shared/types'
@@ -41,6 +42,32 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
       alive = false
     }
   }, [])
+  const repo = snapshot.settings.repo
+  const [git, setGit] = useState<{ id: string; status: GitStatus | null; error?: string } | null>(
+    null
+  )
+  const refreshGit = (): void => {
+    const id = agent.id
+    window.api
+      .gitStatus(id)
+      .then((status) => setGit({ id, status }))
+      .catch((err) => setGit({ id, status: null, error: String(err?.message ?? err) }))
+  }
+  // Refresh when switching agents, changing repo, or when a task finishes.
+  useEffect(() => {
+    if (!repo) return
+    const id = agent.id
+    let alive = true
+    window.api
+      .gitStatus(id)
+      .then((status) => alive && setGit({ id, status }))
+      .catch((err) => alive && setGit({ id, status: null, error: String(err?.message ?? err) }))
+    return () => {
+      alive = false
+    }
+  }, [agent.id, repo, agent.running])
+  const gitNow = repo && git?.id === agent.id ? git : null
+
   const model = models.find((m) => m.value === (snapshot.settings.model ?? 'default'))
   const levels = model ? model.efforts : EFFORTS
   const chosen = efforts[agent.id] ?? ''
@@ -103,13 +130,33 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
         >
           {agent.workdir}
         </button>
+        {gitNow && (
+          <div className="git-line">
+            {gitNow.status ? (
+              <>
+                <span className="git-branch">⎇ {gitNow.status.branch}</span>
+                <span>{gitNow.status.changed} changed</span>
+                <span>
+                  ↑{gitNow.status.ahead} ↓{gitNow.status.behind} vs {gitNow.status.base}
+                </span>
+              </>
+            ) : (
+              <span className="composer-error">{gitNow.error ?? 'No git status'}</span>
+            )}
+            <button className="link" onClick={refreshGit} title="Refresh git status">
+              ↻
+            </button>
+          </div>
+        )}
         <div className="comms-actions">
-          <button
-            disabled={busy}
-            onClick={() => void attempt(() => window.api.pickWorkdir(agent.id))}
-          >
-            Workdir
-          </button>
+          {!repo && (
+            <button
+              disabled={busy}
+              onClick={() => void attempt(() => window.api.pickWorkdir(agent.id))}
+            >
+              Workdir
+            </button>
+          )}
           <button disabled={busy} onClick={() => void attempt(() => window.api.reset(agent.id))}>
             New session
           </button>
