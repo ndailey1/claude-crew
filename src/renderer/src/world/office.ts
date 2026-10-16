@@ -510,11 +510,14 @@ export class Office {
     return null
   }
 
+  // 'static' paints floors, walls and furniture at rest (cached by the engine); 'live' repaints
+  // only the furniture that is animating right now, on top of that cache.
   draw(
     ctx: CanvasRenderingContext2D,
     pal: Palette,
     now: number,
-    active: Map<string, number>
+    active: Map<string, number>,
+    layer: 'static' | 'live'
   ): void {
     const r = (x: number, y: number, w: number, h: number, color: string): void => {
       ctx.fillStyle = color
@@ -876,6 +879,48 @@ export class Office {
       }
     }
 
+    // Furniture whose look depends on the time or on someone using it.
+    const animating = (room: BuiltRoom, it: Item): boolean => {
+      const id = room.spec.id
+      switch (it.type) {
+        case 'bookshelf':
+          return on(`${id}:read`)
+        case 'whiteboard':
+          return on(`${id}:plan`)
+        case 'desk':
+          return on(`${id}:write`)
+        case 'racks':
+          return on(`${id}:bash`)
+        case 'staffDesk':
+          return on(`${id}:desk:${it.variant}`)
+        case 'table':
+          return on(`${id}:web`)
+        case 'arcades':
+        case 'tv':
+        case 'neon':
+          return true
+        case 'counter':
+          return on('coffee')
+        case 'pong':
+          return (active.get('pong') ?? 0) >= 2
+        case 'pool':
+          return on('pool')
+        case 'screen':
+          return on('briefing:screen')
+        default:
+          return false
+      }
+    }
+
+    if (layer === 'live') {
+      for (const room of this.rooms)
+        for (const it of room.items)
+          if (animating(room, it))
+            drawItem(room, it, (room.spec.x + it.x) * TILE, (room.spec.y + it.y) * TILE)
+      this.drawEdges(ctx, c3)
+      return
+    }
+
     for (const room of this.rooms) {
       const { id, kind, x, y, w, h } = room.spec
       const X = x * TILE
@@ -905,8 +950,13 @@ export class Office {
       }
       for (const it of room.items) drawItem(room, it, X + it.x * TILE, Y + it.y * TILE)
     }
+    this.drawEdges(ctx, c3)
+  }
 
-    // Walls around every room, open where there's a door.
+  // Walls around every room, open where there's a door. Drawn after furniture, so live
+  // furniture repaints are followed by another pass to keep the outlines on top.
+  private drawEdges(ctx: CanvasRenderingContext2D, color: string): void {
+    ctx.fillStyle = color
     for (const room of this.rooms) {
       const { x, y, w, h } = room.spec
       const X = x * TILE
@@ -920,10 +970,10 @@ export class Office {
         }
         if (at < length) draw(at, length)
       }
-      edge('top', w, (a, b) => r(X + a * TILE, Y, (b - a) * TILE, 2, c3))
-      edge('bottom', w, (a, b) => r(X + a * TILE, Y + h * TILE - 2, (b - a) * TILE, 2, c3))
-      edge('left', h, (a, b) => r(X, Y + a * TILE, 2, (b - a) * TILE, c3))
-      edge('right', h, (a, b) => r(X + w * TILE - 2, Y + a * TILE, 2, (b - a) * TILE, c3))
+      edge('top', w, (a, b) => ctx.fillRect(X + a * TILE, Y, (b - a) * TILE, 2))
+      edge('bottom', w, (a, b) => ctx.fillRect(X + a * TILE, Y + h * TILE - 2, (b - a) * TILE, 2))
+      edge('left', h, (a, b) => ctx.fillRect(X, Y + a * TILE, 2, (b - a) * TILE))
+      edge('right', h, (a, b) => ctx.fillRect(X + w * TILE - 2, Y + a * TILE, 2, (b - a) * TILE))
     }
   }
 }

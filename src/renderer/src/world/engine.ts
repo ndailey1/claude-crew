@@ -84,6 +84,10 @@ interface Character {
   invite: GameId | null
   inviteUntil: number
   deskIndex: number
+  // Tiles per second for the current trip, picked when the trip starts.
+  speed: number
+  // Offsets the working bob so a room full of people doesn't bob in unison.
+  phase: number
 }
 
 interface Camera {
@@ -109,6 +113,18 @@ const INVITE_LASTS_MS = 90_000
 const layoutShape = (l: OfficeLayout): string =>
   JSON.stringify(l.rooms.map((r) => [r.id, r.kind, r.x, r.y, r.w, r.h, r.owner, r.seats]))
 const PLAY_VIEW_TILES = { w: 14, h: 10 }
+// Close-up cameras never zoom past this many CSS pixels per world pixel, and always keep
+// at least this many tiles in view, so a big window shows more office, not bigger sprites.
+const MAX_CSS_ZOOM = 4
+const MIN_VIEW_TILES = { w: 20, h: 13 }
+const MAP_MARGIN = 0.9
+const FOLLOW_HOLD_MS = 4000
+const EMPTY_ROOM_DIM = 0.3
+const BOB_MS = 300
+const MIN_LABEL_CSS = 60
+const BUSY_STATUS = ['running_tool', 'thinking', 'waiting_approval']
+// Frame interval when nothing is moving; the furniture animations still tick at this rate.
+const CALM_FRAME_MS = 50
 const BUILD_PANEL_CSS = 270
 const GAMES: GameId[] = ['pong', 'tetris', 'asteroids', 'pool']
 const URGENT: ActionKind[] = ['approval', 'done', 'failed', 'idle', 'meeting', 'game']
@@ -168,9 +184,22 @@ export class WorldEngine {
   private briefing = { active: false, speakingId: null as string | null }
   private build: BuildOverlay | null = null
   private nextInviteAt = performance.now() + 60_000 + Math.random() * 60_000
-  private dpr = 1
+  private dpr = window.devicePixelRatio || 1
+  private avail = { w: 0, h: 0 }
   private raf = 0
   private last = 0
+  // Floors, walls and resting furniture, repainted only when the layout or palette changes.
+  private floor: CanvasRenderingContext2D
+  private floorDirty = true
+  // Follow mode sticks with a room for a while before cutting to another.
+  private followRoom: RoomId | null = null
+  private followSince = 0
+  // The camera eases after a mode change, then locks onto a walking target.
+  private catchUp = true
+  private settled = false
+  private wakeUntil = 0
+  private roomDim = new Map<RoomId, number>()
+  private dimAt = 0
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -179,10 +208,10 @@ export class WorldEngine {
   ) {
     this.view = canvas.getContext('2d')!
     this.world = document.createElement('canvas').getContext('2d')!
+    this.floor = document.createElement('canvas').getContext('2d')!
     this.layoutShape = layoutShape(layout)
     this.office = new Office(layout)
-    this.world.canvas.width = this.office.width
-    this.world.canvas.height = this.office.height
+    this.sizeWorld()
     const home = this.office.slots('ceo', 'home')[0]
     this.ceo = this.makeCharacter(CEO_INFO, home.x, home.y, performance.now())
     this.ceo.slot = home
@@ -195,13 +224,18 @@ export class WorldEngine {
 
   start(): void {
     const frame = (t: number): void => {
+      this.raf = requestAnimationFrame(frame)
+      const now = performance.now()
+      // Moving the window to a screen with another pixel ratio changes no CSS size, so no
+      // ResizeObserver fires; catch the ratio change itself.
+      if ((window.devicePixelRatio || 1) !== this.dpr) this.resize(this.avail.w, this.avail.h)
+      // Nothing walking and the camera at rest: ~20 fps is plenty for blinking furniture.
+      if (this.calm(now) && t - this.last < CALM_FRAME_MS) return
       const dt = Math.min((t - (this.last || t)) / 1000, 0.05)
       this.last = t
-      const now = performance.now()
       this.update(dt, now)
-      this.updateCamera(dt)
+      this.updateCamera(dt, now)
       this.draw(now)
-      this.raf = requestAnimationFrame(frame)
     }
     this.raf = requestAnimationFrame(frame)
   }
@@ -210,8 +244,21 @@ export class WorldEngine {
     cancelAnimationFrame(this.raf)
   }
 
+  private calm(now: number): boolean {
+    if (!this.settled || this.held.length || now < this.wakeUntil) return false
+    for (const c of this.chars.values()) if (this.moving(c) || c.path.length) return false
+    return true
+  }
+
+  // Full frame rate for a moment after any input, so hover, zoom and pan feel immediate.
+  private wake(): void {
+    this.wakeUntil = performance.now() + 400
+  }
+
   setPalette(palette: Palette): void {
+    if (palette !== this.palette) this.floorDirty = true
     this.palette = palette
+    this.wake()
   }
 
   setView(view: View): void {
@@ -220,19 +267,26 @@ export class WorldEngine {
     else this.freeCam = null
     const sameTarget =
       was.mode === view.mode && (view.mode !== 'agent' || (was as { id: string }).id === view.id)
-    if (!sameTarget && (view.mode === 'agent' || view.mode === 'play')) this.zoomScale = 1
+    if (!sameTarget) {
+      if (view.mode === 'agent' || view.mode === 'play') this.zoomScale = 1
+      if (view.mode === 'follow') this.followRoom = null
+      this.catchUp = true
+    }
     this.mode = view
     if (view.mode !== 'play') {
       this.held = []
       this.talking = null
     }
+    this.wake()
   }
 
   setSelected(id: string | null): void {
     this.selected = id
+    this.wake()
   }
 
   setHovered(id: string | null): void {
+    if (id !== this.hovered) this.wake()
     this.hovered = id
   }
 
@@ -246,6 +300,16 @@ export class WorldEngine {
 
   setBuild(overlay: BuildOverlay | null): void {
     this.build = overlay
+    this.wake()
+  }
+
+  private sizeWorld(): void {
+    for (const ctx of [this.world, this.floor]) {
+      ctx.canvas.width = this.office.width
+      ctx.canvas.height = this.office.height
+    }
+    this.floorDirty = true
+    this.roomDim.clear()
   }
 
   // Rebuilds the office; everyone is moved somewhere valid and re-plans their route.
@@ -255,9 +319,10 @@ export class WorldEngine {
     const renameOnly = shape === this.layoutShape
     this.layoutShape = shape
     this.office = new Office(layout)
+    this.wake()
     if (renameOnly) return
-    this.world.canvas.width = this.office.width
-    this.world.canvas.height = this.office.height
+    this.sizeWorld()
+    this.followRoom = null
     const free = this.office.floorTiles('hangout')
     let next = 0
     for (const c of this.chars.values()) {
@@ -278,6 +343,7 @@ export class WorldEngine {
 
   press(dir: Dir): void {
     this.held = [...this.held.filter((d) => d !== dir), dir]
+    this.wake()
   }
 
   release(dir: Dir): void {
@@ -313,18 +379,22 @@ export class WorldEngine {
 
   // The canvas fills the stage; the camera decides what's visible.
   resize(availW: number, availH: number): { width: number; height: number } {
+    this.avail = { w: availW, h: availH }
     this.dpr = window.devicePixelRatio || 1
     const width = Math.max(1, Math.floor(availW))
     const height = Math.max(1, Math.floor(availH))
     this.view.canvas.width = Math.round(width * this.dpr)
     this.view.canvas.height = Math.round(height * this.dpr)
     this.camReady = false
+    this.wake()
     return { width, height }
   }
 
   // Scroll zoom: around the followed character in agent/play views, around the pointer otherwise.
   zoom(fx: number, fy: number, factor: number): void {
+    this.wake()
     if (this.mode.mode === 'agent' || this.mode.mode === 'play') {
+      // Accumulates freely; the camera rounds the result to whole device pixels per pixel.
       this.zoomScale = Math.min(3, Math.max(0.3, this.zoomScale * factor))
       return
     }
@@ -342,6 +412,7 @@ export class WorldEngine {
   // Drag-to-pan in the free camera, in CSS pixels.
   pan(dx: number, dy: number): void {
     if (!this.freeCam) return
+    this.wake()
     const k = this.dpr / this.freeCam.z
     const o = this.office
     this.freeCam = {
@@ -448,7 +519,9 @@ export class WorldEngine {
       leaving: false,
       invite: null,
       inviteUntil: 0,
-      deskIndex: 0
+      deskIndex: 0,
+      speed: WALK_SPEED,
+      phase: Math.random() * BOB_MS * 2
     }
   }
 
@@ -575,10 +648,27 @@ export class WorldEngine {
     return around
   }
 
-  private goTo(c: Character, slot: Slot): void {
+  // Plans a trip. A re-route mid-trip passes the current speed so nobody slows down abruptly.
+  private goTo(c: Character, slot: Slot, speed?: number): void {
+    let path = this.findPath(c, slot.x, slot.y)
+    // Can't get there (walled-in spot or unreachable room): settle for the closest free
+    // tile we can reach, or stay put.
+    if (!path.length && (c.nx !== slot.x || c.ny !== slot.y)) {
+      const near = this.nearbyFree(c, slot)
+      path = this.findPath(c, near.x, near.y)
+      slot = path.length ? near : { x: c.nx, y: c.ny, dir: slot.dir, tag: '' }
+    }
     c.slot = slot
-    c.path = this.findPath(c, slot.x, slot.y)
+    c.path = path
     c.arrived = false
+    // Urgent errands (asking the CEO for approval) are a sprint; long trips are a run.
+    c.speed =
+      speed ??
+      (c.action.kind === 'approval'
+        ? SPRINT_SPEED
+        : path.length >= RUN_AFTER_TILES
+          ? RUN_SPEED
+          : WALK_SPEED)
   }
 
   // Free tile next to the CEO, closest to the agent, facing the CEO.
@@ -660,12 +750,6 @@ export class WorldEngine {
     if (action.kind !== 'game') this.callbacks.onAction(c.info, action)
   }
 
-  // Urgent errands (asking the CEO for approval) are a sprint; long trips are a run.
-  private speedOf(c: Character): number {
-    if (c.action.kind === 'approval') return SPRINT_SPEED
-    return c.path.length >= RUN_AFTER_TILES ? RUN_SPEED : WALK_SPEED
-  }
-
   private advance(c: Character, dt: number, speed: number): void {
     if (!this.moving(c)) return
     c.progress += dt * speed
@@ -684,7 +768,7 @@ export class WorldEngine {
     // Someone is standing on our destination: settle for a free tile nearby instead.
     if (blocked && c.path.length === 1 && c.slot) {
       c.blockedSince = 0
-      this.goTo(c, this.nearbyFree(c, c.slot))
+      this.goTo(c, this.nearbyFree(c, c.slot), c.speed)
       return
     }
     if (blocked && !c.blockedSince) c.blockedSince = now
@@ -726,7 +810,7 @@ export class WorldEngine {
         if (!adjacent && next && (next.x !== c.slot?.x || next.y !== c.slot?.y)) this.goTo(c, next)
       }
 
-      this.advance(c, dt, this.speedOf(c))
+      this.advance(c, dt, c.speed)
 
       if (c.id === this.talking) {
         if (!this.moving(c)) c.dir = facingDir(c.x, c.y, this.ceo.x, this.ceo.y)
@@ -825,6 +909,13 @@ export class WorldEngine {
     }
   }
 
+  // The room a camera should show for someone: where they're headed, else where they stand.
+  private roomOf(c: Character): RoomId | null {
+    const o = this.office
+    const dest = c.slot ? o.roomAt(c.slot.x, c.slot.y) : undefined
+    return (dest ?? o.roomAt(c.nx, c.ny))?.spec.id ?? null
+  }
+
   private focusRoom(): RoomId {
     let best: Character | undefined
     for (const c of this.chars.values()) {
@@ -834,32 +925,65 @@ export class WorldEngine {
       if (!best || (busy && !bestBusy) || (busy === bestBusy && c.statusSince > best.statusSince))
         best = c
     }
-    const target = best ?? this.ceo
-    return this.office.roomAt(target.nx, target.ny)?.spec.id ?? 'hangout'
+    return this.roomOf(best ?? this.ceo) ?? 'hangout'
   }
 
-  // Zoom (device pixels per world pixel) that fits a world rect, snapped to whole pixels
-  // when that loses less than 15% of the size.
-  private fit(w: number, h: number, insetLeft = 0): number {
-    const z = Math.min((this.view.canvas.width - insetLeft) / w, this.view.canvas.height / h)
+  // Zoom (device pixels per world pixel) that fits a world rect, times a margin, snapped to
+  // whole pixels: up if that still fits (eating into the margin), down if that loses less
+  // than 15% of the size.
+  private fit(w: number, h: number, insetLeft = 0, margin = 1): number {
+    const fits = Math.min((this.view.canvas.width - insetLeft) / w, this.view.canvas.height / h)
+    const z = fits * margin
+    if (Math.ceil(z) <= fits) return Math.ceil(z)
     const whole = Math.floor(z)
     return whole >= 1 && whole / z >= 0.85 ? whole : z
   }
 
-  private cameraGoal(): { cam: Camera; room: RoomId | null } {
+  // Caps a close-up zoom (see MAX_CSS_ZOOM / MIN_VIEW_TILES), in whole device pixels.
+  private closeUp(z: number): number {
+    const cap = Math.min(
+      MAX_CSS_ZOOM * this.dpr,
+      this.view.canvas.width / (MIN_VIEW_TILES.w * TILE),
+      this.view.canvas.height / (MIN_VIEW_TILES.h * TILE)
+    )
+    return Math.min(z, cap >= 1 ? Math.floor(cap) : cap)
+  }
+
+  // Applies the scroll zoom of agent/play views, rounded so every world pixel is the same
+  // number of device pixels.
+  private scaled(base: number): number {
+    const z = base * this.zoomScale
+    return z >= 1 ? Math.round(z) : z
+  }
+
+  // Keeps the view inside the office so no empty space shows past its edges; an axis on
+  // which the whole office fits is centred instead.
+  private clamp(cam: Camera): Camera {
+    const axis = (c: number, size: number, viewPx: number): number => {
+      const half = viewPx / cam.z / 2
+      return size <= half * 2 ? size / 2 : Math.min(Math.max(c, half), size - half)
+    }
+    return {
+      cx: axis(cam.cx, this.office.width, this.view.canvas.width),
+      cy: axis(cam.cy, this.office.height, this.view.canvas.height),
+      z: cam.z
+    }
+  }
+
+  private cameraGoal(now: number): { cam: Camera; room: RoomId | null } {
     const o = this.office
     const roomCam = (id: RoomId): Camera => {
       const r = (o.room(id) ?? o.room('hangout')!).spec
       return {
         cx: (r.x + r.w / 2) * TILE,
         cy: (r.y + r.h / 2) * TILE,
-        z: this.fit((r.w + 1) * TILE, (r.h + 1) * TILE)
+        z: this.closeUp(this.fit((r.w + 1) * TILE, (r.h + 1) * TILE))
       }
     }
     switch (this.mode.mode) {
       case 'map':
         return {
-          cam: { cx: o.width / 2, cy: o.height / 2, z: this.fit(o.width + 16, o.height + 16) },
+          cam: { cx: o.width / 2, cy: o.height / 2, z: this.fit(o.width, o.height, 0, MAP_MARGIN) },
           room: null
         }
       case 'build': {
@@ -869,78 +993,104 @@ export class WorldEngine {
         return { cam: { cx: o.width / 2 - inset / 2 / z, cy: o.height / 2, z }, room: null }
       }
       case 'room':
-        return { cam: roomCam(this.mode.room), room: this.mode.room }
+        return { cam: this.clamp(roomCam(this.mode.room)), room: this.mode.room }
       case 'follow': {
-        const id = this.focusRoom()
-        return { cam: roomCam(id), room: id }
+        // Stay with a room for a few seconds before cutting away, so busy crews don't
+        // whip the camera back and forth.
+        const want = this.focusRoom()
+        const stale = !this.followRoom || !o.room(this.followRoom)
+        if (stale || (want !== this.followRoom && now - this.followSince >= FOLLOW_HOLD_MS)) {
+          this.followRoom = want
+          this.followSince = now
+        }
+        const id = this.followRoom ?? want
+        return { cam: this.clamp(roomCam(id)), room: id }
       }
       case 'free':
-        return { cam: this.freeCam ?? { ...this.cam }, room: null }
+        return { cam: { ...(this.freeCam ?? this.cam) }, room: null }
       case 'agent': {
         const target = this.chars.get(this.mode.id)
-        if (!target) return { cam: roomCam('hangout'), room: 'hangout' }
-        const roomId = o.roomAt(target.nx, target.ny)?.spec.id ?? 'hangout'
-        const z = this.snap(roomCam(roomId).z * this.zoomScale)
-        const { px, py } = this.position(target)
-        return { cam: { cx: px + 8, cy: py + 8, z }, room: roomId }
+        if (!target) return { cam: this.clamp(roomCam('hangout')), room: 'hangout' }
+        // Zoom for the room they're headed to, so it doesn't pulse at every doorway.
+        const z = this.scaled(roomCam(this.roomOf(target) ?? 'hangout').z)
+        const { px, py } = this.spot(target)
+        return {
+          cam: this.clamp({ cx: px + 8, cy: py + 8, z }),
+          room: o.roomAt(target.nx, target.ny)?.spec.id ?? null
+        }
       }
       case 'play': {
         const devW = this.view.canvas.width
         const devH = this.view.canvas.height
         const base = Math.max(
           1,
-          Math.floor(Math.min(devW / (PLAY_VIEW_TILES.w * TILE), devH / (PLAY_VIEW_TILES.h * TILE)))
+          Math.floor(
+            Math.min(
+              devW / (PLAY_VIEW_TILES.w * TILE),
+              devH / (PLAY_VIEW_TILES.h * TILE),
+              MAX_CSS_ZOOM * this.dpr
+            )
+          )
         )
-        const { px, py } = this.position(this.ceo)
+        const { px, py } = this.spot(this.ceo)
         return {
-          cam: { cx: px + 8, cy: py + 8, z: this.snap(base * this.zoomScale) },
+          cam: this.clamp({ cx: px + 8, cy: py + 8, z: this.scaled(base) }),
           room: o.roomAt(this.ceo.nx, this.ceo.ny)?.spec.id ?? null
         }
       }
     }
   }
 
-  private snap(z: number): number {
-    const whole = Math.round(z)
-    return whole >= 1 && Math.abs(whole - z) / z < 0.08 ? whole : z
-  }
-
-  private updateCamera(dt: number): void {
-    const { cam: goal, room: target } = this.cameraGoal()
+  private updateCamera(dt: number, now: number): void {
+    const { cam: goal, room: target } = this.cameraGoal(now)
     if (target !== this.shownRoom) {
       this.shownRoom = target
       const room = target ? this.office.room(target) : undefined
       this.callbacks.onRoom(room ? { id: room.spec.id, name: room.spec.name } : null)
     }
-    if (this.mode.mode === 'free') {
-      this.cam = { ...goal }
-      return
-    }
-    if (!this.camReady) {
+    if (this.mode.mode === 'free' || !this.camReady) {
       this.cam = goal
       this.camReady = true
+      this.catchUp = false
+      this.settled = true
       return
     }
     const k = 1 - Math.exp(-dt * (this.playing ? 12 : 9))
-    this.cam.cx += (goal.cx - this.cam.cx) * k
-    this.cam.cy += (goal.cy - this.cam.cy) * k
+    // Once the camera has caught up with a walking target it locks on instead of easing,
+    // so the character never jitters against the scrolling floor.
+    const locked = !this.catchUp && (this.playing || this.mode.mode === 'agent')
+    if (locked) {
+      this.cam.cx = goal.cx
+      this.cam.cy = goal.cy
+    } else {
+      this.cam.cx += (goal.cx - this.cam.cx) * k
+      this.cam.cy += (goal.cy - this.cam.cy) * k
+    }
     this.cam.z = Math.exp(Math.log(this.cam.z) + (Math.log(goal.z) - Math.log(this.cam.z)) * k)
     if (Math.abs(goal.cx - this.cam.cx) < 0.2) this.cam.cx = goal.cx
     if (Math.abs(goal.cy - this.cam.cy) < 0.2) this.cam.cy = goal.cy
     if (Math.abs(goal.z - this.cam.z) < 0.002) this.cam.z = goal.z
+    this.settled = this.cam.cx === goal.cx && this.cam.cy === goal.cy && this.cam.z === goal.z
+    if (this.settled) this.catchUp = false
   }
 
-  // The world-pixel rectangle the camera currently shows.
+  // The world-pixel rectangle the camera currently shows. Its origin sits on a whole device
+  // pixel, so a moving camera scrolls the pixel art instead of resampling it (no shimmer).
   private source(): { sx: number; sy: number; sw: number; sh: number } {
-    const sw = this.view.canvas.width / this.cam.z
-    const sh = this.view.canvas.height / this.cam.z
-    return { sx: this.cam.cx - sw / 2, sy: this.cam.cy - sh / 2, sw, sh }
+    const z = this.cam.z
+    const sw = this.view.canvas.width / z
+    const sh = this.view.canvas.height / z
+    return {
+      sx: Math.round((this.cam.cx - sw / 2) * z) / z,
+      sy: Math.round((this.cam.cy - sh / 2) * z) / z,
+      sw,
+      sh
+    }
   }
 
   private draw(now: number): void {
     const ctx = this.world
     const pal = this.palette
-    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
     const active = new Map<string, number>()
     const bump = (tag: string): void => {
       active.set(tag, (active.get(tag) ?? 0) + 1)
@@ -950,13 +1100,21 @@ export class WorldEngine {
       if (!c.arrived || !c.slot?.tag) continue
       if (['tool', 'game', ...OFF_DUTY].includes(c.action.kind)) bump(c.slot.tag)
     }
-    this.office.draw(ctx, pal, now, active)
+    if (this.floorDirty) {
+      const floor = this.floor
+      floor.clearRect(0, 0, floor.canvas.width, floor.canvas.height)
+      this.office.draw(floor, pal, 0, new Map(), 'static')
+      this.floorDirty = false
+    }
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+    ctx.drawImage(this.floor.canvas, 0, 0)
+    this.office.draw(ctx, pal, now, active, 'live')
+    if (this.mode.mode === 'map') this.dimEmptyRooms(now)
 
     const sorted = [...this.chars.values()].sort(
       (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
     )
-    for (const c of sorted) this.drawCharacter(c, now)
-    for (const c of this.chars.values()) this.drawTag(c, now)
+    this.drawCrowd(sorted, now)
 
     const v = this.view
     const { sx, sy, sw, sh } = this.source()
@@ -973,21 +1131,63 @@ export class WorldEngine {
     return [(wx - sx) * this.cam.z, (wy - sy) * this.cam.z]
   }
 
+  // Map view: empty rooms fade back a little so the ones with people in them stand out.
+  // Halls are only for passing through, so they always stay faded.
+  private dimEmptyRooms(now: number): void {
+    const step = (EMPTY_ROOM_DIM * Math.min(now - this.dimAt, 100)) / 300
+    this.dimAt = now
+    const occupied = new Set<RoomId | undefined>()
+    for (const c of this.chars.values()) occupied.add(this.office.roomAt(c.nx, c.ny)?.spec.id)
+    const ctx = this.world
+    ctx.fillStyle = this.palette.shades[3]
+    for (const { spec } of this.office.rooms) {
+      const goal = spec.kind !== 'hall' && occupied.has(spec.id) ? 0 : EMPTY_ROOM_DIM
+      const was = this.roomDim.get(spec.id) ?? goal
+      const dim = goal > was ? Math.min(goal, was + step) : Math.max(goal, was - step)
+      this.roomDim.set(spec.id, dim)
+      if (dim <= 0) continue
+      ctx.globalAlpha = dim
+      ctx.fillRect(spec.x * TILE, spec.y * TILE, spec.w * TILE, spec.h * TILE)
+    }
+    ctx.globalAlpha = 1
+  }
+
   private drawRoomLabels(all: boolean): void {
     const v = this.view
-    const size = Math.round(8 * this.dpr)
-    const pad = 4 * this.dpr
+    const z = this.cam.z
+    // Grows with the zoom from 8 CSS px, in steps of the font's 8px grid so glyphs stay crisp.
+    const size = Math.max(
+      Math.round(8 * this.dpr),
+      Math.min(Math.round(16 * this.dpr), Math.round((3 * z) / 8) * 8)
+    )
+    const pad = Math.round(size / 2)
     v.font = `${size}px "Press Start 2P", monospace`
     v.textBaseline = 'top'
     for (const room of this.office.rooms) {
       if (!all && room.spec.kind === 'hall') continue
+      // A label stays inside its own room: shortened to fit, or left out when the room is
+      // too small on screen to carry one.
+      const roomW = room.spec.w * TILE * z
+      const roomH = room.spec.h * TILE * z
+      if (roomW < MIN_LABEL_CSS * this.dpr || roomH < size + pad * 3) continue
+      const label = this.fitText(v, room.spec.name.toUpperCase(), roomW - pad * 4)
+      if (!label) continue
       const [x, y] = this.toScreen(room.spec.x * TILE, room.spec.y * TILE)
-      const label = room.spec.name.toUpperCase()
       v.fillStyle = 'rgba(8, 10, 20, 0.78)'
       v.fillRect(x + pad, y + pad, v.measureText(label).width + pad * 2, size + pad * 2)
       v.fillStyle = '#ffffff'
       v.fillText(label, x + pad * 2, y + pad * 2)
     }
+  }
+
+  // The text, cut short with an ellipsis to fit maxWidth; null if barely anything would fit.
+  private fitText(v: CanvasRenderingContext2D, text: string, maxWidth: number): string | null {
+    if (v.measureText(text).width <= maxWidth) return text
+    for (let n = text.length - 1; n >= 3; n--) {
+      const cut = `${text.slice(0, n).trimEnd()}…`
+      if (v.measureText(cut).width <= maxWidth) return cut
+    }
+    return null
   }
 
   private drawBuildOverlay(): void {
@@ -1032,36 +1232,83 @@ export class WorldEngine {
     v.setLineDash([])
   }
 
-  private position(c: Character, now = performance.now()): { px: number; py: number } {
-    const working = c.arrived && (c.action.kind === 'tool' || c.action.kind === 'game')
-    const bob = working && Math.floor(now / 250) % 2 ? -1 : 0
+  // Where a character's sprite sits, in world pixels, without the working bob.
+  private spot(c: Character): { px: number; py: number } {
     return {
       px: Math.round((c.x + (c.nx - c.x) * c.progress) * TILE),
-      py: Math.round((c.y + (c.ny - c.y) * c.progress) * TILE) - 4 + bob
+      py: Math.round((c.y + (c.ny - c.y) * c.progress) * TILE) - 4
     }
+  }
+
+  private position(c: Character, now = performance.now()): { px: number; py: number } {
+    const { px, py } = this.spot(c)
+    const working = c.arrived && (c.action.kind === 'tool' || c.action.kind === 'game')
+    const bob = working && Math.floor((now + c.phase) / BOB_MS) % 2 ? -1 : 0
+    return { px, py: py + bob }
   }
 
   private emoteOf(c: Character): Emote | null {
     return c.emote ?? (c.invite ? '♥' : null)
   }
 
-  private drawTag(c: Character, now: number): void {
+  // Characters back to front, each followed by its name tag, so whoever stands in front
+  // covers the tags behind them. Tags are placed nearest-first and skipped where they'd
+  // overlap one already placed; the CEO's and the selected or hovered character's always
+  // show. The map overview only names people who are doing something, everyone else gets a
+  // dot in their colour.
+  private drawCrowd(sorted: Character[], now: number): void {
     const ctx = this.world
     const pal = this.palette
-    const { px, py } = this.position(c, now)
-    const isCeo = c === this.ceo
-    const focused = c.id === this.selected || c.id === this.hovered
-    const label = c.name.toUpperCase()
-    const w = textWidth(label) + 4
-    const tx = px + 8 - Math.floor(w / 2)
-    const ty = py + 17
-    ctx.fillStyle = isCeo ? pal.boss : focused ? pal.brand : pal.shades[3]
-    ctx.fillRect(tx, ty, w, 9)
-    drawText(ctx, label, tx + 2, ty + 2, isCeo ? pal.shades[3] : pal.shades[0])
+    const map = this.mode.mode === 'map'
+    const pinned = (c: Character): boolean =>
+      c === this.ceo || c.id === this.selected || c.id === this.hovered
+    const nearest = [...sorted].reverse()
+    const tags = new Map<Character, { x: number; y: number; w: number }>()
+    const dots = new Set<Character>()
+    for (const c of [...nearest.filter(pinned), ...nearest.filter((c) => !pinned(c))]) {
+      const { px, py } = this.spot(c)
+      const w = textWidth(c.name.toUpperCase()) + 4
+      const tag = { x: px + 8 - Math.floor(w / 2), y: py + 17, w }
+      const quiet = map && !pinned(c) && !BUSY_STATUS.includes(c.info.status)
+      const clash =
+        !pinned(c) &&
+        [...tags.values()].some(
+          (p) => tag.x <= p.x + p.w && p.x <= tag.x + tag.w && Math.abs(tag.y - p.y) < 10
+        )
+      if (quiet || clash) {
+        if (map) dots.add(c)
+      } else tags.set(c, tag)
+    }
 
-    if (c.id === this.selected) {
+    for (const c of sorted) {
+      this.drawCharacter(c, now)
+      const tag = tags.get(c)
+      if (tag) {
+        const isCeo = c === this.ceo
+        const focused = c.id === this.selected || c.id === this.hovered
+        ctx.fillStyle = isCeo ? pal.boss : focused ? pal.brand : pal.shades[3]
+        ctx.fillRect(tag.x, tag.y, tag.w, 9)
+        drawText(
+          ctx,
+          c.name.toUpperCase(),
+          tag.x + 2,
+          tag.y + 2,
+          isCeo ? pal.shades[3] : pal.shades[0]
+        )
+      } else if (dots.has(c)) {
+        const { px, py } = this.spot(c)
+        ctx.fillStyle = pal.shades[3]
+        ctx.fillRect(px + 6, py + 17, 4, 4)
+        ctx.fillStyle = pal.accents[c.accent % pal.accents.length]
+        ctx.fillRect(px + 7, py + 18, 2, 2)
+      }
+    }
+
+    const selected = this.selected ? this.chars.get(this.selected) : undefined
+    if (selected) {
+      const { px, py } = this.spot(selected)
       const lift = Math.floor(now / 300) % 2
-      const top = (this.emoteOf(c) ? py - 14 : py) - 6 - lift
+      const top = (this.emoteOf(selected) ? py - 14 : py) - 6 - lift
       ctx.fillStyle = pal.brand
       ctx.fillRect(px + 5, top, 6, 1)
       ctx.fillRect(px + 6, top + 1, 4, 1)

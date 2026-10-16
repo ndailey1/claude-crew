@@ -16,6 +16,7 @@ import { BuildEditor } from './BuildEditor'
 import type { Palette } from './palette'
 
 const TEXTBOX_SPACE = 80
+const TEXTBOX_MAX_W = 760
 const MOVE_KEYS: Record<string, Dir> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -31,6 +32,10 @@ const BACK_KEYS = ['x', 'Escape']
 const ALL_GAMES: GameId[] = ['pong', 'pool', 'tetris', 'asteroids']
 
 const NOTICE_HOLD_MS = 8000
+const MIN_LINE_MS = 3000
+const MAX_QUEUED = 4
+const STALE_LINE_MS = 15_000
+const QUIET_AFTER_MS = 8000
 
 function toolLabel(tool = 'TOOL'): string {
   return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
@@ -163,16 +168,20 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
   )
 }
 
+// Mounted fresh for every new text (keyed by it), so the typing and the idle fade restart.
 function TypedText({
   text,
   showMore,
+  fade,
   onClick
 }: {
   text: string
   showMore: boolean
+  fade: boolean
   onClick?: () => void
 }): React.JSX.Element {
   const [shown, setShown] = useState(0)
+  const [quiet, setQuiet] = useState(false)
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -184,14 +193,95 @@ function TypedText({
     return () => clearInterval(timer)
   }, [text])
 
+  // Nothing new for a while: the box steps back so the office is the focus.
+  useEffect(() => {
+    const timer = setTimeout(() => setQuiet(true), QUIET_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [])
+
   const [line1, line2 = ''] = text.slice(0, shown).split('\n')
   return (
-    <div className="gb-textbox" aria-live="polite" onClick={onClick}>
+    <div
+      className={`gb-textbox${fade && quiet ? ' quiet' : ''}`}
+      aria-live="polite"
+      onClick={onClick}
+    >
       <p>{line1}</p>
       <p>{line2}</p>
       {showMore && shown >= text.length && <span className="gb-more" />}
     </div>
   )
+}
+
+interface Line {
+  text: string
+  agentId: string | null
+  owner: string | null
+  at: number
+  hold: number
+}
+
+// Ambient lines for the text box. Each stays up for at least MIN_LINE_MS; a newer line
+// from the same agent replaces one still waiting, and lines about the selected agent go
+// first. interrupt() shows a line straight away and holds it.
+function useTicker(selectedId: string | null): {
+  text: string
+  waiting: number
+  announce: (text: string, agent: AgentInfo | null) => void
+  interrupt: (text: string, hold: number) => void
+} {
+  const [text, setText] = useState('')
+  const [waiting, setWaiting] = useState(0)
+  const queue = useRef<Line[]>([])
+  const shown = useRef({ text: '', until: 0 })
+  const selected = useRef(selectedId)
+  useEffect(() => {
+    selected.current = selectedId
+  }, [selectedId])
+
+  const show = useCallback((line: string, hold: number): void => {
+    shown.current = { text: line, until: Date.now() + hold }
+    setText(line)
+    setWaiting(queue.current.length)
+  }, [])
+
+  const pump = useCallback((): void => {
+    const now = Date.now()
+    if (now < shown.current.until) return
+    queue.current = queue.current.filter((l) => now - l.at < STALE_LINE_MS)
+    if (!queue.current.length) return setWaiting(0)
+    const mine = queue.current.findIndex((l) => l.owner === selected.current)
+    const [next] = queue.current.splice(Math.max(0, mine), 1)
+    show(next.text, next.hold)
+  }, [show])
+
+  useEffect(() => {
+    const timer = setInterval(pump, 250)
+    return () => clearInterval(timer)
+  }, [pump])
+
+  const announce = useCallback(
+    (line: string, agent: AgentInfo | null): void => {
+      if (line === shown.current.text) return
+      const agentId = agent?.id ?? null
+      const rest = queue.current.filter((l) => !agentId || l.agentId !== agentId)
+      rest.push({
+        text: line,
+        agentId,
+        owner: agent ? (agent.parentId ?? agent.id) : null,
+        at: Date.now(),
+        hold: MIN_LINE_MS
+      })
+      queue.current = rest.slice(-MAX_QUEUED)
+      setWaiting(queue.current.length)
+      pump()
+    },
+    [pump]
+  )
+
+  const interrupt = useCallback((line: string, hold: number) => show(line, hold), [show])
+
+  return { text, waiting, announce, interrupt }
 }
 
 type Choice = { label: string; run: () => void }
@@ -240,7 +330,8 @@ export function World({
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<WorldEngine | null>(null)
-  const [message, setMessage] = useState('')
+  const ticker = useTicker(selectedId)
+  const { announce, interrupt } = ticker
   const [shownRoom, setShownRoom] = useState<{ id: RoomId; name: string } | null>(null)
   const [engine, setEngine] = useState<WorldEngine | null>(null)
   const initialLayout = useRef(layout)
@@ -250,9 +341,8 @@ export function World({
   const [game, setGame] = useState<GameSession | null>(null)
   const [invite, setInvite] = useState<{ agent: AgentInfo; game: GameId } | null>(null)
   const playing = view.mode === 'play'
-  const perLine = Math.max(18, Math.floor((size.width - 44) / 12))
+  const perLine = Math.max(18, Math.floor((Math.min(size.width, TEXTBOX_MAX_W) - 44) / 12))
   const crewRef = useRef(crew)
-  const noticeUntil = useRef(0)
   useEffect(() => {
     crewRef.current = crew
   }, [crew])
@@ -263,13 +353,16 @@ export function World({
       {
         onAction: (agent, action) => {
           const text = dialogue(agent, action)
-          if (text && Date.now() > noticeUntil.current) setMessage(text)
+          if (text) announce(text, agent)
         },
         onRoom: setShownRoom,
         onInvite: (agent, g) => {
           setInvite(g ? { agent, game: g } : (cur) => (cur?.agent.id === agent.id ? null : cur))
           if (g)
-            setMessage(`${agent.name.toUpperCase()} wants to play ${GAME_NAMES[g].toUpperCase()}!`)
+            announce(
+              `${agent.name.toUpperCase()} wants to play ${GAME_NAMES[g].toUpperCase()}!`,
+              agent
+            )
         }
       },
       initialLayout.current
@@ -289,22 +382,18 @@ export function World({
       observer.disconnect()
       engine.stop()
     }
-  }, [])
+  }, [announce])
 
   useEffect(() => {
     engineRef.current?.sync(agents)
   }, [agents])
 
-  // A new work conflict replaces whatever the text box was saying.
-  const [noticeId, setNoticeId] = useState<string | null>(null)
-  if (notice && notice.id !== noticeId) {
-    setNoticeId(notice.id)
-    setMessage(`CONFLICT! ${notice.text}`)
-  }
-  // Hold the conflict line for a few seconds before ambient chatter can replace it.
+  // A new work conflict replaces whatever the text box was saying, and holds the box for a
+  // few seconds before ambient chatter resumes.
+  const noticeText = notice ? `CONFLICT! ${notice.text}` : null
   useEffect(() => {
-    if (noticeId) noticeUntil.current = Date.now() + NOTICE_HOLD_MS
-  }, [noticeId])
+    if (noticeText) interrupt(noticeText, NOTICE_HOLD_MS)
+  }, [notice?.id, noticeText, interrupt])
 
   // Build mode edits a draft; everywhere else the office shows the saved layout.
   const building = view.mode === 'build'
@@ -648,8 +737,9 @@ export function World({
 
   // Conversations only exist while playing as the CEO.
   const talk = playing ? dialog : null
-  let boxText = message
-  let showMore = !!message
+  let boxText = ticker.text
+  // The ▼ only blinks when there's more to read.
+  let showMore = ticker.waiting > 0
   if (briefingActive && briefing) {
     const latest = [...briefing.updates].reverse().find((u) => u.status === 'done')
     boxText = paginate(
@@ -658,9 +748,12 @@ export function World({
         : `${latest?.name.toUpperCase()}: ${firstLine(latest?.text ?? '')}`,
       perLine
     )[0]
+    showMore = false
   }
-  if (talk?.kind === 'pages') boxText = talk.pages[talk.page]
-  else if (talk?.kind === 'menu') {
+  if (talk?.kind === 'pages') {
+    boxText = talk.pages[talk.page]
+    showMore = talk.page + 1 < talk.pages.length
+  } else if (talk?.kind === 'menu') {
     boxText = paginate(talk.text, perLine)[0]
     showMore = false
   }
@@ -792,6 +885,7 @@ export function World({
               key={boxText}
               text={boxText}
               showMore={showMore}
+              fade={!talk}
               onClick={talk?.kind === 'pages' ? advancePages : undefined}
             />
           )}

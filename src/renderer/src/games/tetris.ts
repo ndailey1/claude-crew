@@ -46,7 +46,8 @@ const rotate = (m: number[][]): number[][] => m[0].map((_, i) => m.map((row) => 
 
 export const tetris: GameFactory = (g) => {
   const c = g.colors
-  const shades = [c.gold, c.accent, c.mid, c.fg]
+  // Read at draw time: the colours change when the palette is cycled mid-game.
+  const shade = (kind: number): string => [c.gold, c.accent, c.mid, c.fg][kind % 4]
   const board: (number | null)[][] = Array.from({ length: ROWS }, () => Array(COLS).fill(null))
   const target = rivalScore(300, 900)
   let score = 0
@@ -133,7 +134,7 @@ export const tetris: GameFactory = (g) => {
       rect(g, OX - 2, OY - 2, COLS * CELL + 4, ROWS * CELL + 4, c.dim)
       rect(g, OX, OY, COLS * CELL, ROWS * CELL, c.bg)
       const cell = (x: number, y: number, kind: number): void => {
-        rect(g, OX + x * CELL, OY + y * CELL, CELL - 1, CELL - 1, shades[kind % shades.length])
+        rect(g, OX + x * CELL, OY + y * CELL, CELL - 1, CELL - 1, shade(kind))
       }
       board.forEach((row, y) => row.forEach((v, x) => v !== null && cell(x, y, v)))
       if (!over)
@@ -144,9 +145,7 @@ export const tetris: GameFactory = (g) => {
       const px = OX + COLS * CELL + 10
       text(g, 'NEXT', px, 8, c.mid)
       next.shape.forEach((row, dy) =>
-        row.forEach(
-          (v, dx) => v && rect(g, px + dx * 6, 18 + dy * 6, 5, 5, shades[next.kind % shades.length])
-        )
+        row.forEach((v, dx) => v && rect(g, px + dx * 6, 18 + dy * 6, 5, 5, shade(next.kind)))
       )
       text(g, 'SCORE', px, 44, c.mid)
       text(g, String(score), px, 52, c.fg)

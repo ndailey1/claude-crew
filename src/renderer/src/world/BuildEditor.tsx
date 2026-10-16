@@ -132,10 +132,12 @@ export function BuildEditor({ engine, layout, onDone }: Props): React.JSX.Elemen
 
   const room = draft.rooms.find((r) => r.id === selected) ?? null
   const bottom = Math.max(...draft.rooms.map((r) => r.y + r.h))
+  // New rooms go flush under the lowest room, so they're connected by a door straight away.
+  const lowest = draft.rooms.find((r) => r.y + r.h === bottom)
   const missingTeams = TEAMS.filter((t) => !draft.rooms.some((r) => r.id === t.id))
 
   const addRoom = (spec: Omit<RoomSpec, 'x' | 'y'>): void => {
-    const next = { rooms: [...draft.rooms, { ...spec, x: 0, y: bottom + 1 }] }
+    const next = { rooms: [...draft.rooms, { ...spec, x: lowest?.x ?? 0, y: bottom }] }
     apply(next)
     setSelected(spec.id)
   }

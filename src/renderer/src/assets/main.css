@@ -566,9 +566,19 @@ textarea:focus {
 }
 .gb-textbox {
   position: relative;
+  align-self: center;
+  width: min(760px, 100%);
   margin-top: 8px;
   height: 70px;
   padding: 15px 20px 0;
+  transition: opacity 0.6s;
+}
+/* Nothing new for a while: the box steps back until there's news (or the pointer). */
+.gb-textbox.quiet {
+  opacity: 0.55;
+}
+.gb-textbox.quiet:hover {
+  opacity: 1;
 }
 .gb-textbox p {
   margin: 0;
@@ -1084,15 +1094,13 @@ textarea:focus {
 .game-head {
   display: flex;
   justify-content: space-between;
-  width: min(480px, 90%);
   font: 8px var(--pixel);
   color: var(--accent);
   text-transform: uppercase;
 }
+/* Sized in JS to whole device pixels per game pixel; the border sits outside that. */
 .game-canvas {
-  width: min(480px, 90%);
-  aspect-ratio: 160 / 144;
-  max-height: 80%;
+  box-sizing: content-box;
   image-rendering: pixelated;
   border: 2px solid var(--border-hi);
 }
