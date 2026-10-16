@@ -29,7 +29,7 @@ function Section({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   return (
-    <section className={`config-card ${open ? 'open' : ''}`}>
+    <section className={`config-card ${open ? 'open' : ''}`} data-section={title}>
       <button type="button" className="config-card-head" onClick={() => setOpen((o) => !o)}>
         <span className="config-title">{title}</span>
         <span className="config-toggle">{open ? '−' : '+'}</span>
@@ -238,9 +238,11 @@ export function ConfigPanel({
           <Section
             title="Workspace"
             summary={
-              draft.repo
-                ? `Worktree of ${draft.repo.split('/').pop()} on crew/${snapshot.agent.id}`
-                : 'Its own folder'
+              !draft.repo
+                ? 'Its own folder'
+                : draft.repo === snapshot.agent.workdir
+                  ? `Works in ${draft.repo.split('/').pop()} itself`
+                  : `Worktree of ${draft.repo.split('/').pop()} on crew/${snapshot.agent.id}`
             }
           >
             {draft.repo ? (

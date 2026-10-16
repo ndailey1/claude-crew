@@ -9,6 +9,7 @@ rmSync(repo, { recursive: true, force: true })
 execFileSync('git', ['clone', '-q', '--local', resolve('.'), repo])
 
 const app = await electron.launch({
+  env: { ...process.env, CREW_TOUR: 'off' },
   args: [resolve('out/main/index.js'), '--force-device-scale-factor=2']
 })
 const userData = await app.evaluate(({ app }) => app.getPath('userData'))

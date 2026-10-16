@@ -137,6 +137,27 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
   }
 ]
 
+// The guided tour's demo teammate. Fixed settings keep the demo quick, cheap and the same for
+// everyone: a fast model, a small budget, and "Ask the CEO" access with shell, web and helper
+// tools blocked, so saving the website file is the one thing it has to ask about.
+const DEMO_AGENT = {
+  name: 'Web Designer',
+  role: 'Website builder',
+  team: 'design',
+  purpose: 'Build a one-page personal website for the CEO.',
+  instructions:
+    'You build tiny one-page websites for people trying Claude Crew for the first time. Work ' +
+    'only in your folder. Make exactly one file, index.html, with the Write tool: a complete, ' +
+    'self-contained page with inline CSS and no JavaScript, images, external fonts or links. ' +
+    "Write it in one go; don't create other files or run commands. When you're done, reply in " +
+    'one or two short, friendly sentences without technical jargon.',
+  model: 'haiku',
+  access: 'default',
+  blockedTools: ['Bash', 'WebFetch', 'WebSearch', 'Task', 'Agent'],
+  personality: 'friendly',
+  caps: { taskTurns: 12, taskUsd: 0.5, dayUsd: 2 }
+} satisfies Partial<StoredAgent>
+
 function settingsOf(a: StoredAgent): AgentSettings {
   return {
     name: a.name,
@@ -399,7 +420,8 @@ export class Crew {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent?.repo) return
     if (this.session(id).busy) throw new Error('Stop the agent first')
-    await removeWorktree(agent.repo, agent.workdir)
+    // The tour's demo agent works in the repo itself, which is not a worktree to remove.
+    if (agent.workdir !== agent.repo) await removeWorktree(agent.repo, agent.workdir)
     agent.repo = null
     agent.workdir = this.defaultWorkdir(id)
     this.session(id).setWorkdir(agent.workdir)
@@ -854,6 +876,46 @@ export class Crew {
     }
     this.agents.push(agent)
     this.start(agent)
+    this.save()
+    this.emitRoster()
+    this.refreshLayout()
+    return id
+  }
+
+  // Hires the tour's Web Designer, or re-hires it with a clean slate on a retry or a replayed
+  // tour. It works straight in the demo folder, which is also its repo (no worktree), so the
+  // website and its commit land in the folder the user is shown.
+  setupDemoAgent(dir: string, withGit: boolean, reuseId: string | null): string {
+    const existing = reuseId ? this.agents.find((a) => a.id === reuseId) : undefined
+    if (existing && this.session(existing.id).busy)
+      throw new Error(`${existing.name} is still working; stop them first`)
+    const id =
+      existing?.id ??
+      (this.agents.some((a) => a.id === 'web-designer')
+        ? `web-designer-${randomUUID().slice(0, 4)}`
+        : 'web-designer')
+    const agent: StoredAgent = {
+      ...SETTING_DEFAULTS,
+      ...DEMO_AGENT,
+      id,
+      accent: existing?.accent ?? this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
+      repo: withGit ? dir : null,
+      workdir: dir,
+      staff: [],
+      rules: [],
+      handoffs: []
+    }
+    if (existing) {
+      Object.assign(existing, agent)
+      const session = this.session(id)
+      session.setWorkdir(dir)
+      session.resetSession()
+      session.applyConfig(this.config(existing))
+    } else {
+      this.agents.push(agent)
+      this.start(agent)
+    }
+    if (withGit) this.knowRepo(dir)
     this.save()
     this.emitRoster()
     this.refreshLayout()

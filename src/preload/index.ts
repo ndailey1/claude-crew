@@ -10,7 +10,8 @@ import type {
   NewAgentInput,
   OfficeLayout,
   PermissionDecision,
-  RuleSuggestion
+  RuleSuggestion,
+  TourState
 } from '../shared/types'
 
 const api = {
@@ -56,6 +57,15 @@ const api = {
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
+  tour: {
+    get: () => ipcRenderer.invoke('tour:get'),
+    save: (patch: Partial<TourState>) => ipcRenderer.invoke('tour:save', patch),
+    account: () => ipcRenderer.invoke('tour:account'),
+    prepareDemo: () => ipcRenderer.invoke('tour:prepareDemo'),
+    site: () => ipcRenderer.invoke('tour:site'),
+    openSite: () => ipcRenderer.invoke('tour:openSite'),
+    revealSite: () => ipcRenderer.invoke('tour:revealSite')
+  },
   onFocusAgent: (cb: (agentId: string) => void) => {
     const listener = (_: IpcRendererEvent, agentId: string): void => cb(agentId)
     ipcRenderer.on('crew:focus', listener)

@@ -1,0 +1,484 @@
+import type { AgentSnapshot, AwayState, DemoAnswers, DemoInfo, Effort } from '../../../shared/types'
+import type { View } from '../world/engine'
+import { FAILURES, demoTask, type DemoWatch, type Failure } from './demo'
+
+// The guided tour, as data. Each step says what the CEO says, what to highlight, where the
+// camera goes and, for hands-on steps, what the user has to do before the tour moves on.
+
+export type Tab = 'comms' | 'config' | 'briefing' | 'board'
+
+// What the tour may do to the app around it.
+export interface TourHost {
+  select: (id: string) => void
+  setTab: (tab: Tab) => void
+  setView: (view: View) => void
+  // Walks the CEO to a room (null = back to their desk).
+  guide: (room: string | null) => void
+  setDraft: (agentId: string, text: string) => void
+  setEffort: (agentId: string, effort: Effort | '') => void
+}
+
+export interface TourCtx {
+  crew: AgentSnapshot[]
+  away: AwayState
+  selectedId: string | null
+  demo: DemoInfo | null
+  demoAgent: AgentSnapshot | null
+  answers: DemoAnswers | null
+  failure: Failure | null
+  // A teammate who isn't the demo's, to show Comms with.
+  sample: AgentSnapshot | null
+  // The teammate the user is asked to click in the roster step.
+  pick: AgentSnapshot | null
+}
+
+// { room }: the CEO walks there and the camera follows them. { follow }: the camera follows
+// that teammate. { map }: the whole office.
+export type Camera = { room: string } | { follow: string } | { map: true }
+
+// A menu entry: a step id, or a command the tour runs (see Tour.tsx).
+export interface Choice {
+  label: string
+  action: string
+}
+
+export type Section = 'basics' | 'demo' | 'more'
+
+export interface Step {
+  id: string
+  section: Section
+  title: string
+  say: (c: TourCtx) => string
+  // Selectors of what to highlight; the first one found gets the ring and the arrow.
+  target?: (c: TourCtx) => string[]
+  // What can be clicked in hands-on steps; everything else ignores clicks while the tour runs.
+  clickable?: (c: TourCtx) => string[]
+  camera?: (c: TourCtx) => Camera | null
+  enter?: (c: TourCtx, host: TourHost) => void
+  // Hands-on and waiting steps: the step to go to once something happened, or null to wait.
+  waitFor?: (c: TourCtx, w: DemoWatch) => string | null
+  // waitFor only moves on once the CEO has finished talking.
+  afterRead?: boolean
+  // Whether Z on the last page moves on (default: steps without waitFor).
+  canRead?: (c: TourCtx) => boolean
+  // What to do now, shown next to the CEO's name while the tour waits for it.
+  hint?: (c: TourCtx) => string | null
+  choices?: (c: TourCtx) => Choice[]
+  // Shows the demo form (name, bio, colour).
+  form?: boolean
+  // Shows Review & land for the demo teammate.
+  review?: boolean
+  skip?: (c: TourCtx) => boolean
+  // Only reached by a jump, never by moving on from the step before it.
+  offPath?: boolean
+  // Where moving on from this step goes, when not the next step on the path.
+  next?: string
+}
+
+const upper = (s: string): string => s.toUpperCase()
+const designer = (c: TourCtx): string => c.demoAgent?.agent.name ?? 'Web Designer'
+const row = (id: string | undefined): string[] => (id ? [`.crew-row[data-agent="${id}"]`] : [])
+const demoOffice = (c: TourCtx): Camera | null =>
+  c.demo ? { room: `office-${c.demo.agentId}` } : { room: 'design' }
+// Settings and the other right-panel tabs show this teammate (the demo's when there is one).
+const configAgent = (c: TourCtx): AgentSnapshot | null => c.demoAgent ?? c.sample
+// Once the demo task is over: the website, or what went wrong.
+const ending = (w: DemoWatch): string | null =>
+  w.outcome ? (w.outcome === 'ok' ? 'demo-result' : 'demo-failed') : null
+
+export const STEPS: Step[] = [
+  // ---- The basics ----
+  {
+    id: 'welcome',
+    section: 'basics',
+    title: 'Welcome',
+    say: () =>
+      "Welcome to Claude Crew! See the little boss with the crown on the map? That's you: " +
+      "the CEO. I'll show you around.\n" +
+      'Your crew are AI teammates. Each one is powered by Claude and does real work on your ' +
+      'computer, like writing files, while you stay in charge.',
+    target: () => ['.cam-screen'],
+    camera: () => ({ room: 'ceo' }),
+    choices: () => [
+      { label: 'Show me around', action: '@next' },
+      { label: 'Skip the tour', action: '@skip' }
+    ]
+  },
+  {
+    id: 'map',
+    section: 'basics',
+    title: 'The office',
+    say: () =>
+      'This map is your office, and each room belongs to a team. When teammates work, they ' +
+      'walk to their desks. When they need your OK, they come to your office.',
+    target: () => ['.cam-screen'],
+    camera: () => ({ map: true })
+  },
+  {
+    id: 'camera',
+    section: 'basics',
+    title: 'The camera',
+    say: () =>
+      'These buttons move the camera. Map shows the whole office. Follow jumps to whoever is ' +
+      'busy. Play as CEO lets you walk around with the arrow keys. Build lets you move the rooms.',
+    target: () => ['.cam-panel .seg']
+  },
+  {
+    id: 'roster',
+    section: 'basics',
+    title: 'Your crew',
+    say: (c) =>
+      'This list is your crew. Managers lead a team, and some have staff who help them. ' +
+      'Under each name it says what they are up to: Idle means free, Working means busy, and ' +
+      'Needs you means they are waiting for your OK.' +
+      (c.pick ? `\nTry it: click ${upper(c.pick.agent.name)} in the list.` : ''),
+    target: (c) => [...row(c.pick?.agent.id), '.crew-list'],
+    clickable: (c) => row(c.pick?.agent.id),
+    camera: () => ({ room: 'hangout' }),
+    waitFor: (c) => (c.pick && c.selectedId === c.pick.agent.id ? 'comms' : null),
+    canRead: (c) => !c.pick,
+    hint: (c) => (c.pick ? `Click ${c.pick.agent.name}` : null)
+  },
+  {
+    id: 'comms',
+    section: 'basics',
+    title: 'Comms',
+    say: () =>
+      'Clicking someone opens their Comms, on the right. It works like a chat: you give them ' +
+      'a task at the bottom, and everything they say and do shows up above it.',
+    target: () => ['.comms-panel'],
+    enter: (c, host) => {
+      host.setTab('comms')
+      const who = c.selectedId ?? c.sample?.agent.id
+      if (who) host.select(who)
+    }
+  },
+  {
+    id: 'effort',
+    section: 'basics',
+    title: 'Effort',
+    say: () =>
+      'Before you send a task you can pick an Effort. Low is quick and light; High thinks ' +
+      'longer and more carefully. Default is fine most of the time.',
+    target: () => ['.composer .effort-pick', '.composer']
+  },
+
+  // ---- The demo project ----
+  {
+    id: 'demo-intro',
+    section: 'demo',
+    title: 'Your first project',
+    say: () =>
+      "Now let's build something real together! We'll hire a Web Designer and ask them to " +
+      'make you a one-page website. It takes about a minute.',
+    target: () => ['.cam-screen'],
+    camera: () => ({ room: 'design' }),
+    choices: () => [
+      { label: "Let's build it!", action: 'demo-form' },
+      { label: 'Skip the demo', action: '@skip-demo' }
+    ]
+  },
+  {
+    id: 'demo-form',
+    section: 'demo',
+    title: 'About you',
+    say: () =>
+      'First, tell me about you. Your name, a one-line bio and your favourite colour go on ' +
+      'your website.',
+    form: true,
+    hint: () => 'Fill in the form'
+  },
+  {
+    id: 'demo-hired',
+    section: 'demo',
+    title: 'Meet the Web Designer',
+    say: (c) =>
+      `Meet your new ${designer(c)}! They work in a folder made just for this demo: ` +
+      'Claude Crew Demo, then my-first-site, in your home folder.\n' +
+      'They can only change files there, and they ask you first.',
+    target: (c) => [...row(c.demo?.agentId), '.comms-agent'],
+    camera: demoOffice,
+    enter: (c, host) => {
+      host.setTab('comms')
+      if (c.demo) host.select(c.demo.agentId)
+    }
+  },
+  {
+    id: 'demo-send',
+    section: 'demo',
+    title: 'Give the task',
+    say: () =>
+      'I wrote the task for you in the chat box. Have a read, then click Send task. ' +
+      "That's how you hand out work.",
+    target: () => ['.composer button[type="submit"]', '.composer'],
+    clickable: () => ['.composer'],
+    enter: (c, host) => {
+      host.setTab('comms')
+      if (!c.demo) return
+      host.select(c.demo.agentId)
+      if (c.answers) host.setDraft(c.demo.agentId, demoTask(c.answers))
+      host.setEffort(c.demo.agentId, 'low')
+    },
+    waitFor: (_, w) => (w.started ? 'demo-working' : null),
+    hint: () => 'Click Send task'
+  },
+  {
+    id: 'demo-working',
+    section: 'demo',
+    title: 'Watch them work',
+    say: (c) =>
+      `${designer(c)} is on it! The map follows them to their desk, and the chat on the ` +
+      'right shows each step.',
+    target: () => ['.cam-screen', '.comms-panel .feed'],
+    camera: (c) => (c.demo ? { follow: c.demo.agentId } : null),
+    waitFor: (_, w) => (w.pending ? 'demo-approve' : ending(w)),
+    afterRead: true,
+    hint: () => 'Working…'
+  },
+  {
+    id: 'demo-approve',
+    section: 'demo',
+    title: 'Your approval',
+    say: (c) =>
+      `${designer(c)} wants to save a file called index.html, so they ran to your office to ` +
+      'ask. Teammates ask before they change files or run commands.\n' +
+      'Click Allow to say yes, just this once.',
+    target: () => ['.approval'],
+    clickable: () => ['.approval'],
+    camera: () => ({ room: 'ceo' }),
+    waitFor: (_, w) => (w.pending ? null : (ending(w) ?? 'demo-finishing')),
+    hint: () => 'Click Allow'
+  },
+  {
+    id: 'demo-finishing',
+    section: 'demo',
+    title: 'Almost done',
+    say: () => 'Allowed! Now they save the file and wrap up. It only takes a few seconds.',
+    target: () => ['.comms-panel .feed'],
+    camera: (c) => (c.demo ? { follow: c.demo.agentId } : null),
+    waitFor: (_, w) => (w.pending ? 'demo-approve' : ending(w)),
+    hint: () => 'Finishing…'
+  },
+  {
+    id: 'demo-result',
+    section: 'demo',
+    title: 'Your website',
+    say: (c) =>
+      `Ta-da! ${c.answers?.name ? `${c.answers.name}'s` : 'Your'} website is ready. It's a real ` +
+      'file on your computer, so it opens like any web page.',
+    target: () => ['.comms-panel .feed'],
+    camera: demoOffice,
+    choices: () => [
+      { label: 'Open my website', action: '@open-site' },
+      { label: 'Show the folder', action: '@reveal-site' },
+      { label: 'Next', action: '@next' }
+    ]
+  },
+  {
+    id: 'demo-opened',
+    section: 'demo',
+    title: 'Your website',
+    say: () =>
+      'It opened in your web browser! To find it again later, look in your home folder: ' +
+      'Claude Crew Demo, then my-first-site.',
+    offPath: true,
+    next: 'demo-review'
+  },
+  {
+    id: 'demo-review',
+    section: 'demo',
+    title: 'Review',
+    say: () =>
+      'Before you keep any work, you can check it here in Review. Each green line is ' +
+      'something new in your folder. This is the code behind your website.',
+    target: () => ['.review-diff', '.review-files'],
+    review: true,
+    skip: (c) => !c.demo?.git
+  },
+  {
+    id: 'demo-commit',
+    section: 'demo',
+    title: 'Save a snapshot',
+    say: () =>
+      'Happy with it? Click Commit all to save this version. A commit is a snapshot you can ' +
+      'always go back to. I wrote the message for you.',
+    target: () => ['.review-actions'],
+    clickable: () => ['.review-actions'],
+    review: true,
+    waitFor: (_, w) => (w.committed ? 'demo-committed' : null),
+    hint: () => 'Click Commit all',
+    skip: (c) => !c.demo?.git
+  },
+  {
+    id: 'demo-committed',
+    section: 'demo',
+    title: 'Saved',
+    say: () =>
+      "Saved! The other buttons are for sharing work with a team online, so we'll skip them " +
+      'today.\nYour first crew project is done!',
+    target: () => ['.review-output', '.review-actions'],
+    review: true,
+    skip: (c) => !c.demo?.git
+  },
+  {
+    id: 'demo-failed',
+    section: 'demo',
+    title: 'Hmm…',
+    offPath: true,
+    say: (c) => FAILURES[c.failure?.reason ?? 'other'](c.failure?.detail),
+    target: (c) =>
+      c.failure?.reason === 'away'
+        ? ['.away-chip']
+        : c.failure?.before
+          ? []
+          : ['.comms-panel .feed'],
+    enter: (c, host) => {
+      if (!c.demo || c.failure?.before) return
+      host.setTab('comms')
+      host.select(c.demo.agentId)
+    },
+    choices: () => [
+      { label: 'Try again', action: '@retry' },
+      { label: 'Skip the demo', action: '@skip-demo' }
+    ]
+  },
+
+  // ---- Everything else ----
+  {
+    id: 'approvals',
+    section: 'more',
+    title: 'Approvals',
+    say: () =>
+      'Anything waiting for your OK also shows up here at the top. Allow means yes, just ' +
+      "this once. Always allow means yes, and don't ask again for the same thing. Deny means " +
+      "no, and they'll try another way.\n" +
+      'Asking first keeps you safe: no files change and no commands run unless you say so, ' +
+      'or a rule you saved does. Your saved rules live in Config.',
+    target: () => ['.inbox-chip'],
+    camera: () => ({ room: 'ceo' })
+  },
+  {
+    id: 'config',
+    section: 'more',
+    title: 'Config',
+    say: () =>
+      "Config holds each teammate's settings: their name and job, the instructions they " +
+      'always follow, and which Claude model they use. Faster models are cheaper; smarter ' +
+      'ones handle harder jobs.',
+    target: () => ['.config-scroll'],
+    enter: (c, host) => {
+      const who = configAgent(c)
+      if (who) host.select(who.agent.id)
+      host.setTab('config')
+    },
+    skip: (c) => !configAgent(c)
+  },
+  {
+    id: 'config-access',
+    section: 'more',
+    title: 'Access & budget',
+    say: () =>
+      'Access decides what they may do without asking you first. Budget sets a spending ' +
+      'limit for each task and each day, which protects your Claude plan from a job that ' +
+      'runs too long.',
+    target: () => ['.config-card[data-section="Access"]', '.config-card[data-section="Budget"]'],
+    enter: (_, host) => host.setTab('config'),
+    skip: (c) => !configAgent(c)
+  },
+  {
+    id: 'config-rules',
+    section: 'more',
+    title: 'Rules & hand-offs',
+    say: () =>
+      'Approval rules are your saved Always allow answers. Hand-offs pass a finished job to ' +
+      'another teammate automatically, like a relay race.',
+    target: () => [
+      '.config-card[data-section^="Approval rules"]',
+      '.config-card[data-section^="Hand-offs"]'
+    ],
+    enter: (_, host) => host.setTab('config'),
+    skip: (c) => !configAgent(c)
+  },
+  {
+    id: 'briefing',
+    section: 'more',
+    title: 'Briefing',
+    say: () =>
+      'Briefing calls everyone to a quick meeting in the Briefing room. Each teammate says ' +
+      "what they did and what's next. Start one whenever you want an update.",
+    target: () => ['.comms-panel'],
+    camera: () => ({ room: 'briefing' }),
+    enter: (_, host) => host.setTab('briefing')
+  },
+  {
+    id: 'board',
+    section: 'more',
+    title: 'The Board',
+    say: () =>
+      "The Board is the crew's notice board. Teammates post what they're working on and " +
+      "claim files, so two of them don't change the same thing at once. If they bump into " +
+      'each other, a warning pops up at the top.',
+    target: () => ['.comms-panel'],
+    camera: () => ({ room: 'hangout' }),
+    enter: (_, host) => host.setTab('board')
+  },
+  {
+    id: 'away',
+    section: 'more',
+    title: 'Away mode',
+    say: () =>
+      'Stepping out? Switch on Away. Your crew keeps working: anything a saved rule covers ' +
+      'still goes ahead, and everything else is safely turned down instead of waiting for you.\n' +
+      "Back again? Switch it off: a 'While you were away' summary shows what happened.",
+    target: () => ['.away-chip'],
+    camera: () => ({ room: 'lobby' }),
+    enter: (c, host) => {
+      host.setTab('comms')
+      const who = configAgent(c)
+      if (who) host.select(who.agent.id)
+    }
+  },
+  {
+    id: 'import',
+    section: 'more',
+    title: 'Hiring & import',
+    say: () =>
+      '+ Agent hires a new teammate. Import is for later: when you have a project folder of ' +
+      'your own, it reads it and suggests a whole crew for it.',
+    target: () => ['.crew-panel .head-actions']
+  },
+  {
+    id: 'wrapup',
+    section: 'more',
+    title: 'All done',
+    say: (c) =>
+      "That's the tour! You can take it again any time from Settings, up here.\n" +
+      'Things to try next: ' +
+      (c.demoAgent ? `ask ${designer(c)} for a hobbies section, ` : 'give someone a small task, ') +
+      'start a Briefing, or press P to walk around.',
+    target: () => ['button[aria-label="Settings"]'],
+    camera: () => ({ room: 'ceo' }),
+    choices: (c) =>
+      c.demoAgent
+        ? [
+            { label: `Keep ${designer(c)}`, action: '@finish' },
+            { label: `Remove ${designer(c)}`, action: '@finish-remove' }
+          ]
+        : [{ label: 'Finish', action: '@finish' }]
+  }
+]
+
+export const stepIndex = (id: string): number => STEPS.findIndex((s) => s.id === id)
+
+// Where a saved tour picks up. Demo steps depend on what happened since, so they restart from
+// the nearest safe point.
+export function resumeStep(saved: string | null, c: TourCtx, siteExists: boolean): string {
+  const step = STEPS.find((s) => s.id === saved)
+  if (!step || step.id === 'welcome') return 'welcome'
+  if (step.section !== 'demo') return step.id
+  if (!c.demoAgent || ['demo-intro', 'demo-form', 'demo-failed'].includes(step.id))
+    return 'demo-intro'
+  if (c.demoAgent.agent.running) return 'demo-working'
+  if (siteExists && !['demo-hired', 'demo-send'].includes(step.id)) return 'demo-result'
+  return 'demo-send'
+}

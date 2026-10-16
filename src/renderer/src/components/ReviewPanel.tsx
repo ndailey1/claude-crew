@@ -29,10 +29,18 @@ function Output({
 
 type Shown = CommandOutput | { ok: false; command: ''; output: string } | null
 
-function ReviewTab({ agentId, busy }: { agentId: string; busy: boolean }): React.JSX.Element {
+function ReviewTab({
+  agentId,
+  busy,
+  initialMessage = ''
+}: {
+  agentId: string
+  busy: boolean
+  initialMessage?: string
+}): React.JSX.Element {
   const [info, setInfo] = useState<ReviewInfo | null>(null)
   const [out, setOut] = useState<Shown>(null)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(initialMessage)
   const [pr, setPr] = useState<{ title: string; body: string } | null>(null)
   const [working, setWorking] = useState(false)
 
@@ -271,13 +279,16 @@ export function ReviewPanel({
   agentName,
   hasRepo,
   busy,
-  onClose
+  onClose,
+  initialMessage
 }: {
   agentId: string
   agentName: string
   hasRepo: boolean
   busy: boolean
   onClose: () => void
+  // A suggested commit message (the guided tour fills one in).
+  initialMessage?: string
 }): React.JSX.Element {
   const [tab, setTab] = useState<'review' | 'cleanup'>(hasRepo ? 'review' : 'cleanup')
   // A portal, so it can open from inside a form (Config) without its buttons submitting it.
@@ -304,7 +315,11 @@ export function ReviewPanel({
             Close
           </button>
         </header>
-        {tab === 'review' && hasRepo ? <ReviewTab agentId={agentId} busy={busy} /> : <CleanupTab />}
+        {tab === 'review' && hasRepo ? (
+          <ReviewTab agentId={agentId} busy={busy} initialMessage={initialMessage} />
+        ) : (
+          <CleanupTab />
+        )}
       </div>
     </div>,
     document.body

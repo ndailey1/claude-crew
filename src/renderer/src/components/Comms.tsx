@@ -226,7 +226,7 @@ export function Comms({
         />
         <div className="composer-actions">
           {levels.length > 0 && (
-            <label className="effort-pick" title="Reasoning effort for this request">
+            <label className="effort-pick" title="How hard they think about this task">
               Effort
               <select
                 value={effort}

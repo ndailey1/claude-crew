@@ -12,6 +12,10 @@ import { Popover } from './components/Popover'
 import { changedKeys, type ConfigEdits } from './components/configDraft'
 import { AwayDigest, AwayToggle } from './components/AwayDigest'
 import { World } from './world/World'
+import { Tour } from './tour/Tour'
+import { TourMenu } from './tour/TourMenu'
+import { useTour } from './tour/useTour'
+import type { TourHost } from './tour/steps'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
 import type { Effort, PermissionDecision, RateLimit, RuleSuggestion } from '../../shared/types'
@@ -110,6 +114,8 @@ function App(): React.JSX.Element {
   // Conflicts newer than this are unseen: they light the top-bar chip and the world's text box.
   const [seenAt, setSeenAt] = useState(() => Date.now())
   const [openedAt] = useState(() => Date.now())
+  // Guided tour (tour/*): the room the CEO walks to while guiding.
+  const [guideRoom, setGuideRoom] = useState<string | null>(null)
   const palette = PALETTES[paletteIdx]
 
   useEffect(() => {
@@ -149,6 +155,22 @@ function App(): React.JSX.Element {
   }, [])
 
   const crew = useMemo(() => state.order.map((id) => state.byId[id]), [state])
+  // The tour starts by itself on a fresh crew: nobody has done any work yet.
+  const tour = useTour(
+    state.loaded,
+    crew.every((a) => a.log.length === 0)
+  )
+  const tourHost = useMemo<TourHost>(
+    () => ({
+      select: setSelected,
+      setTab,
+      setView,
+      guide: setGuideRoom,
+      setDraft: (id, text) => setDrafts((d) => ({ ...d, [id]: text })),
+      setEffort: (id, effort) => setEfforts((m) => ({ ...m, [id]: effort }))
+    }),
+    []
+  )
   const selectedId = selected && state.byId[selected] ? selected : (state.order[0] ?? null)
   const current = selectedId ? state.byId[selectedId] : null
 
@@ -273,21 +295,26 @@ function App(): React.JSX.Element {
               </button>
             )}
           >
-            <div className="popover-head">Theme</div>
-            <div className="theme-list" role="radiogroup" aria-label="Theme">
-              {THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  role="radio"
-                  aria-checked={theme === t.id}
-                  className={`theme-option ${theme === t.id ? 'on' : ''}`}
-                  onClick={() => setTheme(t.id)}
-                >
-                  <span className="theme-dot" style={{ background: t.swatch }} />
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            {(close) => (
+              <>
+                <div className="popover-head">Theme</div>
+                <div className="theme-list" role="radiogroup" aria-label="Theme">
+                  {THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      role="radio"
+                      aria-checked={theme === t.id}
+                      className={`theme-option ${theme === t.id ? 'on' : ''}`}
+                      onClick={() => setTheme(t.id)}
+                    >
+                      <span className="theme-dot" style={{ background: t.swatch }} />
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <TourMenu tour={tour} close={close} />
+              </>
+            )}
           </Popover>
         </div>
       </header>
@@ -317,6 +344,8 @@ function App(): React.JSX.Element {
           onDecide={worldDecide}
           palette={palette}
           onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
+          guideRoom={tour.running ? guideRoom : null}
+          touring={!!tour.running}
         />
         {tab === 'board' ? (
           <BoardPanel
@@ -349,11 +378,26 @@ function App(): React.JSX.Element {
             setEfforts={setEfforts}
           />
         ) : (
-          <aside className="panel comms-panel empty">No crew yet. Add an agent to begin.</aside>
+          <aside className="panel comms-panel empty">
+            No teammates yet. Click + Agent to hire one.
+          </aside>
         )}
       </main>
 
       <AwayDigest away={state.away} />
+      {tour.running && tour.saved && (
+        <Tour
+          crew={crew}
+          away={state.away}
+          rateLimit={state.rateLimit}
+          selectedId={selectedId}
+          palette={palette}
+          host={tourHost}
+          saved={tour.saved}
+          resume={tour.running.resume}
+          onClose={tour.stop}
+        />
+      )}
       {importing && (
         <ImportDialog
           activity={state.importActivity}

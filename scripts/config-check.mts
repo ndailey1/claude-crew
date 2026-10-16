@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
-const app = await electron.launch({ args: [resolve('out/main/index.js')] })
+const app = await electron.launch({
+  args: [resolve('out/main/index.js')],
+  env: { ...process.env, CREW_TOUR: 'off' }
+})
 const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.comms-agent')

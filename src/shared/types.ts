@@ -464,3 +464,31 @@ export interface OrphanItem {
   dirty: boolean
   note: string
 }
+
+// Guided tour (src/renderer/src/tour) and its demo project
+export interface DemoAnswers {
+  name: string
+  bio: string
+  colour: string
+}
+
+export interface DemoInfo {
+  agentId: string
+  dir: string
+  // False when git isn't installed: the demo still works, without Review & land.
+  git: boolean
+}
+
+export interface TourState {
+  // The tour has been shown at least once, so it never starts by itself again.
+  seen: boolean
+  // Finished or skipped.
+  done: boolean
+  // Where the user left off, to resume from.
+  step: string | null
+  answers: DemoAnswers | null
+  demo: DemoInfo | null
+}
+
+export type AccountCheck =
+  { ok: true; plan: string | null } | { ok: false; reason: 'signin' | 'start'; detail?: string }
