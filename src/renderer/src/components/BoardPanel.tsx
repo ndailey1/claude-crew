@@ -1,0 +1,82 @@
+import type { AgentSnapshot, BoardState } from '../../../shared/types'
+import type { Palette } from '../world/palette'
+import { Avatar } from './Avatar'
+
+interface Props {
+  board: BoardState
+  crew: AgentSnapshot[]
+  palette: Palette
+  tabs: React.ReactNode
+}
+
+const label = (r: string): string =>
+  r.startsWith('branch:') ? `branch ${r.slice(7)}` : r.startsWith('pr:') ? `PR #${r.slice(3)}` : r
+
+function ago(ts: number): string {
+  const min = Math.round((Date.now() - ts) / 60000)
+  return min < 1 ? 'just now' : min < 60 ? `${min}m ago` : `${Math.round(min / 60)}h ago`
+}
+
+export function BoardPanel({ board, crew, palette, tabs }: Props): React.JSX.Element {
+  const conflicts = board.conflicts.slice(0, 10)
+  return (
+    <aside className="panel comms-panel">
+      <header className="panel-head">{tabs}</header>
+      <div className="briefing-head">
+        <div>
+          <div className="comms-name">Work board</div>
+          <div className="comms-role">
+            {board.claims.length} claim(s) · {conflicts.length} recent conflict(s)
+          </div>
+        </div>
+      </div>
+      <div className="feed">
+        {conflicts.map((c) => (
+          <div key={c.id} className="briefing-update speaking">
+            <div className="briefing-who">
+              <span className="crew-name">Conflict</span>
+              <span className="briefing-status">{ago(c.ts)}</span>
+            </div>
+            <div className="prose">{c.text}</div>
+          </div>
+        ))}
+        {crew.map(({ agent }) => {
+          const claims = board.claims.filter((c) => c.agentId === agent.id)
+          const touches = board.touches.filter((t) => t.agentId === agent.id).slice(-5)
+          const post = board.posts.find((p) => p.agentId === agent.id)
+          const branch = board.branches[agent.id]
+          if (!claims.length && !touches.length && !post) return null
+          return (
+            <div key={agent.id} className="briefing-update done">
+              <div className="briefing-who">
+                <Avatar accent={agent.accent} palette={palette} size={28} />
+                <span className="crew-name">{agent.name}</span>
+                {branch && <span className="briefing-status mono">{branch}</span>}
+              </div>
+              <div className="prose">
+                {post && (
+                  <p>
+                    {post.summary} <span className="hint">({ago(post.ts)})</span>
+                  </p>
+                )}
+                {claims.length > 0 && (
+                  <p>Claimed: {claims.map((c) => label(c.resource)).join(', ')}</p>
+                )}
+                {touches.length > 0 && <p>Edited: {touches.map((t) => t.path).join(', ')}</p>}
+              </div>
+            </div>
+          )
+        })}
+        {!conflicts.length &&
+          !board.claims.length &&
+          !board.posts.length &&
+          !board.touches.length && (
+            <p className="hint">
+              Agents post updates and claim files, branches and PRs here while they work. When two
+              agents overlap, the board flags it and tells both of them before their next step.
+            </p>
+          )}
+      </div>
+    </aside>
+  )
+}

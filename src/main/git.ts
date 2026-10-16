@@ -20,6 +20,14 @@ export async function repoRoot(path: string): Promise<string | null> {
   }
 }
 
+export async function currentBranch(path: string): Promise<string | null> {
+  try {
+    return await git(path, 'rev-parse', '--abbrev-ref', 'HEAD')
+  } catch {
+    return null
+  }
+}
+
 export function branchFor(agentId: string): string {
   return `crew/${agentId}`
 }

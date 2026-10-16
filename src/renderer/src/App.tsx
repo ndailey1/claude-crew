@@ -5,6 +5,7 @@ import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
 import { ImportDialog } from './components/ImportDialog'
 import { BriefingPanel } from './components/BriefingPanel'
+import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
 import { World } from './world/World'
 import type { View } from './world/engine'
@@ -87,7 +88,10 @@ function App(): React.JSX.Element {
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
-  const [tab, setTab] = useState<'comms' | 'config' | 'briefing'>('comms')
+  const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
+  // Conflicts newer than this are unseen: they light the top-bar chip and the world's text box.
+  const [seenAt, setSeenAt] = useState(() => Date.now())
+  const [openedAt] = useState(() => Date.now())
   const palette = PALETTES[paletteIdx]
 
   useEffect(() => {
@@ -148,7 +152,7 @@ function App(): React.JSX.Element {
   // Select an agent's chat; with followId, the camera also follows that character.
   const focus = useCallback((id: string, followId?: string, forceTab?: 'comms'): void => {
     setSelected(id)
-    setTab((t) => forceTab ?? (t === 'briefing' ? 'comms' : t))
+    setTab((t) => forceTab ?? (t === 'briefing' || t === 'board' ? 'comms' : t))
     if (followId) setView({ mode: 'agent', id: followId })
   }, [])
 
@@ -159,6 +163,12 @@ function App(): React.JSX.Element {
   const working = crew.filter((a) => a.agent.running).length
   const awaiting = crew.filter((a) => a.permission)
   const briefingLive = !!state.briefing && !state.briefing.finishedAt
+  const unseen = state.board.conflicts.filter((c) => c.ts > seenAt)
+  const latestConflict = state.board.conflicts[0]
+  const openBoard = (): void => {
+    setTab('board')
+    setSeenAt(Date.now())
+  }
   const tabs = (
     <span className="tabs">
       <button className={tab === 'comms' ? 'on' : ''} onClick={() => setTab('comms')}>
@@ -169,6 +179,9 @@ function App(): React.JSX.Element {
       </button>
       <button className={tab === 'briefing' ? 'on' : ''} onClick={() => setTab('briefing')}>
         Briefing{briefingLive ? ' ●' : ''}
+      </button>
+      <button className={tab === 'board' ? 'on' : ''} onClick={openBoard}>
+        Board{unseen.length ? ' ●' : ''}
       </button>
     </span>
   )
@@ -193,6 +206,16 @@ function App(): React.JSX.Element {
               {awaiting.length === 1
                 ? `${awaiting[0].permission!.agentName} needs approval`
                 : 'approvals waiting'}
+            </button>
+          )}
+          {unseen.length > 0 && (
+            <button
+              className="chip approvals-chip"
+              onClick={openBoard}
+              title={unseen.map((c) => c.text).join('\n')}
+            >
+              <span className="approvals-count">{unseen.length}</span>
+              {unseen.length === 1 ? 'work conflict' : 'work conflicts'}
             </button>
           )}
           <div className="chip theme-chip" role="radiogroup" aria-label="Theme">
@@ -239,12 +262,15 @@ function App(): React.JSX.Element {
           view={view}
           onView={setView}
           briefing={state.briefing}
+          notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
           approvalId={askingRequest?.id ?? null}
           onDecide={worldDecide}
           palette={palette}
           onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
         />
-        {tab === 'briefing' ? (
+        {tab === 'board' ? (
+          <BoardPanel board={state.board} crew={crew} palette={palette} tabs={tabs} />
+        ) : tab === 'briefing' ? (
           <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
         ) : tab === 'config' && current ? (
           <ConfigPanel key={current.agent.id} snapshot={current} palette={palette} tabs={tabs} />

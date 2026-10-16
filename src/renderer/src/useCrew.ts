@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from 'react'
 import type {
   AgentSnapshot,
+  BoardState,
   Briefing,
   CrewEvent,
   OfficeLayout,
@@ -15,6 +16,7 @@ export interface CrewState {
   briefing: Briefing | null
   layout: OfficeLayout
   importActivity: string
+  board: BoardState
   loaded: boolean
 }
 
@@ -24,6 +26,7 @@ type Action =
       agents: AgentSnapshot[]
       briefing?: Briefing | null
       layout?: OfficeLayout
+      board?: BoardState
     }
   | { type: 'event'; event: CrewEvent }
 
@@ -34,6 +37,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       loaded: true,
       briefing: action.briefing === undefined ? state.briefing : action.briefing,
       layout: action.layout ?? state.layout,
+      board: action.board ?? state.board,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -44,6 +48,8 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'briefing') return { ...state, briefing: e.briefing }
   if (e.type === 'layout') return { ...state, layout: e.layout }
   if (e.type === 'import') return { ...state, importActivity: e.activity }
+  if (e.type === 'board') return { ...state, board: e.board }
+  if (e.type === 'conflict') return state
   const current = state.byId[e.agentId]
   if (!current) return state
   let next: AgentSnapshot
@@ -72,12 +78,19 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     briefing: null,
     layout: DEFAULT_LAYOUT,
     importActivity: '',
+    board: { claims: [], posts: [], touches: [], branches: {}, conflicts: [] },
     loaded: false
   })
 
   const resync = async (): Promise<void> => {
     const snap = await window.api.snapshot()
-    dispatch({ type: 'roster', agents: snap.agents, briefing: snap.briefing, layout: snap.layout })
+    dispatch({
+      type: 'roster',
+      agents: snap.agents,
+      briefing: snap.briefing,
+      layout: snap.layout,
+      board: snap.board
+    })
   }
 
   useEffect(() => {

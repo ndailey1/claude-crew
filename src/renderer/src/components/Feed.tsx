@@ -103,6 +103,12 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
                 </span>
               </div>
             )
+          case 'board':
+            return (
+              <div key={i} className="entry note">
+                {e.text}
+              </div>
+            )
           case 'error':
             return (
               <div key={i} className="entry error">

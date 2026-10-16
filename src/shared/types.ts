@@ -97,6 +97,7 @@ export type LogEntry =
   | { kind: 'permission'; ts: number; toolName: string; decision: 'allow' | 'always' | 'deny' }
   | { kind: 'result'; ts: number; result: TaskResult }
   | { kind: 'error'; ts: number; text: string }
+  | { kind: 'board'; ts: number; text: string }
 
 export type AgentEvent =
   | { type: 'agent'; agent: AgentInfo }
@@ -235,10 +236,54 @@ export interface Briefing {
   updates: BriefingUpdate[]
 }
 
+// Shared work board: what each agent has claimed, posted and recently touched.
+export interface BoardClaim {
+  agentId: string
+  agentName: string
+  resource: string
+  scope: string
+  ts: number
+}
+
+export interface BoardPost {
+  agentId: string
+  agentName: string
+  summary: string
+  files: string[]
+  branch: string | null
+  pr: string | null
+  ts: number
+}
+
+export interface BoardTouch {
+  agentId: string
+  agentName: string
+  path: string
+  scope: string
+  ts: number
+}
+
+export interface BoardConflict {
+  id: string
+  agentIds: [string, string]
+  resource: string
+  text: string
+  ts: number
+}
+
+export interface BoardState {
+  claims: BoardClaim[]
+  posts: BoardPost[]
+  touches: BoardTouch[]
+  branches: Record<string, string>
+  conflicts: BoardConflict[]
+}
+
 export interface CrewSnapshot {
   agents: AgentSnapshot[]
   briefing: Briefing | null
   layout: OfficeLayout
+  board: BoardState
 }
 
 export type CrewEvent =
@@ -247,6 +292,8 @@ export type CrewEvent =
   | { type: 'briefing'; briefing: Briefing }
   | { type: 'layout'; layout: OfficeLayout }
   | { type: 'import'; activity: string }
+  | { type: 'board'; board: BoardState }
+  | { type: 'conflict'; conflict: BoardConflict }
 
 export interface NewAgentInput {
   name: string

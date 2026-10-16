@@ -3,6 +3,7 @@ import {
   TEAMS,
   type AgentInfo,
   type AgentSnapshot,
+  type BoardConflict,
   type Briefing,
   type OfficeLayout,
   type PermissionDecision
@@ -28,6 +29,8 @@ const MOVE_KEYS: Record<string, Dir> = {
 const OK_KEYS = ['z', 'Enter', ' ']
 const BACK_KEYS = ['x', 'Escape']
 const ALL_GAMES: GameId[] = ['pong', 'pool', 'tetris', 'asteroids']
+
+const NOTICE_HOLD_MS = 8000
 
 function toolLabel(tool = 'TOOL'): string {
   return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
@@ -207,6 +210,7 @@ interface Props {
   approvalId: string | null
   onDecide: (decision: PermissionDecision) => void
   briefing: Briefing | null
+  notice: BoardConflict | null
   palette: Palette
   onCyclePalette: () => void
 }
@@ -222,6 +226,7 @@ export function World({
   approvalId,
   onDecide,
   briefing,
+  notice,
   palette,
   onCyclePalette
 }: Props): React.JSX.Element {
@@ -240,6 +245,7 @@ export function World({
   const playing = view.mode === 'play'
   const perLine = Math.max(18, Math.floor((size.width - 44) / 12))
   const crewRef = useRef(crew)
+  const noticeUntil = useRef(0)
   useEffect(() => {
     crewRef.current = crew
   }, [crew])
@@ -250,7 +256,7 @@ export function World({
       {
         onAction: (agent, action) => {
           const text = dialogue(agent, action)
-          if (text) setMessage(text)
+          if (text && Date.now() > noticeUntil.current) setMessage(text)
         },
         onRoom: setShownRoom,
         onInvite: (agent, g) => {
@@ -281,6 +287,17 @@ export function World({
   useEffect(() => {
     engineRef.current?.sync(agents)
   }, [agents])
+
+  // A new work conflict replaces whatever the text box was saying.
+  const [noticeId, setNoticeId] = useState<string | null>(null)
+  if (notice && notice.id !== noticeId) {
+    setNoticeId(notice.id)
+    setMessage(`CONFLICT! ${notice.text}`)
+  }
+  // Hold the conflict line for a few seconds before ambient chatter can replace it.
+  useEffect(() => {
+    if (noticeId) noticeUntil.current = Date.now() + NOTICE_HOLD_MS
+  }, [noticeId])
 
   // Build mode edits a draft; everywhere else the office shows the saved layout.
   const building = view.mode === 'build'

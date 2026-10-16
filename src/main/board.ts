@@ -1,0 +1,475 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { isAbsolute, relative } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+import type { BoardClaim, BoardConflict, BoardState, CrewEvent } from '../shared/types'
+
+const TOUCH_TTL_MS = 2 * 60 * 60 * 1000
+const CLAIM_TTL_MS = 24 * 60 * 60 * 1000
+const CONFLICT_REPEAT_MS = 30 * 60 * 1000
+const MAX_POSTS = 50
+const MAX_CONFLICTS = 30
+// Caps agent-to-agent chatter so two agents can't burn plan usage messaging each other.
+const MAX_DMS_PER_TASK = 3
+const MAX_DM_CHARS = 1000
+const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const REDIRECT = /(?:^|[^>&\d])>>?\s*([^\s;&|<>()]+)/g
+const SWITCH_BRANCH = /\bgit\s+(?:checkout|switch)\s+(?:-[bBcC]\s+)?([\w./-]+)\s*(?:$|[;&|])/
+
+export interface BoardAgent {
+  id: string
+  name: string
+  workdir: string
+  repo: string | null
+}
+
+// What the board needs from the crew to deliver direct messages.
+export interface BoardHooks {
+  // Adds a line to an agent's feed.
+  log(agentId: string, text: string): void
+  // Starts a task if the agent is idle; false if it is busy.
+  wake(agentId: string, prompt: string): boolean
+}
+
+// One agent's handle on the board: its MCP tools, its task context and notes waiting for it.
+export interface Coordination {
+  server(): Promise<McpServerConfig>
+  // The board as it stands, for the system prompt; notes are drained separately.
+  context(): string
+  drainNotes(): string | null
+  // Call when a task starts: resets the per-task message budget.
+  beginTask(): void
+  observe(toolName: string, input: Record<string, unknown>): void
+  setBranch(branch: string): void
+}
+
+interface Held {
+  resource: string
+  how: string
+  you: string
+}
+
+const EMPTY: BoardState = { claims: [], posts: [], touches: [], branches: {}, conflicts: [] }
+
+// Agents sharing a repo (each in its own worktree) share a scope; paths are relative to it.
+const scopeOf = (a: BoardAgent): string => a.repo ?? a.workdir
+
+const label = (r: string): string =>
+  r.startsWith('branch:') ? `branch ${r.slice(7)}` : r.startsWith('pr:') ? `PR #${r.slice(3)}` : r
+
+function globRe(glob: string): RegExp {
+  let re = ''
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i]
+    if (ch === '*' && glob[i + 1] === '*') {
+      re += glob[i + 2] === '/' ? '(?:.*/)?' : '.*'
+      i += glob[i + 2] === '/' ? 2 : 1
+    } else if (ch === '*') re += '[^/]*'
+    else if (ch === '?') re += '[^/]'
+    else re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${re}$`)
+}
+
+// Paths, directories and globs overlap when one could name a file the other also names.
+export function overlaps(a: string, b: string): boolean {
+  if (a === b) return true
+  if (/^(branch|pr):/.test(a) || /^(branch|pr):/.test(b)) return false
+  const wildA = /[*?]/.test(a)
+  const wildB = /[*?]/.test(b)
+  if (!wildA && !wildB) return a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+  if (wildA && !wildB) return globRe(a).test(b)
+  if (!wildA && wildB) return globRe(b).test(a)
+  const [pa, pb] = [a.split(/[*?]/)[0], b.split(/[*?]/)[0]]
+  return pa.startsWith(pb) || pb.startsWith(pa)
+}
+
+function ago(ts: number): string {
+  const min = Math.round((Date.now() - ts) / 60000)
+  return min < 1 ? 'just now' : min < 60 ? `${min}m ago` : `${Math.round(min / 60)}h ago`
+}
+
+const text = (t: string): { content: { type: 'text'; text: string }[] } => ({
+  content: [{ type: 'text', text: t }]
+})
+
+export class Board {
+  private state: BoardState = EMPTY
+  private notes = new Map<string, string[]>()
+  private sent = new Map<string, number>()
+  // Agents whose next task / current task was started by a direct message.
+  private pendingWake = new Set<string>()
+  private wokenTask = new Set<string>()
+
+  constructor(
+    private file: string,
+    private agents: () => BoardAgent[],
+    private emit: (event: CrewEvent) => void,
+    private hooks: BoardHooks
+  ) {
+    try {
+      if (existsSync(file)) this.state = { ...EMPTY, ...JSON.parse(readFileSync(file, 'utf8')) }
+    } catch {
+      this.state = EMPTY
+    }
+  }
+
+  snapshot(): BoardState {
+    this.prune()
+    return this.state
+  }
+
+  forAgent(id: string): Coordination {
+    const me = (): BoardAgent => {
+      const a = this.agents().find((x) => x.id === id)
+      if (!a) throw new Error(`Unknown agent: ${id}`)
+      return a
+    }
+    return {
+      server: () => this.server(me),
+      context: () =>
+        [
+          'Shared work board: other crew agents work in parallel on the same projects. Stay in sync ' +
+            'with the crew tools: claim a resource before you change it (a file path, directory or ' +
+            'glob, "branch:<name>" or "pr:<number>"), release it when you are done, post_update ' +
+            'when you start or finish a piece of work, and read_board for the latest picture. The ' +
+            "app also warns you when your edits overlap someone else's; coordinate before you " +
+            'change anything another agent holds. To ask or tell another agent something directly, ' +
+            `use message_agent (at most ${MAX_DMS_PER_TASK} per task, keep it short). Crew: ` +
+            `${
+              this.agents()
+                .filter((a) => a.id !== id)
+                .map((a) => a.name)
+                .join(', ') || 'nobody else'
+            }.`,
+          `Current board:\n${this.render(id)}`
+        ].join('\n\n'),
+      drainNotes: () => this.drain(id),
+      beginTask: () => {
+        this.sent.delete(id)
+        if (this.pendingWake.delete(id)) this.wokenTask.add(id)
+        else this.wokenTask.delete(id)
+      },
+      observe: (toolName, input) => {
+        const agent = me()
+        if (EDIT_TOOLS.has(toolName)) {
+          const raw = input.file_path ?? input.notebook_path
+          if (typeof raw === 'string') this.touch(agent, raw)
+        } else if (toolName === 'Bash' && typeof input.command === 'string') {
+          const m = SWITCH_BRANCH.exec(input.command)
+          if (m) this.setBranch(agent, m[1])
+          for (const [, path] of input.command.matchAll(REDIRECT))
+            if (!path.startsWith('/dev/')) this.touch(agent, path)
+        }
+      },
+      setBranch: (branch) => this.setBranch(me(), branch)
+    }
+  }
+
+  private async server(me: () => BoardAgent): Promise<McpServerConfig> {
+    const { createSdkMcpServer, tool } = await import('@anthropic-ai/claude-agent-sdk')
+    const { z } = await import('zod')
+    return createSdkMcpServer({
+      name: 'crew',
+      alwaysLoad: true,
+      tools: [
+        tool(
+          'post_update',
+          'Post a short status update to the shared crew board: what you are doing or just finished, with the files, branch or PR involved.',
+          {
+            summary: z.string().describe('One or two sentences'),
+            files: z.array(z.string()).optional().describe('Files you are changing'),
+            branch: z.string().optional(),
+            pr: z.string().optional().describe('PR number or URL')
+          },
+          async ({ summary, files, branch, pr }) => {
+            const agent = me()
+            const paths = (files ?? []).map((f) => this.normalize(agent, f))
+            const prRes = pr ? this.normalize(agent, `pr:${pr}`) : null
+            this.state.posts = [
+              {
+                agentId: agent.id,
+                agentName: agent.name,
+                summary: summary.slice(0, 500),
+                files: paths,
+                branch: branch ?? null,
+                pr: prRes ? prRes.slice(3) : null,
+                ts: Date.now()
+              },
+              ...this.state.posts
+            ].slice(0, MAX_POSTS)
+            const found = [
+              ...paths.flatMap((p) => this.check(agent, p, 'is changing')),
+              ...(branch ? this.check(agent, `branch:${branch}`, 'is working on') : []),
+              ...(prRes ? this.check(agent, prRes, 'is working on') : [])
+            ]
+            this.changed()
+            return text(this.reply('Update posted.', found))
+          }
+        ),
+        tool(
+          'claim',
+          'Claim a resource so other agents know you are changing it: a file path, directory or glob (e.g. "src/main/**"), "branch:<name>" or "pr:<number>". Warns you if someone else holds or recently edited it.',
+          { resource: z.string() },
+          async ({ resource }) => {
+            const agent = me()
+            const res = this.normalize(agent, resource)
+            const scope = scopeOf(agent)
+            const found = this.check(agent, res, 'claimed')
+            this.state.claims = [
+              ...this.state.claims.filter(
+                (c) => !(c.agentId === agent.id && c.resource === res && c.scope === scope)
+              ),
+              { agentId: agent.id, agentName: agent.name, resource: res, scope, ts: Date.now() }
+            ]
+            this.changed()
+            return text(this.reply(`Claimed ${label(res)}.`, found))
+          }
+        ),
+        tool(
+          'release',
+          'Release a resource you claimed, or "*" to release all your claims.',
+          { resource: z.string() },
+          async ({ resource }) => {
+            const agent = me()
+            const res = resource.trim() === '*' ? '*' : this.normalize(agent, resource)
+            const before = this.state.claims.length
+            this.state.claims = this.state.claims.filter(
+              (c) => !(c.agentId === agent.id && (res === '*' || c.resource === res))
+            )
+            const released = before - this.state.claims.length
+            this.changed()
+            return text(released ? `Released ${released} claim(s).` : 'You held no such claim.')
+          }
+        ),
+        tool('read_board', 'Read the shared crew board.', {}, async () =>
+          text(this.render(me().id))
+        ),
+        tool(
+          'message_agent',
+          `Send a short direct message to another crew agent by name. They see it after their current tool call, or when their next task starts; an idle agent is started on a short follow-up. At most ${MAX_DMS_PER_TASK} messages per task.`,
+          { name: z.string().describe('Agent name'), text: z.string().describe('The message') },
+          async ({ name, text: body }) => text(this.message(me(), name, body))
+        )
+      ]
+    })
+  }
+
+  private message(from: BoardAgent, name: string, body: string): string {
+    const key = name.trim().toLowerCase()
+    const to = this.agents().find((a) => a.name.toLowerCase() === key || a.id === key)
+    if (!to)
+      return `No agent named "${name}". Crew: ${this.agents()
+        .map((a) => a.name)
+        .join(', ')}.`
+    if (to.id === from.id) return 'That is you.'
+    const sent = this.sent.get(from.id) ?? 0
+    if (sent >= MAX_DMS_PER_TASK)
+      return `Not sent: you already sent ${MAX_DMS_PER_TASK} messages this task. Carry on with your work.`
+    this.sent.set(from.id, sent + 1)
+    const msg = body.trim().slice(0, MAX_DM_CHARS)
+    this.note(to.id, `DM from ${from.name}: ${msg}`)
+    this.hooks.log(from.id, `DM to ${to.name}: ${msg}`)
+    // A task started by a message can't start another, so agents can't wake each other in a loop.
+    let woke = false
+    if (!this.wokenTask.has(from.id)) {
+      this.pendingWake.add(to.id)
+      woke = this.hooks.wake(
+        to.id,
+        `${from.name} sent you a direct message (in your notes). Handle it briefly; ` +
+          'reply with message_agent only if they need an answer.'
+      )
+      if (!woke) this.pendingWake.delete(to.id)
+    }
+    return woke
+      ? `Sent. ${to.name} was idle and has started a short task to read it.`
+      : `Sent. ${to.name} will see it after their current tool call, or at their next task.`
+  }
+
+  private normalize(agent: BoardAgent, raw: string): string {
+    const r = raw.trim()
+    const pr = /^(?:pr[:\s#]*|#)(\d+)$/i.exec(r) ?? /\/pull\/(\d+)/.exec(r)
+    if (pr) return `pr:${pr[1]}`
+    const branch = /^branch:\s*(.+)$/i.exec(r)
+    if (branch) return `branch:${branch[1].trim()}`
+    if (isAbsolute(r)) {
+      for (const base of [agent.workdir, agent.repo]) {
+        if (!base) continue
+        const rel = relative(base, r)
+        if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return rel
+      }
+      return r
+    }
+    return r.replace(/^\.\//, '')
+  }
+
+  private touch(agent: BoardAgent, raw: string): void {
+    const path = this.normalize(agent, raw)
+    const scope = scopeOf(agent)
+    this.state.touches = [
+      ...this.state.touches.filter(
+        (t) => !(t.agentId === agent.id && t.path === path && t.scope === scope)
+      ),
+      { agentId: agent.id, agentName: agent.name, path, scope, ts: Date.now() }
+    ]
+    this.check(agent, path, 'is editing', true)
+    this.changed()
+  }
+
+  private setBranch(agent: BoardAgent, branch: string): void {
+    if (this.state.branches[agent.id] === branch) return
+    this.state.branches = { ...this.state.branches, [agent.id]: branch }
+    this.check(agent, `branch:${branch}`, 'switched to', true)
+    this.changed()
+  }
+
+  // What other agents hold that could collide with `resource`; each hit becomes a conflict.
+  private check(
+    agent: BoardAgent,
+    resource: string,
+    verb: string,
+    notifySelf = false
+  ): BoardConflict[] {
+    this.prune()
+    const scope = scopeOf(agent)
+    const found: BoardConflict[] = []
+    for (const other of this.agents()) {
+      if (other.id === agent.id) continue
+      if (scopeOf(other) !== scope && !isAbsolute(resource)) continue
+      const branch = this.state.branches[other.id]
+      const held: Held[] = [
+        ...this.state.claims
+          .filter((c) => c.agentId === other.id && c.scope === scope)
+          .map((c) => ({ resource: c.resource, how: 'has claimed', you: 'claimed' })),
+        ...this.state.touches
+          .filter((t) => t.agentId === other.id && t.scope === scope)
+          .map((t) => ({ resource: t.path, how: 'is editing', you: 'are editing' })),
+        ...(branch ? [{ resource: `branch:${branch}`, how: 'is on', you: 'are on' }] : [])
+      ]
+      const hit = held.find((h) => overlaps(resource, h.resource))
+      if (!hit) continue
+      const conflict = this.conflict(agent, other, resource, hit, verb, notifySelf)
+      if (conflict) found.push(conflict)
+    }
+    return found
+  }
+
+  private conflict(
+    agent: BoardAgent,
+    other: BoardAgent,
+    resource: string,
+    hit: Held,
+    verb: string,
+    notifySelf: boolean
+  ): BoardConflict | null {
+    const pair = [agent.id, other.id].sort().join('|')
+    const repeat = this.state.conflicts.some(
+      (c) =>
+        [...c.agentIds].sort().join('|') === pair &&
+        overlaps(c.resource, hit.resource) &&
+        Date.now() - c.ts < CONFLICT_REPEAT_MS
+    )
+    if (repeat) return null
+    const on = (id: string): string => {
+      const b = this.state.branches[id]
+      return b && !resource.startsWith('branch:') ? ` on branch ${b}` : ''
+    }
+    const conflict: BoardConflict = {
+      id: randomUUID(),
+      agentIds: [agent.id, other.id],
+      resource: hit.resource,
+      text: `${agent.name} ${verb} ${label(resource)}${on(agent.id)}, but ${other.name} ${hit.how} ${label(hit.resource)}${on(other.id)}.`,
+      ts: Date.now()
+    }
+    this.state.conflicts = [conflict, ...this.state.conflicts].slice(0, MAX_CONFLICTS)
+    this.note(
+      other.id,
+      `${agent.name} ${verb} ${label(resource)}${on(agent.id)}, which overlaps ${label(hit.resource)} that you ${hit.you}. Coordinate before changing it.`
+    )
+    if (notifySelf)
+      this.note(
+        agent.id,
+        `${other.name} ${hit.how} ${label(hit.resource)}${on(other.id)}. Coordinate before changing ${label(resource)}.`
+      )
+    this.emit({ type: 'conflict', conflict })
+    return conflict
+  }
+
+  private reply(done: string, found: BoardConflict[]): string {
+    if (!found.length) return done
+    return `${done} Heads up, this overlaps other agents' work:\n${found.map((c) => `- ${c.text}`).join('\n')}\nCoordinate before changing it (check read_board).`
+  }
+
+  private note(agentId: string, line: string): void {
+    this.notes.set(agentId, [...(this.notes.get(agentId) ?? []), line])
+  }
+
+  private drain(agentId: string): string | null {
+    const lines = this.notes.get(agentId)
+    if (!lines?.length) return null
+    this.notes.delete(agentId)
+    return `[Crew board] ${lines.join('\n[Crew board] ')}`
+  }
+
+  private render(forId: string): string {
+    this.prune()
+    const s = this.state
+    const viewer = this.agents().find((a) => a.id === forId)
+    const scope = viewer ? scopeOf(viewer) : null
+    const mine = (id: string): string => (id === forId ? ' (you)' : '')
+    const claims = s.claims
+      .filter((c) => c.scope === scope)
+      .map(
+        (c: BoardClaim) =>
+          `- ${c.agentName}${mine(c.agentId)} claimed ${label(c.resource)} (${ago(c.ts)})`
+      )
+    const names = new Map(this.agents().map((a) => [a.id, a.name]))
+    const branches = Object.entries(s.branches)
+      .filter(([id]) => names.has(id))
+      .map(([id, b]) => `- ${names.get(id)}${mine(id)} is on branch ${b}`)
+    const touches = s.touches
+      .filter((t) => t.agentId !== forId && t.scope === scope)
+      .slice(-15)
+      .map((t) => `- ${t.agentName} edited ${t.path} (${ago(t.ts)})`)
+    const posts = s.posts.slice(0, 10).map((p) => {
+      const extra = [
+        p.files.length && `files: ${p.files.join(', ')}`,
+        p.branch && `branch ${p.branch}`,
+        p.pr && `PR #${p.pr}`
+      ]
+        .filter(Boolean)
+        .join('; ')
+      return `- ${p.agentName}${mine(p.agentId)} (${ago(p.ts)}): ${p.summary}${extra ? ` [${extra}]` : ''}`
+    })
+    const conflicts = s.conflicts
+      .filter((c) => c.agentIds.includes(forId) && Date.now() - c.ts < CONFLICT_REPEAT_MS)
+      .map((c) => `- ${c.text}`)
+    const section = (title: string, lines: string[]): string =>
+      `${title}:\n${lines.length ? lines.join('\n') : '- none'}`
+    return [
+      section('Claims', claims),
+      section('Branches', branches),
+      section("Others' recent edits", touches),
+      section('Updates', posts),
+      conflicts.length ? section('Your open conflicts', conflicts) : ''
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
+  private prune(): void {
+    const now = Date.now()
+    const ids = new Set(this.agents().map((a) => a.id))
+    this.state = {
+      ...this.state,
+      claims: this.state.claims.filter((c) => ids.has(c.agentId) && now - c.ts < CLAIM_TTL_MS),
+      touches: this.state.touches.filter((t) => ids.has(t.agentId) && now - t.ts < TOUCH_TTL_MS)
+    }
+  }
+
+  private changed(): void {
+    this.prune()
+    writeFileSync(this.file, JSON.stringify(this.state, null, 2))
+    this.emit({ type: 'board', board: this.state })
+  }
+}

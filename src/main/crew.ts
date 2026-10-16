@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { AgentSession, type AgentConfig } from './agent'
+import { Board } from './board'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
@@ -163,8 +164,23 @@ export class Crew {
   private layout: OfficeLayout = { rooms: [], auto: true }
   private worktreeRoot = join(app.getPath('userData'), 'worktrees')
   private modelList: Promise<ModelOption[]> | null = null
+  private board: Board
 
   constructor(private emit: (event: CrewEvent) => void) {
+    this.board = new Board(
+      join(app.getPath('userData'), 'board.json'),
+      () => this.agents.map((a) => ({ id: a.id, name: a.name, workdir: a.workdir, repo: a.repo })),
+      emit,
+      {
+        log: (id, text) => this.sessions.get(id)?.notice(text),
+        wake: (id, prompt) => {
+          const s = this.sessions.get(id)
+          if (!s || s.busy) return false
+          s.enqueue(prompt)
+          return true
+        }
+      }
+    )
     this.agents = this.load()
     for (const a of this.agents) this.start(a)
     try {
@@ -373,7 +389,12 @@ export class Crew {
   }
 
   snapshot(): CrewSnapshot {
-    return { agents: this.agentSnapshots(), briefing: this.briefing, layout: this.layout }
+    return {
+      agents: this.agentSnapshots(),
+      briefing: this.briefing,
+      layout: this.layout,
+      board: this.board.snapshot()
+    }
   }
 
   run(id: string, prompt: string, effort?: Effort): number {
@@ -500,7 +521,11 @@ export class Crew {
   private start(a: StoredAgent): void {
     this.sessions.set(
       a.id,
-      new AgentSession(this.config(a), (event) => this.emit({ agentId: a.id, ...event }))
+      new AgentSession(
+        this.config(a),
+        (event) => this.emit({ agentId: a.id, ...event }),
+        this.board.forAgent(a.id)
+      )
     )
   }
 

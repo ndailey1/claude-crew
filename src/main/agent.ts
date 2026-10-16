@@ -20,6 +20,8 @@ import type {
   StaffMember,
   TeamId
 } from '../shared/types'
+import type { Coordination } from './board'
+import { currentBranch } from './git'
 
 interface PendingPermission {
   request: PermissionRequest
@@ -55,6 +57,7 @@ const SPAWN_TOOLS = new Set(['Task', 'Agent'])
 const SUBAGENT_TEAMS: Record<string, TeamId> = { Explore: 'research', Plan: 'product' }
 const SUBAGENT_NAMES: Record<string, string> = { Explore: 'Explorer', Plan: 'Planner' }
 const SUB_LINGER_MS = 2500
+const CREW_TOOLS = 'mcp__crew'
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite']
 
 function staffAccent(key: string): number {
@@ -106,7 +109,8 @@ export class AgentSession {
 
   constructor(
     private config: AgentConfig,
-    private emit: (event: AgentEvent) => void
+    private emit: (event: AgentEvent) => void,
+    private coord?: Coordination
   ) {
     mkdirSync(config.workdir, { recursive: true })
     this.info = {
@@ -172,6 +176,15 @@ export class AgentSession {
 
     try {
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
+      const coord = this.coord
+      let notes: string | null = null
+      if (coord) {
+        const branch = await currentBranch(this.config.workdir)
+        if (branch) coord.setBranch(branch)
+        coord.beginTask()
+        notes = coord.drainNotes()
+        if (notes) this.push({ kind: 'board', ts: Date.now(), text: notes })
+      }
       const q = query({
         prompt,
         options: {
@@ -183,9 +196,42 @@ export class AgentSession {
           effort,
           disallowedTools: this.config.blockedTools,
           agents: this.config.staff.length ? this.staffDefinitions() : undefined,
-          systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },
+          systemPrompt: {
+            type: 'preset',
+            preset: 'claude_code',
+            append: [this.config.persona, coord?.context(), notes && `Notes for you:\n${notes}`]
+              .filter(Boolean)
+              .join('\n\n')
+          },
+          ...(coord && {
+            mcpServers: { crew: await coord.server() },
+            allowedTools: [CREW_TOOLS],
+            // Board notes (conflicts, other agents' claims) reach the model mid-task.
+            hooks: {
+              PostToolUse: [
+                {
+                  hooks: [
+                    async () => {
+                      const note = coord.drainNotes()
+                      if (note) this.push({ kind: 'board', ts: Date.now(), text: note })
+                      return note
+                        ? {
+                            hookSpecificOutput: {
+                              hookEventName: 'PostToolUse' as const,
+                              additionalContext: note
+                            }
+                          }
+                        : {}
+                    }
+                  ]
+                }
+              ]
+            }
+          }),
           canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
-            this.requestPermission(toolName, input, signal, suggestions, agentID)
+            toolName.startsWith(`${CREW_TOOLS}__`)
+              ? Promise.resolve({ behavior: 'allow', updatedInput: input })
+              : this.requestPermission(toolName, input, signal, suggestions, agentID)
         }
       })
       for await (const msg of q) this.handle(msg)
@@ -272,6 +318,11 @@ export class AgentSession {
     } catch {
       return fromState()
     }
+  }
+
+  // A line in this agent's feed from outside its own session (e.g. a crew board message).
+  notice(text: string): void {
+    this.push({ kind: 'board', ts: Date.now(), text })
   }
 
   stop(): void {
@@ -384,6 +435,7 @@ export class AgentSession {
             const input = (block.input ?? {}) as Record<string, unknown>
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
+            this.coord?.observe(block.name, input)
             if (SPAWN_TOOLS.has(block.name)) this.spawnSub(block.id, input)
             this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
               name: block.name,
@@ -559,7 +611,9 @@ export class AgentSession {
       if (block.type === 'text' && block.text?.trim()) {
         this.updateSub(parentId, { status: 'thinking', tool: null, activity: 'Thinking…' })
       } else if (block.type === 'tool_use' && block.name) {
-        const summary = summarizeToolInput((block.input ?? {}) as Record<string, unknown>)
+        const input = (block.input ?? {}) as Record<string, unknown>
+        this.coord?.observe(block.name, input)
+        const summary = summarizeToolInput(input)
         this.updateSub(parentId, {
           status: 'running_tool',
           tool: { name: block.name, summary },
