@@ -30,7 +30,15 @@ function Row({
           {STATUS_LABEL[agent.status]}
           {!sub && <span className="crew-team"> · {agent.team}</span>}
         </span>
+        {agent.status !== 'idle' && agent.activity && (
+          <span className="crew-activity">{agent.activity}</span>
+        )}
       </span>
+      {agent.queued > 0 && (
+        <span className="crew-queued" title={`${agent.queued} request(s) queued`}>
+          +{agent.queued}
+        </span>
+      )}
       {agent.status === 'waiting_approval' && <span className="crew-alert">!</span>}
     </button>
   )

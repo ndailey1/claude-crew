@@ -201,7 +201,7 @@ interface Props {
   crew: AgentSnapshot[]
   agents: AgentInfo[]
   selectedId: string | null
-  onSelect: (id: string) => void
+  onSelect: (id: string, followId?: string) => void
   view: View
   onView: (view: View) => void
   approvalId: string | null
@@ -606,7 +606,7 @@ export function World({
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
     if (hit?.id === CEO_ID) return onView({ mode: 'play' })
-    if (hit) return onSelect(hit.parentId ?? hit.id)
+    if (hit) return onSelect(hit.parentId ?? hit.id, hit.id)
     if (view.mode !== 'map') return onView({ mode: 'map' })
     const target = engine.roomAtPoint(fx, fy)
     if (target) onView({ mode: 'room', room: target })

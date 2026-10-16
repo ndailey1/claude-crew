@@ -859,7 +859,7 @@ export class WorldEngine {
         const roomId = o.roomAt(target.nx, target.ny)?.spec.id ?? 'hangout'
         const z = this.snap(roomCam(roomId).z * this.zoomScale)
         const { px, py } = this.position(target)
-        return { cam: this.follow(px + 8, py + 12, z), room: roomId }
+        return { cam: { cx: px + 8, cy: py + 8, z }, room: roomId }
       }
       case 'play': {
         const devW = this.view.canvas.width
@@ -870,22 +870,10 @@ export class WorldEngine {
         )
         const { px, py } = this.position(this.ceo)
         return {
-          cam: this.follow(px + 8, py + 12, this.snap(base * this.zoomScale)),
+          cam: { cx: px + 8, cy: py + 8, z: this.snap(base * this.zoomScale) },
           room: o.roomAt(this.ceo.nx, this.ceo.ny)?.spec.id ?? null
         }
       }
-    }
-  }
-
-  // Centers on a point, keeping the view inside the office where it can.
-  private follow(x: number, y: number, z: number): Camera {
-    const o = this.office
-    const clamp = (v: number, half: number, max: number): number =>
-      half * 2 >= max ? max / 2 : Math.min(Math.max(v, half), max - half)
-    return {
-      cx: clamp(x, this.view.canvas.width / z / 2, o.width),
-      cy: clamp(y, this.view.canvas.height / z / 2, o.height),
-      z
     }
   }
 

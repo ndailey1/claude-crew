@@ -32,6 +32,7 @@ interface CrewApi {
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
+  onFocusAgent(cb: (agentId: string) => void): () => void
   onEvent(cb: (event: CrewEvent) => void): () => void
 }
 

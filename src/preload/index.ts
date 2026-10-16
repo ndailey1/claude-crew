@@ -34,6 +34,11 @@ const api = {
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
+  onFocusAgent: (cb: (agentId: string) => void) => {
+    const listener = (_: IpcRendererEvent, agentId: string): void => cb(agentId)
+    ipcRenderer.on('crew:focus', listener)
+    return () => ipcRenderer.removeListener('crew:focus', listener)
+  },
   onEvent: (cb: (event: CrewEvent) => void) => {
     const listener = (_: IpcRendererEvent, event: CrewEvent): void => cb(event)
     ipcRenderer.on('crew:event', listener)

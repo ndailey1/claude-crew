@@ -2,6 +2,7 @@ import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { Alerts } from './alerts'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
 import type {
@@ -17,9 +18,11 @@ import type {
 
 let mainWindow: BrowserWindow | null = null
 let crew: Crew
+let alerts: Alerts | null = null
 
 function send(event: CrewEvent): void {
   mainWindow?.webContents.send('crew:event', event)
+  alerts?.handle(event)
 }
 
 function createWindow(): void {
@@ -116,6 +119,7 @@ app.whenReady().then(() => {
   })
 
   crew = new Crew(send)
+  alerts = new Alerts(() => mainWindow, crew.snapshot().agents)
 
   registerIpc()
   createWindow()

@@ -145,9 +145,19 @@ function App(): React.JSX.Element {
     [askingId, askingRequest, decideFor]
   )
 
+  // Select an agent's chat; with followId, the camera also follows that character.
+  const focus = useCallback((id: string, followId?: string, forceTab?: 'comms'): void => {
+    setSelected(id)
+    setTab((t) => forceTab ?? (t === 'briefing' ? 'comms' : t))
+    if (followId) setView({ mode: 'agent', id: followId })
+  }, [])
+
+  useEffect(() => window.api.onFocusAgent((id) => focus(id, id, 'comms')), [focus])
+
   if (!state.loaded) return <div className="loading">Assembling the crew…</div>
 
   const working = crew.filter((a) => a.agent.running).length
+  const awaiting = crew.filter((a) => a.permission)
   const briefingLive = !!state.briefing && !state.briefing.finishedAt
   const tabs = (
     <span className="tabs">
@@ -171,6 +181,20 @@ function App(): React.JSX.Element {
           CLAUDE CREW
         </div>
         <div className="topbar-right">
+          {awaiting.length > 0 && (
+            <button
+              className="chip approvals-chip"
+              onClick={() => focus(awaiting[0].agent.id, awaiting[0].permission!.agentId, 'comms')}
+              title={awaiting
+                .map((a) => `${a.permission!.agentName}: ${a.permission!.toolName}`)
+                .join('\n')}
+            >
+              <span className="approvals-count">{awaiting.length}</span>
+              {awaiting.length === 1
+                ? `${awaiting[0].permission!.agentName} needs approval`
+                : 'approvals waiting'}
+            </button>
+          )}
           <div className="chip theme-chip" role="radiogroup" aria-label="Theme">
             <span className="chip-label">Theme</span>
             {THEMES.map((t) => (
@@ -200,11 +224,7 @@ function App(): React.JSX.Element {
           agents={crew}
           selectedId={selectedId}
           palette={palette}
-          onSelect={(id, followId) => {
-            setSelected(id)
-            setTab((t) => (t === 'briefing' ? 'comms' : t))
-            setView({ mode: 'agent', id: followId ?? id })
-          }}
+          onSelect={(id, followId) => focus(id, followId ?? id)}
           onAdd={() => setAdding(true)}
           onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
@@ -215,10 +235,7 @@ function App(): React.JSX.Element {
           crew={crew}
           agents={everyone}
           selectedId={selectedId}
-          onSelect={(id) => {
-            setSelected(id)
-            setTab((t) => (t === 'briefing' ? 'comms' : t))
-          }}
+          onSelect={focus}
           view={view}
           onView={setView}
           briefing={state.briefing}
