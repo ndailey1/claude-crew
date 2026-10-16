@@ -21,7 +21,13 @@ await page.screenshot({ path: `${shots}/l1-map.png` })
 // Screen position (page px) of the centre of a world tile.
 async function tileToPage(tx: number, ty: number): Promise<[number, number]> {
   const box = (await page.locator('.cam-canvas').boundingBox())!
-  const src = await page.evaluate(() => (window as any).__crewWorld.source())
+  const src = await page.evaluate(() =>
+    (
+      window as unknown as {
+        __crewWorld: { source(): { sx: number; sy: number; sw: number; sh: number } }
+      }
+    ).__crewWorld.source()
+  )
   return [
     box.x + (((tx + 0.5) * 16 - src.sx) / src.sw) * box.width,
     box.y + (((ty + 0.5) * 16 - src.sy) / src.sh) * box.height
