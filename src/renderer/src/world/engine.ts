@@ -1172,7 +1172,8 @@ export class WorldEngine {
       if (roomW < MIN_LABEL_CSS * this.dpr || roomH < size + pad * 3) continue
       const label = this.fitText(v, room.spec.name.toUpperCase(), roomW - pad * 4)
       if (!label) continue
-      const [x, y] = this.toScreen(room.spec.x * TILE, room.spec.y * TILE)
+      // Whole device pixels: the pixel font smears when drawn at fractional positions.
+      const [x, y] = this.toScreen(room.spec.x * TILE, room.spec.y * TILE).map(Math.round)
       v.fillStyle = 'rgba(8, 10, 20, 0.78)'
       v.fillRect(x + pad, y + pad, v.measureText(label).width + pad * 2, size + pad * 2)
       v.fillStyle = '#ffffff'

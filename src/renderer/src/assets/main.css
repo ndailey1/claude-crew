@@ -1829,9 +1829,9 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 6px;
-  font: 7px var(--pixel);
+  font: 500 12px var(--ui);
+  letter-spacing: 0.02em;
   color: var(--muted);
-  text-transform: uppercase;
   white-space: nowrap;
 }
 .handoff-pick select,
@@ -1914,9 +1914,9 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font: 7px var(--pixel);
-  color: var(--accent);
-  text-transform: uppercase;
+  font: 500 12px var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--muted);
 }
 .caps-grid input {
   width: 100%;
