@@ -12,6 +12,23 @@ import type { PermissionDecision, RateLimit } from '../../shared/types'
 
 const PALETTE_KEY = 'crew.palette'
 const VIEW_KEY = 'crew.view'
+const THEME_KEY = 'crew.theme'
+const THEMES = [
+  { id: 'midnight', label: 'Midnight', swatch: '#8ea6ff' },
+  { id: 'forest', label: 'Forest', swatch: '#7ee0b0' },
+  { id: 'synthwave', label: 'Synthwave', swatch: '#ff6ec7' },
+  { id: 'daylight', label: 'Daylight', swatch: '#4b63e6' }
+] as const
+type ThemeId = (typeof THEMES)[number]['id']
+
+function loadTheme(): ThemeId {
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    return THEMES.find((t) => t.id === saved)?.id ?? 'midnight'
+  } catch {
+    return 'midnight'
+  }
+}
 
 function loadView(): View {
   try {
@@ -67,8 +84,18 @@ function App(): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
+  const [theme, setTheme] = useState<ThemeId>(loadTheme)
   const [tab, setTab] = useState<'comms' | 'config' | 'briefing'>('comms')
   const palette = PALETTES[paletteIdx]
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem(THEME_KEY, theme)
+    } catch {
+      // storage unavailable; theme just won't persist
+    }
+  }, [theme])
 
   useEffect(() => {
     try {
@@ -133,6 +160,20 @@ function App(): React.JSX.Element {
           CLAUDE CREW
         </div>
         <div className="topbar-right">
+          <div className="chip theme-chip" role="radiogroup" aria-label="Theme">
+            <span className="chip-label">Theme</span>
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                role="radio"
+                aria-checked={theme === t.id}
+                className={`theme-dot ${theme === t.id ? 'on' : ''}`}
+                style={{ background: t.swatch }}
+                title={t.label}
+                onClick={() => setTheme(t.id)}
+              />
+            ))}
+          </div>
           <div className="chip">
             <span className="chip-label">Crew</span>
             <span className="chip-value">
