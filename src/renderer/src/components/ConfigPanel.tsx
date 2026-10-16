@@ -9,12 +9,10 @@ import {
   type ModelOption
 } from '../../../shared/types'
 import type { Palette } from '../world/palette'
+import { loadModels } from '../models'
 import { Avatar } from './Avatar'
 
 const LOOKS = 6
-
-let modelCache: Promise<ModelOption[]> | null = null
-const loadModels = (): Promise<ModelOption[]> => (modelCache ??= window.api.models())
 
 function Section({
   title,

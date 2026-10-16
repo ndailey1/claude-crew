@@ -2,6 +2,7 @@ import type {
   AgentSettings,
   CrewEvent,
   CrewSnapshot,
+  Effort,
   ModelOption,
   NewAgentInput,
   PermissionDecision
@@ -9,7 +10,7 @@ import type {
 
 interface CrewApi {
   snapshot(): Promise<CrewSnapshot>
-  run(id: string, prompt: string): Promise<number>
+  run(id: string, prompt: string, effort?: Effort): Promise<number>
   startBriefing(): Promise<void>
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>

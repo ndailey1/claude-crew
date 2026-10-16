@@ -3,7 +3,13 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Crew, isTeam } from './crew'
-import type { AgentSettings, CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
+import type {
+  AgentSettings,
+  Effort,
+  CrewEvent,
+  NewAgentInput,
+  PermissionDecision
+} from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 let crew: Crew
@@ -46,7 +52,9 @@ function createWindow(): void {
 
 function registerIpc(): void {
   ipcMain.handle('crew:snapshot', () => crew.snapshot())
-  ipcMain.handle('crew:run', (_, id: string, prompt: string) => crew.run(id, prompt))
+  ipcMain.handle('crew:run', (_, id: string, prompt: string, effort?: Effort) =>
+    crew.run(id, prompt, effort)
+  )
   ipcMain.handle('crew:stop', (_, id: string) => crew.stop(id))
   ipcMain.handle('crew:reset', (_, id: string) => crew.reset(id))
   ipcMain.handle('crew:respond', (_, id: string, requestId: string, decision: PermissionDecision) =>

@@ -1260,3 +1260,25 @@ textarea:focus {
 .theme-dot.on {
   box-shadow: 0 0 0 2px var(--text);
 }
+
+/* Per-request effort */
+.composer-actions {
+  align-items: center;
+  gap: 8px;
+}
+.effort-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font: 7px var(--pixel);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.effort-pick select {
+  font:
+    12px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  padding: 4px 6px;
+}

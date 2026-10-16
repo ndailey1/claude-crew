@@ -8,7 +8,9 @@ import {
   ACCESS_MODES,
   PERSONALITIES,
   TEAMS,
+  EFFORTS,
   type AgentSettings,
+  type Effort,
   type ModelOption,
   type AgentSnapshot,
   type Briefing,
@@ -158,7 +160,8 @@ export class Crew {
 
   // Models the signed-in account can use, read once from the Agent SDK.
   models(): Promise<ModelOption[]> {
-    this.modelList ??= (async () => {
+    if (this.modelList) return this.modelList
+    const loading = (async (): Promise<ModelOption[]> => {
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const abort = new AbortController()
       // A prompt stream that never sends anything, so the session just answers metadata calls.
@@ -178,7 +181,8 @@ export class Crew {
         return list.map((m) => ({
           value: m.value,
           label: m.displayName,
-          description: m.description
+          description: m.description,
+          efforts: m.supportsEffort ? (m.supportedEffortLevels ?? EFFORTS) : []
         }))
       } finally {
         abort.abort()
@@ -187,16 +191,18 @@ export class Crew {
       this.modelList = null
       return []
     })
-    return this.modelList
+    this.modelList = loading
+    return loading
   }
 
   snapshot(): CrewSnapshot {
     return { agents: this.agentSnapshots(), briefing: this.briefing }
   }
 
-  run(id: string, prompt: string): number {
+  run(id: string, prompt: string, effort?: Effort): number {
     if (!prompt.trim()) throw new Error('Empty request')
-    return this.session(id).enqueue(prompt.trim())
+    if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
+    return this.session(id).enqueue(prompt.trim(), effort)
   }
 
   async startBriefing(): Promise<void> {

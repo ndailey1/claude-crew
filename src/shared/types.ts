@@ -57,7 +57,7 @@ export interface TaskResult {
 }
 
 export type LogEntry =
-  | { kind: 'task'; ts: number; text: string }
+  | { kind: 'task'; ts: number; text: string; effort?: Effort }
   | { kind: 'text'; ts: number; text: string }
   | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
   | { kind: 'tool_result'; ts: number; toolUseId: string; isError: boolean; text: string }
@@ -122,10 +122,14 @@ export interface AgentSettings {
   personality: Personality
 }
 
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+
 export interface ModelOption {
   value: string
   label: string
   description: string
+  efforts: Effort[]
 }
 
 export interface AgentSnapshot {

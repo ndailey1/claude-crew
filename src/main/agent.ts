@@ -6,6 +6,7 @@ import type {
   AgentInfo,
   AccessMode,
   AgentSnapshot,
+  Effort,
   AgentStatus,
   ToolRef,
   LogEntry,
@@ -88,7 +89,7 @@ export class AgentSession {
   private pending: PendingPermission | null = null
   private abort: AbortController | null = null
   private subs = new Map<string, Subagent>()
-  private queue: string[] = []
+  private queue: { prompt: string; effort?: Effort }[] = []
 
   constructor(
     private config: AgentConfig,
@@ -147,11 +148,11 @@ export class AgentSession {
     this.update({ sessionId: null, status: 'idle', activity: 'Waiting for a task' })
   }
 
-  async run(prompt: string): Promise<void> {
+  async run(prompt: string, effort?: Effort): Promise<void> {
     if (this.busy) throw new Error(`${this.info.name} is already working on a task`)
     this.abort = new AbortController()
     this.update({ running: true })
-    this.push({ kind: 'task', ts: Date.now(), text: prompt })
+    this.push({ kind: 'task', ts: Date.now(), text: prompt, effort })
     this.setStatus('thinking', 'Starting session…')
 
     try {
@@ -164,6 +165,7 @@ export class AgentSession {
           abortController: this.abort,
           permissionMode: this.config.access,
           model: this.config.model ?? undefined,
+          effort,
           disallowedTools: this.config.blockedTools,
           systemPrompt: { type: 'preset', preset: 'claude_code', append: this.config.persona },
           canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
@@ -197,17 +199,17 @@ export class AgentSession {
       if (aborted) this.queue = []
       const next = this.queue.shift()
       this.update({ running: false, activity: finished, queued: this.queue.length })
-      if (next !== undefined) setTimeout(() => void this.run(next), 0)
+      if (next) setTimeout(() => void this.run(next.prompt, next.effort), 0)
     }
   }
 
   // Runs now if idle, otherwise queues; returns the position in the queue (0 = started now).
-  enqueue(prompt: string): number {
+  enqueue(prompt: string, effort?: Effort): number {
     if (!this.busy) {
-      void this.run(prompt)
+      void this.run(prompt, effort)
       return 0
     }
-    this.queue.push(prompt)
+    this.queue.push({ prompt, effort })
     this.update({ queued: this.queue.length })
     return this.queue.length
   }

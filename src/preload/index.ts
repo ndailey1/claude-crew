@@ -1,9 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AgentSettings, CrewEvent, NewAgentInput, PermissionDecision } from '../shared/types'
+import type {
+  AgentSettings,
+  Effort,
+  CrewEvent,
+  NewAgentInput,
+  PermissionDecision
+} from '../shared/types'
 
 const api = {
   snapshot: () => ipcRenderer.invoke('crew:snapshot'),
-  run: (id: string, prompt: string) => ipcRenderer.invoke('crew:run', id, prompt),
+  run: (id: string, prompt: string, effort?: Effort) =>
+    ipcRenderer.invoke('crew:run', id, prompt, effort),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   respond: (id: string, requestId: string, decision: PermissionDecision) =>

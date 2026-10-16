@@ -61,7 +61,10 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
           case 'task':
             return (
               <div key={i} className="entry task">
-                <div className="entry-meta">You · {time(e.ts)}</div>
+                <div className="entry-meta">
+                  You · {time(e.ts)}
+                  {e.effort ? ` · ${e.effort} effort` : ''}
+                </div>
                 <div className="bubble">{e.text}</div>
               </div>
             )

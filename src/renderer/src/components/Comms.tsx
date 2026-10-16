@@ -1,5 +1,12 @@
-import { useState } from 'react'
-import type { AgentSnapshot, PermissionDecision } from '../../../shared/types'
+import { useEffect, useState } from 'react'
+import {
+  EFFORTS,
+  type AgentSnapshot,
+  type Effort,
+  type ModelOption,
+  type PermissionDecision
+} from '../../../shared/types'
+import { loadModels } from '../models'
 import type { Palette } from '../world/palette'
 import { ApprovalPanel } from './ApprovalPanel'
 import { Avatar } from './Avatar'
@@ -25,6 +32,19 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const error = failure?.id === agent.id ? failure.text : null
   const draft = drafts[agent.id] ?? ''
+  const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
+  const [models, setModels] = useState<ModelOption[]>([])
+  useEffect(() => {
+    let alive = true
+    void loadModels().then((list) => alive && setModels(list))
+    return () => {
+      alive = false
+    }
+  }, [])
+  const model = models.find((m) => m.value === (snapshot.settings.model ?? 'default'))
+  const levels = model ? model.efforts : EFFORTS
+  const chosen = efforts[agent.id] ?? ''
+  const effort = chosen && levels.includes(chosen) ? chosen : ''
   const busy = agent.running
 
   const attempt = async (fn: () => Promise<unknown>): Promise<boolean> => {
@@ -41,7 +61,7 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
   const submit = async (): Promise<void> => {
     const prompt = draft.trim()
     if (!prompt) return
-    if (await attempt(() => window.api.run(agent.id, prompt))) {
+    if (await attempt(() => window.api.run(agent.id, prompt, effort || undefined))) {
       setDrafts((d) => ({ ...d, [agent.id]: '' }))
     }
   }
@@ -131,6 +151,24 @@ export function Comms({ snapshot, palette, onDecide, tabs }: Props): React.JSX.E
           rows={3}
         />
         <div className="composer-actions">
+          {levels.length > 0 && (
+            <label className="effort-pick" title="Reasoning effort for this request">
+              Effort
+              <select
+                value={effort}
+                onChange={(e) =>
+                  setEfforts((m) => ({ ...m, [agent.id]: e.target.value as Effort | '' }))
+                }
+              >
+                <option value="">Default</option>
+                {levels.map((l) => (
+                  <option key={l} value={l}>
+                    {l === 'xhigh' ? 'Extra high' : l[0].toUpperCase() + l.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {busy && (
             <button type="button" className="danger" onClick={() => window.api.stop(agent.id)}>
               Stop
