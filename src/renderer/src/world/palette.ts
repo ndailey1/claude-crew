@@ -37,6 +37,17 @@ export interface Palette {
   brand: string
   brandDark: string
   boss: string
+  // Outside the building: lawn, its tufts, the front path; the tops of thick walls; the
+  // building's outer face (with its windows); the corridor carpet.
+  ground: string
+  groundDark: string
+  path: string
+  pathDark: string
+  wallTop: string
+  facade: string
+  facadeDark: string
+  runner: string
+  runnerEdge: string
   accents: string[]
   books: string[]
   rooms: Record<string, RoomTheme>
@@ -75,6 +86,15 @@ function fourShade(name: string, s: [string, string, string, string]): Palette {
     brand: s[2],
     brandDark: s[3],
     boss: s[1],
+    ground: s[1],
+    groundDark: s[2],
+    path: s[0],
+    pathDark: s[2],
+    wallTop: s[3],
+    facade: s[0],
+    facadeDark: s[2],
+    runner: s[2],
+    runnerEdge: s[3],
     accents: [s[1], s[2]],
     books: [s[1], s[2], s[0], s[1]],
     rooms: {}
@@ -114,6 +134,15 @@ export const PALETTES: Palette[] = [
     brand: '#d97757',
     brandDark: '#8a4a33',
     boss: '#f2c14e',
+    ground: '#86c766',
+    groundDark: '#5fa54d',
+    path: '#e8dcbc',
+    pathDark: '#c3ad84',
+    wallTop: '#3a3247',
+    facade: '#e2d3b8',
+    facadeDark: '#9d8565',
+    runner: '#5d78b0',
+    runnerEdge: '#3f5487',
     accents: ['#e0483e', '#3e7be0', '#3fa65a', '#a45ad0', '#e89a2c', '#2bb5b0'],
     books: ['#e0483e', '#3e7be0', '#e8b83a', '#3fa65a', '#a45ad0'],
     rooms: {
@@ -126,7 +155,7 @@ export const PALETTES: Palette[] = [
       ceo: { wall: '#3b3550', wallDark: '#26213a', floor: '#6b4a5e', floorLine: '#5a3d4f' },
       briefing: { wall: '#b8c4cf', wallDark: '#86939f', floor: '#dfe5ea', floorLine: '#c3ccd4' },
       office: { wall: '#c9b8a6', wallDark: '#9c8670', floor: '#ece3d6', floorLine: '#d8c9b6' },
-      hall: { wall: '#8a92a6', wallDark: '#5d6478', floor: '#d6d9e0', floorLine: '#bcc1cc' },
+      hall: { wall: '#b9b0c4', wallDark: '#8a809a', floor: '#e4ddcf', floorLine: '#cfc5b2' },
       lobby: { wall: '#e6e1d6', wallDark: '#b3ab9a', floor: '#f4f1ea', floorLine: '#dfd8c8' }
     }
   },

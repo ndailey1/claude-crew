@@ -22,6 +22,8 @@ export interface RoomSpec {
   w: number
   h: number
   owner?: string
+  // An office's department, which sets its colours (auto-arranged offices have one).
+  team?: TeamId
   seats?: number
 }
 

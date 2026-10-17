@@ -14,12 +14,14 @@ export interface HqManager {
   staff: number
 }
 
-const EXEC_H = 9
 const HALL = 3
-const COMMONS_H = 8
-const MIN_WING_W = 14
-const WINGS_PER_BAND = 3
+// Solid wall left between rooms that shouldn't share a door (rooms that touch get one).
+const WALL = 1
+// Courtyard kept on each side of the lobby, between it and the office wings.
+const COURT = 2
 const TEAM_ORDER: TeamId[] = ['engineering', 'product', 'research', 'design', 'ops']
+// The map panel is about this much wider than tall; the plan is shaped to fill it.
+const PANEL_ASPECT = 1.2
 
 // Desks per row and rows needed for a manager's staff in an office of width w.
 export function deskRows(staff: number, w: number): { perRow: number; rows: number } {
@@ -33,102 +35,167 @@ export function officeMinHeight(staff: number, w: number): number {
 
 // Private office sized for the manager plus a desk per subordinate.
 export function officeSize(staff: number): { w: number; h: number } {
-  const w = staff > 3 ? 14 : 12
+  const w = staff <= 1 ? 11 : staff <= 3 ? 12 : 14
   return { w, h: officeMinHeight(staff, w) }
 }
 
-// Headquarters generated from the roster: an executive row, then department wings —
-// each a commons room with a corridor of private manager offices.
-export function generateHQ(managers: HqManager[]): OfficeLayout {
-  const rooms: RoomSpec[] = []
-  const exec: [string, string, RoomSpec['kind'], number][] = [
-    ['ceo', 'CEO Office', 'ceo', 12],
-    ['briefing', 'Briefing', 'briefing', 12],
-    ['hangout', 'Hangout', 'hangout', 16],
-    ['lobby', 'Lobby', 'lobby', 12]
-  ]
-  let x = 0
-  for (const [id, name, kind, w] of exec) {
-    rooms.push({ id, name, kind, x, y: 0, w, h: EXEC_H })
-    x += w
-  }
-  const execWidth = x
+interface Box {
+  w: number
+  h: number
+}
 
-  const wings = TEAM_ORDER.map((team) => {
-    const staffed = managers.filter((m) => m.team === team)
-    const left = staffed.filter((_, i) => i % 2 === 0)
-    const right = staffed.filter((_, i) => i % 2 === 1)
-    const leftW = Math.max(0, ...left.map((m) => officeSize(m.staff).w))
-    const rightW = Math.max(0, ...right.map((m) => officeSize(m.staff).w))
-    const width = Math.max(MIN_WING_W, leftW + HALL + rightW)
-    const hallX = leftW ? leftW : Math.floor((width - HALL) / 2)
-    const height = (side: HqManager[]): number =>
-      side.reduce((sum, m) => sum + officeSize(m.staff).h, 0)
-    return {
-      team,
-      left,
-      right,
-      width,
-      hallX,
-      height: COMMONS_H + Math.max(height(left), height(right), 3)
-    }
-  })
-
-  const bands: (typeof wings)[] = []
-  for (let i = 0; i < wings.length; i += WINGS_PER_BAND)
-    bands.push(wings.slice(i, i + WINGS_PER_BAND))
-  const width = Math.max(execWidth, ...bands.map((b) => b.reduce((s, w) => s + w.width, 0)))
-
-  let y = EXEC_H
-  bands.forEach((band, bi) => {
-    rooms.push({
-      id: `hall-${bi}`,
-      name: bi === 0 ? 'Main Hall' : `Hall ${bi + 1}`,
-      kind: 'hall',
-      x: 0,
-      y,
-      w: width,
-      h: HALL
-    })
-    y += HALL
-    const bandH = Math.max(...band.map((w) => w.height))
-    let wx = 0
-    for (const wing of band) {
-      const name = TEAMS.find((t) => t.id === wing.team)!.name
-      rooms.push({ id: wing.team, name, kind: 'team', x: wx, y, w: wing.width, h: COMMONS_H })
-      const hallX = wx + wing.hallX
-      rooms.push({
-        id: `wing-${wing.team}`,
-        name: `${name} Wing`,
-        kind: 'hall',
-        x: hallX,
-        y: y + COMMONS_H,
-        w: HALL,
-        h: bandH - COMMONS_H
-      })
-      const place = (side: HqManager[], leftSide: boolean): void => {
-        let oy = y + COMMONS_H
-        for (const m of side) {
-          const size = officeSize(m.staff)
-          rooms.push({
-            id: `office-${m.id}`,
-            name: `${m.name}'s Office`,
-            kind: 'office',
-            owner: m.id,
-            seats: m.staff,
-            x: leftSide ? hallX - size.w : hallX + HALL,
-            y: oy,
-            w: size.w,
-            h: size.h
-          })
-          oy += size.h
+// Splits the offices, in order, into `k` non-empty runs with the shortest tallest run (each
+// office sits under a wall, so a run's height is the sum of h + WALL). Needs k <= items.length.
+function split<T extends Box>(items: T[], k: number): T[][] {
+  const n = items.length
+  const pre = [0]
+  for (const it of items) pre.push(pre[pre.length - 1] + it.h + WALL)
+  const best: number[][] = Array.from({ length: k + 1 }, () => Array(n + 1).fill(Infinity))
+  const cut: number[][] = Array.from({ length: k + 1 }, () => Array(n + 1).fill(0))
+  best[0][0] = 0
+  for (let j = 1; j <= k; j++)
+    for (let i = 0; i <= n; i++)
+      for (let p = j - 1; p < i; p++) {
+        const v = Math.max(best[j - 1][p], pre[i] - pre[p])
+        if (v < best[j][i]) {
+          best[j][i] = v
+          cut[j][i] = p
         }
       }
-      place(wing.left, true)
-      place(wing.right, false)
-      wx += wing.width
+  const runs: T[][] = []
+  for (let j = k, i = n; j > 0; j--) {
+    const p = cut[j][i]
+    runs.unshift(items.slice(p, i))
+    i = p
+  }
+  return runs
+}
+
+// Headquarters generated from the roster, shaped like a real building: an executive band
+// (Briefing, the CEO's office, a wide Hangout) along the back, a main hall under it, and
+// office wings down either side, each a corridor with the managers' offices along it,
+// grouped by department. The lobby sits between the wings and opens onto a front courtyard.
+// Offices are sized to their team; the number of office columns is whichever makes the
+// most compact plan for a landscape map.
+export function generateHQ(managers: HqManager[]): OfficeLayout {
+  const rank = (m: HqManager): number => TEAM_ORDER.indexOf(m.team)
+  const offices = [...managers]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((m) => ({ m, ...officeSize(m.staff) }))
+  let best: OfficeLayout | null = null
+  let bestScore = Infinity
+  for (let k = Math.min(1, offices.length); k <= Math.min(4, offices.length); k++) {
+    const plan = planHQ(offices, k, managers.length)
+    const w = Math.max(...plan.rooms.map((r) => r.x + r.w))
+    const h = Math.max(...plan.rooms.map((r) => r.y + r.h))
+    const score = Math.max(w / PANEL_ASPECT, h)
+    if (score < bestScore - 0.5) {
+      best = plan
+      bestScore = score
     }
-    y += bandH
+  }
+  return best!
+}
+
+type Office = Box & { m: HqManager }
+
+function planHQ(offices: Office[], k: number, managers: number): OfficeLayout {
+  const rooms: RoomSpec[] = []
+  // Columns left to right: outer-left, inner-left | lobby | inner-right, outer-right.
+  const runs = k ? split(offices, k) : []
+  const wings: (typeof runs)[] =
+    k <= 1 ? [runs, []] : k === 2 ? [[runs[0]], [runs[1]]] : [runs.slice(0, 2), runs.slice(2)]
+  const colW = (run: Box[]): number => Math.max(...run.map((o) => o.w))
+  const colH = (run: Box[]): number => run.reduce((s, o) => s + o.h + WALL, 0)
+  const wingW = (cols: Box[][]): number =>
+    cols.length ? cols.reduce((s, c) => s + colW(c), 0) + HALL : 0
+  const [left, right] = wings
+  const lobby = { w: 12, h: 7 }
+  const centerMin = lobby.w + (left.length ? COURT : 0) + (right.length ? COURT : 0)
+
+  // The executive band: briefing seats every manager; the hangout is the widest room.
+  const brief = { w: Math.max(10, 4 + Math.ceil(managers / 2)), h: 7 }
+  const ceo = { w: 12, h: 9 }
+  const hangout = { w: 18, h: 8 }
+  const northW = (): number => brief.w + WALL + ceo.w + WALL + hangout.w
+  const W = Math.max(northW(), wingW(left) + centerMin + wingW(right))
+  // A wider building stretches the hangout and briefing a little; the rest is terrace.
+  let spare = W - northW()
+  const grow = (box: Box, most: number): void => {
+    const add = Math.min(spare, most)
+    box.w += add
+    spare -= add
+  }
+  grow(hangout, 4)
+  grow(brief, 2)
+  const N = Math.max(brief.h, ceo.h, hangout.h)
+  let x = Math.floor(spare / 2)
+  for (const [id, name, kind, box] of [
+    ['briefing', 'Briefing', 'briefing', brief],
+    ['ceo', 'CEO Office', 'ceo', ceo],
+    ['hangout', 'Hangout', 'hangout', hangout]
+  ] as const) {
+    rooms.push({ id, name, kind, x, y: N - box.h, w: box.w, h: box.h })
+    x += box.w + WALL
+  }
+  rooms.push({ id: 'hall-main', name: 'Main Hall', kind: 'hall', x: 0, y: N, w: W, h: HALL })
+
+  // Wings hang off the main hall; each office is walled off from its neighbours and opens
+  // onto the wing corridor.
+  const top = N + HALL
+  const wing = (cols: Office[][], x0: number, side: 'left' | 'right'): void => {
+    if (!cols.length) return
+    // Outer column on the building's edge, then the corridor, then the inner column.
+    const [outer, inner] = side === 'left' || cols.length === 1 ? cols : [cols[1], cols[0]]
+    const outerW = colW(outer)
+    const innerW = inner ? colW(inner) : 0
+    const hallX = side === 'left' ? x0 + outerW : x0 + innerW
+    const hallH = Math.max(colH(outer), inner ? colH(inner) : 0)
+    rooms.push({
+      id: `hall-${side}`,
+      name: side === 'left' ? 'West Wing' : 'East Wing',
+      kind: 'hall',
+      x: hallX,
+      y: top,
+      w: HALL,
+      h: hallH
+    })
+    // Every office in a column is as wide as its widest, so the column has a straight face.
+    const place = (run: Office[], before: boolean): void => {
+      const w = colW(run)
+      let y = top
+      for (const o of run) {
+        y += WALL
+        rooms.push({
+          id: `office-${o.m.id}`,
+          name: `${o.m.name}'s Office`,
+          kind: 'office',
+          owner: o.m.id,
+          team: o.m.team,
+          seats: o.m.staff,
+          x: before ? hallX - w : hallX + HALL,
+          y,
+          w,
+          h: o.h
+        })
+        y += o.h
+      }
+    }
+    place(outer, side === 'left')
+    if (inner) place(inner, side === 'right')
+  }
+  wing(left, 0, 'left')
+  wing(right, W - wingW(right), 'right')
+  const centerX = wingW(left)
+  const centerW = W - wingW(left) - wingW(right)
+  rooms.push({
+    id: 'lobby',
+    name: 'Lobby',
+    kind: 'lobby',
+    x: centerX + Math.floor((centerW - lobby.w) / 2),
+    y: top,
+    w: lobby.w,
+    h: lobby.h
   })
   return { rooms, auto: true }
 }
