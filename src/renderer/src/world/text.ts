@@ -1,5 +1,5 @@
-// Word-wraps text into Pokémon-style two-line pages (the map's text box and the tour's).
-export function paginate(text: string, perLine: number): string[] {
+// Word-wraps text into Pokémon-style pages: two lines for the map's text box, more for the tour's.
+export function paginate(text: string, perLine: number, linesPerPage = 2): string[] {
   const lines: string[] = []
   for (const para of text.split('\n')) {
     let current = ''
@@ -20,6 +20,7 @@ export function paginate(text: string, perLine: number): string[] {
     if (current) lines.push(current)
   }
   const pages: string[] = []
-  for (let i = 0; i < lines.length; i += 2) pages.push(lines.slice(i, i + 2).join('\n'))
+  for (let i = 0; i < lines.length; i += linesPerPage)
+    pages.push(lines.slice(i, i + linesPerPage).join('\n'))
   return pages.length ? pages : ['']
 }

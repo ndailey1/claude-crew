@@ -27,6 +27,10 @@ import './tour.css'
 
 const TYPE_MS = 22
 const BOX_MAX_W = 760
+// The CEO's box shows four lines a page (the map's own box shows two), so there's less to click
+// through. It grows upward from the map's box, leaving the map's controls below uncovered.
+const TOUR_LINES = 4
+const TOUR_BOX_H = 110
 const OK_KEYS = ['z', 'Z', 'Enter', ' ']
 const MAIN_PATH = STEPS.filter((s) => !s.offPath)
 const NO_LOG: LogEntry[] = []
@@ -60,22 +64,23 @@ function forward(id: string, c: TourCtx): string {
   return STEPS[i]?.id ?? 'wrapup'
 }
 
-// Two-line pages for one paragraph, wrapped like text-wrap: balance so no page ends on a stray
-// word. A paragraph with an odd number of lines would end on a lone line, so it is wrapped a
-// little narrower into one more line when that still reads well.
+// Four-line pages for one paragraph, wrapped like text-wrap: balance so no page ends on a stray
+// word. A paragraph whose last page would hold a lone line is wrapped a little narrower into one
+// more line when that still reads well.
 function pagesOf(paragraph: string, perLine: number): string[] {
-  const count = (w: number): number => paginate(paragraph, w).join('\n').split('\n').length
+  const count = (w: number): number =>
+    paginate(paragraph, w, TOUR_LINES).join('\n').split('\n').length
   // The narrowest width (from `min`) that fits the paragraph in `lines` lines or fewer.
   const fit = (lines: number, min: number): number => {
     for (let w = min; w < perLine; w++) if (count(w) <= lines) return w
     return perLine
   }
   const lines = count(perLine)
-  if (lines > 1 && lines % 2) {
+  if (lines > TOUR_LINES && lines % TOUR_LINES === 1) {
     const w = fit(lines + 1, Math.ceil(perLine * 0.7))
-    if (count(w) === lines + 1) return paginate(paragraph, w)
+    if (count(w) === lines + 1) return paginate(paragraph, w, TOUR_LINES)
   }
-  return paginate(paragraph, fit(lines, Math.ceil(perLine * 0.6)))
+  return paginate(paragraph, fit(lines, Math.ceil(perLine * 0.6)), TOUR_LINES)
 }
 
 // Types the page out letter by letter; `instant` shows it all at once (Z while typing).
@@ -103,11 +108,12 @@ function Typed({
   useEffect(() => {
     if (done) onTyped()
   }, [done, onTyped])
-  const [line1, line2 = ''] = (done ? text : text.slice(0, shown)).split('\n')
+  const lines = (done ? text : text.slice(0, shown)).split('\n')
   return (
     <>
-      <p>{line1}</p>
-      <p>{line2}</p>
+      {Array.from({ length: TOUR_LINES }, (_, i) => (
+        <p key={i}>{lines[i] ?? ''}</p>
+      ))}
     </>
   )
 }
@@ -262,7 +268,7 @@ export function Tour({
 
   const step = cur ? stepOf(cur.id) : null
 
-  // ---- Speech: the CEO's line, in two-line pages sized to the text box ----
+  // ---- Speech: the CEO's line, in four-line pages sized to the text box ----
   const targets = step?.target?.(ctx) ?? []
   const clickable = step?.clickable?.(ctx) ?? []
   const rects = useRects([...targets, ...clickable, '.cam-panel .gb-textbox'])
@@ -276,9 +282,12 @@ export function Tour({
     w: fallbackW,
     h: 70
   }
-  // Never cover what's being explained: the box moves to the top of the window instead.
+  // Never cover what's being explained: the box moves to the top of the window instead. That's
+  // decided on the map box's own footprint; the extra lines then grow upward over the map's edge.
   const focus = found[0]
   if (focus && intersects(focus, box) && !contains(focus, box)) box = { ...box, y: 64 }
+  else box = { ...box, y: box.y + box.h - TOUR_BOX_H }
+  box = { ...box, h: TOUR_BOX_H }
 
   const perLine = Math.max(18, Math.floor((box.w - 44) / 12))
   const text = step ? (busy ?? step.say(ctx)) : ''
