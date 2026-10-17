@@ -3,6 +3,9 @@ import type { AgentUsage, Usage } from '../../../shared/types'
 export const usd = (n: number): string =>
   `$${n === 0 ? '0' : n < 0.01 ? n.toFixed(3) : n < 100 ? n.toFixed(2) : Math.round(n)}`
 
+// Tooltip for every cost figure.
+export const COST_HINT = 'Estimated cost of this work on your Claude plan'
+
 export const tokens = (n: number): string =>
   n < 1000
     ? String(n)

@@ -53,6 +53,7 @@ export function Comms({
   const draft = drafts[agent.id] ?? ''
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
+  const [details, setDetails] = useState(false)
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -188,12 +189,22 @@ export function Comms({
             {agent.model ?? 'model —'} · session{' '}
             {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
           </span>
+          <button
+            className="link feed-details-toggle"
+            aria-pressed={details}
+            onClick={() => setDetails((d) => !d)}
+            title="Also show crew-board bookkeeping, and each step's tool name and input"
+          >
+            {details ? 'Hide details' : 'Show details'}
+          </button>
         </div>
       </div>
 
       <QueueNotice agent={agent} />
-      <Feed key={agent.id} log={log} name={agent.name} />
-      {permission && <ApprovalPanel request={permission} onDecide={onDecide} />}
+      <Feed key={agent.id} log={log} name={agent.name} workdir={agent.workdir} details={details} />
+      {permission && (
+        <ApprovalPanel request={permission} workdir={agent.workdir} onDecide={onDecide} />
+      )}
 
       <form
         className="composer"

@@ -2,10 +2,40 @@ import { useEffect, useMemo, useRef } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { LogEntry } from '../../../shared/types'
-import { usd } from './fmt'
+import { cap, describe, inputOf, type Described, type ToolIcon } from './describe'
+import { COST_HINT, usd } from './fmt'
 import { toolName } from './status'
 
+type ToolUse = Extract<LogEntry, { kind: 'tool_use' }>
 type ToolResult = Extract<LogEntry, { kind: 'tool_result' }>
+
+// 16×16 line icons, one per kind of step.
+const ICONS: Record<ToolIcon, string> = {
+  create:
+    'M9 1.5H4.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5z M9 1.5V5h3.5 M8 7.5v4 M6 9.5h4',
+  edit: 'M10.5 2.5l3 3L6 13H3v-3z M9 4l3 3',
+  read: 'M8 4C6.5 2.8 4.5 2.5 2 2.5v10c2.5 0 4.5.3 6 1.5 1.5-1.2 3.5-1.5 6-1.5v-10c-2.5 0-4.5.3-6 1.5z M8 4v10',
+  run: 'M2 2.5h12v11H2z M4.5 6l2 2-2 2 M8 10.5h3.5',
+  search: 'M11 6.75a4.25 4.25 0 1 1-8.5 0 4.25 4.25 0 0 1 8.5 0z M10 10l4 4',
+  web: 'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z M1.5 8h13 M8 1.5c-2.2 2.4-2.2 10.6 0 13 M8 1.5c2.2 2.4 2.2 10.6 0 13',
+  helper:
+    'M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M1.5 14c.3-2.6 2-4 4.5-4s4.2 1.4 4.5 4 M12.5 5.5v4 M10.5 7.5h4',
+  list: 'M2 4l1 1 2-2 M2 9.5l1 1 2-2 M7 4.5h7 M7 10h7',
+  update: 'M2 3h12v8H8l-3 3v-3H2z',
+  message: 'M14.5 1.5l-13 5.5 5 2 2 5.5z M6.5 9l8-7.5',
+  claim: 'M3.5 14.5v-13 M3.5 2.5H12l-2 3 2 3H3.5',
+  release: 'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z M5 8.2l2 2 4-4.2',
+  board: 'M2 2.5h12v9H2z M5 14.5l3-3 3 3',
+  tool: 'M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M8 1.5v2 M8 12.5v2 M1.5 8h2 M12.5 8h2 M3.4 3.4l1.4 1.4 M11.2 11.2l1.4 1.4 M3.4 12.6l1.4-1.4 M11.2 4.8l1.4-1.4'
+}
+
+function Icon({ icon }: { icon: ToolIcon }): React.JSX.Element {
+  return (
+    <svg className="tool-icon" viewBox="0 0 16 16" aria-hidden>
+      <path d={ICONS[icon]} />
+    </svg>
+  )
+}
 
 function time(ts: number): string {
   return new Date(ts).toLocaleTimeString([], {
@@ -17,17 +47,33 @@ function time(ts: number): string {
 
 function ToolCall({
   entry,
-  result
+  said,
+  result,
+  details
 }: {
-  entry: Extract<LogEntry, { kind: 'tool_use' }>
+  entry: ToolUse
+  said: Described
   result?: ToolResult
+  details: boolean
 }): React.JSX.Element {
   const state = !result ? 'pending' : result.isError ? 'error' : 'ok'
+  const text =
+    state === 'pending' ? cap(said.doing) : state === 'ok' ? cap(said.done) : `Tried to ${said.ask}`
   return (
     <details className={`entry tool tool-${state}`}>
       <summary>
-        <span className="tool-name">{toolName(entry.name)}</span>
-        <span className="tool-summary mono">{entry.summary}</span>
+        <Icon icon={said.icon} />
+        <span className="tool-main">
+          <span className="tool-text" title={text}>
+            {text}
+          </span>
+          {details && (
+            <span className="tool-raw">
+              <span className="tool-name">{toolName(entry.name)}</span>
+              <span className="tool-summary mono">{entry.summary}</span>
+            </span>
+          )}
+        </span>
         <span className="tool-state">{state === 'pending' ? '…' : state === 'ok' ? '✓' : '✕'}</span>
       </summary>
       {result && <pre className="tool-output mono">{result.text || '(no output)'}</pre>}
@@ -35,7 +81,16 @@ function ToolCall({
   )
 }
 
-export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JSX.Element {
+interface Props {
+  log: LogEntry[]
+  name: string
+  // The agent's folder: paths inside it are shown relative to it.
+  workdir: string
+  // Show crew-board bookkeeping and each step's raw tool name and input.
+  details: boolean
+}
+
+export function Feed({ log, name, workdir, details }: Props): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
   const atBottom = useRef(true)
@@ -92,19 +147,31 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
                 </div>
               </div>
             )
-          case 'tool_use':
-            return <ToolCall key={i} entry={e} result={results.get(e.toolUseId)} />
+          case 'tool_use': {
+            const said = describe(e.name, inputOf(e.name, e.summary), workdir)
+            if (said.housekeeping && !details) return null
+            return (
+              <ToolCall
+                key={i}
+                entry={e}
+                said={said}
+                result={results.get(e.toolUseId)}
+                details={details}
+              />
+            )
+          }
           case 'tool_result':
             return null
           case 'permission':
             return (
               <div key={i} className={`entry note decision-${e.decision}`}>
                 {e.decision === 'deny'
-                  ? 'Denied'
+                  ? 'Not allowed to'
                   : e.decision === 'always'
-                    ? 'Always allowed'
-                    : 'Allowed'}{' '}
-                <span className="mono">{toolName(e.toolName)}</span>
+                    ? 'Always allowed to'
+                    : 'Allowed to'}{' '}
+                {describe(e.toolName, {}).ask}
+                {details && <span className="mono"> ({e.toolName})</span>}
                 {e.by && <span> · {e.by}</span>}
               </div>
             )
@@ -114,7 +181,12 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
                 <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
                 <span className="mono">
                   {(e.result.durationMs / 1000).toFixed(1)}s · {e.result.turns} turns
-                  {e.result.usage && ` · ${usd(e.result.usage.costUsd)}`}
+                  {e.result.usage && (
+                    <>
+                      {' · '}
+                      <span title={COST_HINT}>{usd(e.result.usage.costUsd)}</span>
+                    </>
+                  )}
                 </span>
               </div>
             )

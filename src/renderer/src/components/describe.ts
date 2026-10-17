@@ -1,0 +1,217 @@
+import type { AgentInfo } from '../../../shared/types'
+
+// What a tool call does, in plain words, for the feed, approvals, map and roster.
+// Write with { file_path } reads "Created index.html" once done, "Creating index.html" while
+// it runs, and "create index.html" after "Web Designer wants to …".
+
+export type ToolIcon =
+  | 'create'
+  | 'edit'
+  | 'read'
+  | 'run'
+  | 'search'
+  | 'web'
+  | 'helper'
+  | 'list'
+  | 'update'
+  | 'message'
+  | 'claim'
+  | 'release'
+  | 'board'
+  | 'tool'
+
+export interface Described {
+  icon: ToolIcon
+  // Lower case, so they fit mid-sentence; cap() them to start a line.
+  ask: string
+  doing: string
+  done: string
+  // Crew-board bookkeeping, shown only under "Show details".
+  housekeeping?: boolean
+}
+
+export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+function firstLine(text: string, max = 120): string {
+  const line =
+    text
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? ''
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
+
+// Inside the agent's folder, relative to it; elsewhere, the whole path with ~ for home.
+export function shortPath(path: string, workdir?: string): string {
+  const clean = (p: string): string =>
+    p
+      .trim()
+      .replace(/^\/private(?=\/(tmp|var)\/)/, '')
+      .replace(/(.)\/+$/, '$1')
+  const p = clean(path)
+  if (workdir) {
+    const base = clean(workdir)
+    if (p === base) return 'their folder'
+    if (p.startsWith(`${base}/`)) return p.slice(base.length + 1)
+  }
+  return p.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~').replace(/^\.\//, '')
+}
+
+// A crew-board resource: a path, "branch:x", "pr:12" or "*".
+function resource(raw: string, workdir?: string): string {
+  const r = raw.trim()
+  if (!r) return 'some files'
+  if (r === '*') return 'everything'
+  const branch = /^branch:\s*(.+)$/i.exec(r)
+  if (branch) return `the ${branch[1]} branch`
+  const pr = /^pr[:\s#]*(\d+)$/i.exec(r)
+  if (pr) return `PR #${pr[1]}`
+  return r === '.' ? 'their folder' : shortPath(r, workdir)
+}
+
+function host(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
+const said = (
+  icon: ToolIcon,
+  [ask, doing, done]: [string, string, string],
+  what: string,
+  housekeeping = false
+): Described => ({
+  icon,
+  ask: `${ask} ${what}`,
+  doing: `${doing} ${what}`,
+  done: `${done} ${what}`,
+  ...(housekeeping && { housekeeping })
+})
+
+export function describe(
+  tool: string,
+  input: Record<string, unknown>,
+  workdir?: string
+): Described {
+  const str = (k: string): string => (typeof input[k] === 'string' ? (input[k] as string) : '')
+  const file = (key = 'file_path', none = 'a file'): string =>
+    str(key) ? shortPath(str(key), workdir) : none
+  switch (tool) {
+    case 'Write':
+      return said('create', ['create', 'creating', 'created'], file())
+    case 'Edit':
+    case 'MultiEdit':
+      return said('edit', ['edit', 'editing', 'edited'], file())
+    case 'NotebookEdit':
+      return said('edit', ['edit', 'editing', 'edited'], file('notebook_path', 'a notebook'))
+    case 'Read':
+      return said('read', ['read', 'reading', 'read'], file())
+    case 'Bash': {
+      const cmd = firstLine(str('command'))
+      return said('run', ['run', 'running', 'ran'], cmd ? `a command: ${cmd}` : 'a command')
+    }
+    case 'BashOutput':
+      return said('run', ['check on', 'checking on', 'checked on'], 'a running command')
+    case 'KillShell':
+    case 'KillBash':
+      return said('run', ['stop', 'stopping', 'stopped'], 'a running command')
+    case 'Grep':
+    case 'Glob':
+      return said('search', ['search', 'searching', 'searched'], 'the project')
+    case 'WebFetch':
+      return said('web', ['look up', 'looking up', 'looked up'], host(str('url')) || 'a web page')
+    case 'WebSearch': {
+      const q = firstLine(str('query'), 80)
+      return said('web', ['search', 'searching', 'searched'], q ? `the web for “${q}”` : 'the web')
+    }
+    case 'Task':
+    case 'Agent': {
+      const job = firstLine(str('description'), 80)
+      return said(
+        'helper',
+        ['bring in', 'bringing in', 'brought in'],
+        job ? `a helper: ${job}` : 'a helper'
+      )
+    }
+    case 'TodoWrite':
+      return said('list', ['update', 'updating', 'updated'], 'their to-do list')
+    case 'mcp__crew__claim':
+      return said(
+        'claim',
+        ["say they're working on", "saying they're working on", "said they're working on"],
+        resource(str('resource'), workdir),
+        true
+      )
+    case 'mcp__crew__release':
+      return said(
+        'release',
+        ['finish with', 'finishing with', 'finished with'],
+        resource(str('resource'), workdir),
+        true
+      )
+    case 'mcp__crew__read_board':
+      return said('board', ['check', 'checking', 'checked'], 'the crew board', true)
+    case 'mcp__crew__post_update': {
+      const update = firstLine(str('summary'), 500)
+      return {
+        icon: 'update',
+        ask: 'post an update',
+        doing: 'posting an update',
+        done: update || 'posted an update'
+      }
+    }
+    case 'mcp__crew__message_agent': {
+      const to = str('name') || 'a teammate'
+      const text = firstLine(str('text'), 300)
+      return said('message', ['message', 'messaging', 'messaged'], text ? `${to}: ${text}` : to)
+    }
+  }
+  // Anything else by its own name: "mcp__github__create_issue" is "create issue (github)".
+  const parts = tool.split('__')
+  const name =
+    tool.startsWith('mcp__') && parts.length >= 3
+      ? `${parts.slice(2).join(' ').replace(/_/g, ' ')} (${parts[1]})`
+      : tool || 'a tool'
+  return said('tool', ['use', 'using', 'used'], name)
+}
+
+// The feed keeps one string per call: the first of command, file_path, pattern, url, query,
+// description or prompt that the input had, or else the whole input as JSON (see
+// summarizeToolInput in main/agent.ts). This turns it back into an input describe() can read.
+const SUMMARY_KEY: Record<string, string> = {
+  Bash: 'command',
+  Write: 'file_path',
+  Edit: 'file_path',
+  MultiEdit: 'file_path',
+  Read: 'file_path',
+  Grep: 'pattern',
+  Glob: 'pattern',
+  WebFetch: 'url',
+  WebSearch: 'query',
+  Task: 'description',
+  Agent: 'description'
+}
+
+export function inputOf(tool: string, summary: string): Record<string, unknown> {
+  if (summary.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(summary)
+      if (parsed && typeof parsed === 'object') return parsed
+    } catch {
+      // Not JSON after all: a command or pattern that starts with "{".
+    }
+  }
+  const key = SUMMARY_KEY[tool]
+  return key ? { [key]: summary } : {}
+}
+
+// The roster's "what they're doing" line, in the feed's words.
+export function activityOf(agent: AgentInfo): string {
+  const tool = agent.tool
+  if (!tool || (agent.status !== 'running_tool' && agent.status !== 'waiting_approval'))
+    return agent.activity
+  const d = describe(tool.name, inputOf(tool.name, tool.summary), agent.workdir)
+  return agent.status === 'waiting_approval' ? `Wants to ${d.ask}` : cap(d.doing)
+}

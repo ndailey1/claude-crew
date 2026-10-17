@@ -8,6 +8,7 @@ import {
   type OfficeLayout,
   type PermissionDecision
 } from '../../../shared/types'
+import { activityOf, describe, inputOf, type Described } from '../components/describe'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
 import { CEO_ID, WorldEngine, type View, type WorldAction } from './engine'
@@ -38,15 +39,15 @@ const MAX_QUEUED = 4
 const STALE_LINE_MS = 15_000
 const QUIET_AFTER_MS = 8000
 
-function toolLabel(tool = 'TOOL'): string {
-  return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
-}
-
 function firstLine(text: string, max = 140): string {
   const line = text.split('\n').find((l) => l.trim()) ?? ''
   const clean = line.replace(/[#*`_>]/g, '').trim()
   return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean
 }
+
+// The tool call behind an action, in the feed's words.
+const said = (agent: AgentInfo, action: WorldAction): Described =>
+  describe(action.tool ?? '', inputOf(action.tool ?? '', action.summary ?? ''), agent.workdir)
 
 function dialogue(agent: AgentInfo, action: WorldAction): string {
   const name = agent.name.toUpperCase()
@@ -55,10 +56,12 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
       return `${name} is waiting for orders.`
     case 'think':
       return `${name} is thinking...`
-    case 'tool':
-      return `${name} used ${toolLabel(action.tool)}!\n${firstLine(action.summary ?? '', 60)}`
+    case 'tool': {
+      const d = said(agent, action)
+      return d.housekeeping ? '' : `${name} is ${firstLine(d.doing, 80)}`
+    }
     case 'approval':
-      return `${name} wants to use ${toolLabel(action.tool)}! Allow it?`
+      return `${name} wants to ${firstLine(said(agent, action).ask, 80)}! Allow it?`
     case 'done':
       return `${name} finished the task!`
     case 'failed':
@@ -80,7 +83,7 @@ function statusReport(snap: AgentSnapshot): string {
   const lastReply = [...log].reverse().find((e) => e.kind === 'text')
   if (agent.running && lastTask) {
     const queued = agent.queued ? ` I have ${agent.queued} more request(s) queued after this.` : ''
-    return `I'm working on "${firstLine(lastTask.text, 90)}". Right now: ${agent.activity}.${queued}`
+    return `I'm working on "${firstLine(lastTask.text, 90)}". Right now: ${activityOf(agent)}.${queued}`
   }
   if (lastTask) {
     const reply = lastReply ? ` ${firstLine(lastReply.text)}` : ''
@@ -462,21 +465,18 @@ export function World({
 
     if (agent.parentId) {
       return say(
-        `${name}: I'm helping ${owner.agent.name.toUpperCase()} with "${firstLine(agent.role, 80)}". ${agent.activity}.`,
+        `${name}: I'm helping ${owner.agent.name.toUpperCase()} with "${firstLine(agent.role, 80)}". ${activityOf(agent)}.`,
         close
       )
     }
 
     const request = owner.permission
     if (request && request.agentId === agent.id) {
-      const ask = `${name}: May I use ${toolLabel(request.toolName)}? ${firstLine(
-        String(request.input.command ?? request.input.file_path ?? request.input.url ?? ''),
-        120
-      )}`
+      const ask = `${name}: May I ${firstLine(describe(request.toolName, request.input, agent.workdir).ask, 120)}?`
       return say(ask, () =>
         setDialog({
           kind: 'menu',
-          text: `Allow ${toolLabel(request.toolName)}?`,
+          text: 'Allow it?',
           choices: [
             {
               label: 'YES',

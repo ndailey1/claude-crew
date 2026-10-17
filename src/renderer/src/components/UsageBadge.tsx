@@ -1,5 +1,5 @@
 import type { AgentInfo, AgentSnapshot, AgentUsage, BudgetCaps } from '../../../shared/types'
-import { todayUsage, tokens, totalTokens, usd } from './fmt'
+import { COST_HINT, todayUsage, tokens, totalTokens, usd } from './fmt'
 
 // Today's spend for the agent in Comms, with its last task and any caps.
 export function UsageBadge({
@@ -21,14 +21,14 @@ export function UsageBadge({
     <div
       className="usage-line"
       title={
-        `Estimated by the Agent SDK, not a bill. Today: ${today?.inputTokens ?? 0} input, ` +
+        `${COST_HINT}, not a bill. Today: ${today?.inputTokens ?? 0} input, ` +
         `${today?.outputTokens ?? 0} output, ${today?.cacheReadTokens ?? 0} cache-read and ` +
         `${today?.cacheWriteTokens ?? 0} cache-write tokens. All time: ` +
         `${usd(usage.total.costUsd)} over ${usage.total.tasks} task(s).`
       }
     >
       <span>
-        Today {usd(today?.costUsd ?? 0)} · {tokens(today ? totalTokens(today) : 0)} tok ·{' '}
+        Today {usd(today?.costUsd ?? 0)} · {tokens(today ? totalTokens(today) : 0)} tokens ·{' '}
         {today?.tasks ?? 0} task{today?.tasks === 1 ? '' : 's'}
       </span>
       {last && (
@@ -51,7 +51,7 @@ export function CrewSpend({ agents }: { agents: AgentSnapshot[] }): React.JSX.El
   const total = agents.reduce((n, a) => n + (todayUsage(a.usage)?.costUsd ?? 0), 0)
   if (!total) return null
   return (
-    <span className="crew-spend" title="Spent today by the whole crew (Agent SDK estimate)">
+    <span className="crew-spend" title={`${COST_HINT}: the whole crew today`}>
       {usd(total)}
     </span>
   )
