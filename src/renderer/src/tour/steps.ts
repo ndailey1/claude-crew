@@ -339,6 +339,7 @@ export const STEPS: Step[] = [
     },
     choices: (c) => [
       ...(c.failure?.reason === 'signin' ? [{ label: 'Sign in', action: '@signin' }] : []),
+      ...(c.failure?.reason === 'git' ? [{ label: 'Download Git', action: '@get-git' }] : []),
       { label: 'Try again', action: '@retry' },
       { label: 'Skip the demo', action: '@skip-demo' }
     ]

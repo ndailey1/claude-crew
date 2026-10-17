@@ -1,4 +1,5 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { execFile } from 'node:child_process'
 import { join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -183,6 +184,16 @@ function registerIpc(): void {
   })
   handle('shell:openPath', (_, path: string) => shell.openPath(path))
   handle('claude:signIn', () => openSignIn())
+  // Claude runs its shell commands through Git Bash on Windows, so it needs Git for Windows.
+  handle(
+    'system:needsGit',
+    () =>
+      new Promise<boolean>((resolve) => {
+        if (process.platform !== 'win32') return resolve(false)
+        execFile('git', ['--version'], (err) => resolve(!!err))
+      })
+  )
+  handle('system:getGit', () => openExternal('https://git-scm.com/download/win'))
   handle('window:titleBar', (_, color: string, symbolColor: string) => {
     if (process.platform === 'darwin' || !mainWindow) return
     const hex = /^#[0-9a-f]{6}$/i

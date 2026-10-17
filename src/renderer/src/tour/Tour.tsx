@@ -14,7 +14,7 @@ import { errorText } from '../components/fmt'
 import { CEO_ID } from '../world/engine'
 import type { Palette } from '../world/palette'
 import { paginate } from '../world/text'
-import { COLOURS, classify, commitMessage, type DemoWatch, type Failure } from './demo'
+import { COLOURS, GIT_BASH, classify, commitMessage, type DemoWatch, type Failure } from './demo'
 import { contains, intersects, useRects, useViewport, type Rect } from './geometry'
 import { Spotlight } from './Spotlight'
 import { STEPS, resumeStep, stepIndex, type Step, type TourCtx, type TourHost } from './steps'
@@ -390,7 +390,8 @@ export function Tour({
     }))
     if (!account.ok) {
       setBusy(null)
-      setFailure({ reason: account.reason, detail: account.detail, before: true })
+      const reason = GIT_BASH.test(account.detail ?? '') ? 'git' : account.reason
+      setFailure({ reason, detail: account.detail, before: true })
       go('demo-failed')
       return
     }
@@ -437,6 +438,9 @@ export function Tour({
         return
       case '@reveal-site':
         void window.api.tour.revealSite()
+        return
+      case '@get-git':
+        void window.api.getGit()
         return
       case '@signin':
         window.api.signIn().catch((err) => setNote(errorText(err)))

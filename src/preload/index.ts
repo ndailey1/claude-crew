@@ -59,6 +59,8 @@ const api = {
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
   platform: process.platform,
   signIn: () => ipcRenderer.invoke('claude:signIn'),
+  needsGit: () => ipcRenderer.invoke('system:needsGit'),
+  getGit: () => ipcRenderer.invoke('system:getGit'),
   setTitleBar: (color: string, symbolColor: string) =>
     ipcRenderer.invoke('window:titleBar', color, symbolColor),
   tour: {

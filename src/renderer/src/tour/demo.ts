@@ -39,8 +39,12 @@ export interface DemoWatch {
   committed: boolean
 }
 
+// How Claude says it can't find Git Bash on Windows.
+export const GIT_BASH = /git-bash|git bash|bash\.exe|CLAUDE_CODE_GIT_BASH_PATH/i
+
 export type FailReason =
   | 'signin'
+  | 'git'
   | 'start'
   | 'setup'
   | 'network'
@@ -73,6 +77,10 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
     'sign-in has expired.\n' +
     'Click Sign in: a window opens and walks you through signing in with your Claude ' +
     'account. When it says you are signed in, close it, come back here and click Try again.',
+  git: () =>
+    'Claude needs one more free program on Windows: Git for Windows.\n' +
+    'Click Download Git, install it with the default options, then close and reopen Claude ' +
+    'Crew and click Try again.',
   start: (d) =>
     "Hmm, I couldn't start Claude on this computer. Check that you're online, then click " +
     `Try again.${d ? `\nThe error said: ${firstLine(d)}` : ''}`,
@@ -123,6 +131,7 @@ export function classify(
     (e): e is Extract<LogEntry, { kind: 'permission' }> =>
       e.kind === 'permission' && e.decision === 'deny'
   )
+  if (GIT_BASH.test(said)) return { reason: 'git' }
   if (/not logged in|\/login|invalid api key|authenticat|oauth token/i.test(said))
     return { reason: 'signin' }
   if (denials.some((d) => d.by === 'CEO away')) return { reason: 'away' }

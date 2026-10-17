@@ -1,5 +1,5 @@
 appId: com.electron.app
-productName: claude-crew
+productName: Claude Crew
 directories:
   buildResources: build
 files:
@@ -12,7 +12,7 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: claude-crew
+  executableName: Claude Crew
   # A zip (unzip, run claude-crew.exe) builds on any Mac; the NSIS installer below needs makensis,
   # which on Apple Silicon only runs under Rosetta.
   target:

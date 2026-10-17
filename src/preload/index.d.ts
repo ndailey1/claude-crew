@@ -63,6 +63,10 @@ interface CrewApi {
   platform: string
   /** Opens a terminal window that signs the user in to their Claude account. */
   signIn(): Promise<void>
+  /** Windows only: true when Git for Windows (which Claude needs there) isn't installed. */
+  needsGit(): Promise<boolean>
+  /** Opens the Git for Windows download page in the browser. */
+  getGit(): Promise<void>
   /** Windows/Linux: colours of the window buttons drawn over the top bar. */
   setTitleBar(color: string, symbolColor: string): Promise<void>
   tour: {

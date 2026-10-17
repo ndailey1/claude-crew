@@ -2200,3 +2200,15 @@ textarea:focus {
   overflow-wrap: anywhere;
 }
 /* ===== end crew-features ===== */
+
+/* Windows without Git: one plain step to fix it, just under the top bar. */
+.setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel));
+  font-size: 13px;
+}

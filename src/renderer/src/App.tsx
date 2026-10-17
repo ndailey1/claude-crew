@@ -100,6 +100,13 @@ function App(): React.JSX.Element {
   const [state] = useCrew()
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [needsGit, setNeedsGit] = useState(false)
+  useEffect(() => {
+    window.api
+      .needsGit()
+      .then(setNeedsGit)
+      .catch(() => undefined)
+  }, [])
   const [importing, setImporting] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
@@ -323,6 +330,17 @@ function App(): React.JSX.Element {
           </Popover>
         </div>
       </header>
+      {needsGit && (
+        <div className="setup-banner" role="alert">
+          <span>
+            Claude needs Git for Windows to work on this PC. Install it with the default options,
+            then restart Claude Crew.
+          </span>
+          <button className="primary" onClick={() => void window.api.getGit()}>
+            Download Git
+          </button>
+        </div>
+      )}
 
       <main className="layout">
         <CrewList
