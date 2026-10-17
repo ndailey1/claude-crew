@@ -19,6 +19,7 @@ import type {
   HandoffSpec,
   ToolRef,
   LogEntry,
+  LookId,
   PermissionDecision,
   PermissionRequest,
   StaffMember,
@@ -44,6 +45,7 @@ export interface AgentConfig {
   workdir: string
   team: TeamId
   accent: number
+  look: LookId
   model: string | null
   access: AccessMode
   blockedTools: string[]
@@ -216,6 +218,7 @@ export class AgentSession {
       team: config.team,
       parentId: null,
       accent: config.accent,
+      look: config.look,
       queued: 0,
       kind: 'manager',
       paused: null
@@ -281,7 +284,13 @@ export class AgentSession {
   // Takes effect from the next task; the running one keeps its options.
   applyConfig(config: AgentConfig): void {
     this.config = { ...config, workdir: this.config.workdir }
-    this.update({ name: config.name, role: config.role, team: config.team, accent: config.accent })
+    this.update({
+      name: config.name,
+      role: config.role,
+      team: config.team,
+      accent: config.accent,
+      look: config.look
+    })
   }
 
   setWorkdir(workdir: string): void {

@@ -62,6 +62,8 @@ export interface AgentInfo {
   team: TeamId
   parentId: string | null
   accent: number
+  // Managers only; staff and contractors share a plain look.
+  look?: LookId
   queued: number
   kind: 'manager' | 'staff' | 'contractor'
   // Why the queue is on hold (after a restart, or a budget stop); null or absent when it runs.
@@ -150,6 +152,39 @@ export const PERSONALITIES: { id: Personality; label: string; prompt: string }[]
   }
 ]
 
+// What a manager wears on the map, so leads are easy to tell apart. Staff share a plain look
+// and the CEO keeps the crown.
+export type LookId =
+  | 'cap'
+  | 'beanie'
+  | 'headphones'
+  | 'glasses'
+  | 'bun'
+  | 'spiky'
+  | 'beret'
+  | 'hood'
+  | 'tophat'
+  | 'cowboy'
+  | 'mohawk'
+  | 'bow'
+  | 'viking'
+
+export const LOOKS: { id: LookId; name: string }[] = [
+  { id: 'cap', name: 'Cap' },
+  { id: 'beanie', name: 'Beanie' },
+  { id: 'headphones', name: 'Headphones' },
+  { id: 'glasses', name: 'Glasses' },
+  { id: 'bun', name: 'Bun' },
+  { id: 'spiky', name: 'Spiky hair' },
+  { id: 'beret', name: 'Beret' },
+  { id: 'hood', name: 'Hood' },
+  { id: 'tophat', name: 'Top hat' },
+  { id: 'cowboy', name: 'Cowboy hat' },
+  { id: 'mohawk', name: 'Mohawk' },
+  { id: 'bow', name: 'Bow' },
+  { id: 'viking', name: 'Horned helmet' }
+]
+
 export const TOOL_GROUPS: { id: string; label: string; tools: string[] }[] = [
   { id: 'shell', label: 'Shell commands', tools: ['Bash'] },
   { id: 'edit', label: 'Edit files', tools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] },
@@ -206,6 +241,7 @@ export interface AgentSettings {
   role: string
   team: TeamId
   accent: number
+  look: LookId
   purpose: string
   instructions: string
   model: string | null
@@ -243,6 +279,8 @@ export interface BriefingUpdate {
   agentId: string
   name: string
   accent: number
+  // Absent in briefings saved before looks existed.
+  look?: LookId
   status: 'waiting' | 'speaking' | 'done'
   text: string
 }

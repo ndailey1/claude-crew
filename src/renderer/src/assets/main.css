@@ -1288,6 +1288,7 @@ textarea:focus {
 }
 .swatches {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .swatch {
@@ -1298,6 +1299,10 @@ textarea:focus {
 }
 .swatch.on {
   border-color: var(--accent);
+}
+/* A look another manager already wears: still pickable, just quieter. */
+.swatch.worn:not(.on) {
+  opacity: 0.45;
 }
 .choice-grid {
   display: flex;

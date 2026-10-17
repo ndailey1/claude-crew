@@ -55,7 +55,7 @@ export function BriefingPanel({ briefing, palette, tabs }: Props): React.JSX.Ele
         {briefing?.updates.map((u) => (
           <div key={u.agentId} className={`briefing-update ${u.status}`}>
             <div className="briefing-who">
-              <Avatar accent={u.accent} palette={palette} size={28} />
+              <Avatar accent={u.accent} look={u.look ?? 'staff'} palette={palette} size={28} />
               <span className="crew-name">{u.name}</span>
               <span className="briefing-status">{STATUS[u.status]}</span>
             </div>

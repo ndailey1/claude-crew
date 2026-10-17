@@ -1,5 +1,6 @@
 import type { AgentInfo, AgentSnapshot } from '../../../shared/types'
 import type { Palette } from '../world/palette'
+import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { activityOf } from './describe'
 import { STATUS_LABEL } from './status'
@@ -29,7 +30,7 @@ function Row({
       onDoubleClick={onDoubleClick}
       title={`${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
     >
-      <Avatar accent={agent.accent} palette={palette} size={sub ? 24 : 32} />
+      <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={sub ? 24 : 32} />
       <span className="crew-meta">
         <span className="crew-name">{agent.name}</span>
         <span className="crew-status">
@@ -92,7 +93,7 @@ export function CrewList({
           aria-pressed={playing}
           title={playing ? 'Stop playing as the CEO' : 'Play as the CEO (P)'}
         >
-          <Avatar accent={0} color={palette.ceo} crown palette={palette} size={32} />
+          <Avatar accent={0} look="ceo" color={palette.ceo} crown palette={palette} size={32} />
           <span className="crew-meta">
             <span className="crew-name">CEO · You</span>
             <span className="crew-status">

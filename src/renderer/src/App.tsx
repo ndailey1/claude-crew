@@ -361,6 +361,7 @@ function App(): React.JSX.Element {
           <ConfigPanel
             key={current.agent.id}
             snapshot={current}
+            crew={crew}
             palette={palette}
             tabs={tabs}
             edits={configEdits}

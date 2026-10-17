@@ -1,5 +1,6 @@
 import type { AgentSnapshot, PermissionDecision, PermissionRequest } from '../../../shared/types'
 import type { Palette } from '../world/palette'
+import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { describe } from './describe'
 import { Popover } from './Popover'
@@ -57,7 +58,7 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
             const said = describe(request.toolName, request.input, agent.workdir)
             return (
               <li key={request.id} className="inbox-item">
-                <Avatar accent={agent.accent} palette={palette} size={28} />
+                <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={28} />
                 <div className="inbox-main">
                   <div className="inbox-who" title={request.toolName}>
                     <button

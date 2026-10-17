@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   ACCESS_MODES,
+  LOOKS,
   MAX_STAFF,
   PERSONALITIES,
   TEAMS,
@@ -16,7 +17,7 @@ import { Avatar } from './Avatar'
 import { changedKeys, type ConfigEdits } from './configDraft'
 import { PolicySections } from './PolicySections'
 
-const LOOKS = 6
+const COLORS = 6
 
 function Section({
   title,
@@ -42,6 +43,8 @@ function Section({
 
 interface Props {
   snapshot: AgentSnapshot
+  // The whole roster, to show which looks the other managers already wear.
+  crew: AgentSnapshot[]
   palette: Palette
   tabs: React.ReactNode
   // Owned by App so unsaved edits survive switching agents and tabs.
@@ -51,6 +54,7 @@ interface Props {
 
 export function ConfigPanel({
   snapshot,
+  crew,
   palette,
   tabs,
   edits,
@@ -173,12 +177,16 @@ export function ConfigPanel({
     ? (models.find((m) => m.value === draft.model)?.label ?? draft.model)
     : 'Default'
   const teamName = TEAMS.find((t) => t.id === draft.team)?.name ?? draft.team
+  // Looks the other managers wear, by who wears them.
+  const worn = new Map(
+    crew.filter((s) => s.agent.id !== id).map((s) => [s.settings.look, s.agent.name])
+  )
 
   return (
     <aside className="panel comms-panel">
       <header className="panel-head">{tabs}</header>
       <div className="comms-agent">
-        <Avatar accent={draft.accent} palette={palette} size={40} />
+        <Avatar accent={draft.accent} look={draft.look} palette={palette} size={40} />
         <div className="comms-id">
           <div className="comms-name">{draft.name || '—'}</div>
           <div className="comms-role">Adjust instructions, model, access and appearance.</div>
@@ -219,19 +227,39 @@ export function ConfigPanel({
                 ))}
               </select>
             </label>
-            <div className="config-label">Appearance</div>
+            <div className="config-label">Colour</div>
             <div className="swatches">
-              {Array.from({ length: LOOKS }, (_, i) => (
+              {Array.from({ length: COLORS }, (_, i) => (
                 <button
                   type="button"
                   key={i}
                   className={`swatch ${draft.accent === i ? 'on' : ''}`}
                   onClick={() => set('accent', i)}
-                  title={`Look ${i + 1}`}
+                  title={`Colour ${i + 1}`}
                 >
-                  <Avatar accent={i} palette={palette} size={28} />
+                  <Avatar accent={i} look={draft.look} palette={palette} size={32} />
                 </button>
               ))}
+            </div>
+            <div className="config-label">Look</div>
+            {worn.size > 0 && (
+              <p className="hint">Faded looks are already worn by another manager.</p>
+            )}
+            <div className="swatches">
+              {LOOKS.map((l) => {
+                const wearer = worn.get(l.id)
+                return (
+                  <button
+                    type="button"
+                    key={l.id}
+                    className={`swatch ${draft.look === l.id ? 'on' : ''} ${wearer ? 'worn' : ''}`}
+                    onClick={() => set('look', l.id)}
+                    title={wearer ? `${l.name} (${wearer} wears this)` : l.name}
+                  >
+                    <Avatar accent={draft.accent} look={l.id} palette={palette} size={32} />
+                  </button>
+                )
+              })}
             </div>
           </Section>
 
