@@ -43,8 +43,9 @@ export async function openSignIn(): Promise<void> {
     writeFileSync(
       script,
       '#!/bin/sh\nclear\n' +
-        'echo "Sign in to your Claude account below. When you are done, close this window"\n' +
-        'echo "and go back to Claude Crew."\necho\n' +
+        'echo "Signing in to Claude: press Return twice to keep the suggested choices, then"\n' +
+        'echo "approve it in your web browser. Once you are signed in, close this window and"\n' +
+        'echo "go back to Claude Crew."\necho\n' +
         `"${bin.replace(/"/g, '\\"')}"\n`,
       { mode: 0o755 }
     )

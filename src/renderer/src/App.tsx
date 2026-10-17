@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
 import { CrewList } from './components/CrewList'
+import { SignInBanner } from './components/SignInBanner'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
 import { ImportDialog } from './components/ImportDialog'
@@ -330,6 +331,7 @@ function App(): React.JSX.Element {
           </Popover>
         </div>
       </header>
+      <SignInBanner crew={crew} />
       {needsGit && (
         <div className="setup-banner" role="alert">
           <span>

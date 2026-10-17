@@ -75,8 +75,9 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
   signin: () =>
     "Hmm, Claude Crew can't use your Claude account: you're not signed in yet, or the " +
     'sign-in has expired.\n' +
-    'Click Sign in: a window opens and walks you through signing in with your Claude ' +
-    'account. When it says you are signed in, close it, come back here and click Try again.',
+    'Click Sign in. In the window that opens, press Return twice to keep the suggested ' +
+    'choices, then approve it in your web browser.\n' +
+    'Close that window, come back here and click Try again.',
   git: () =>
     'Claude needs one more free program on Windows: Git for Windows.\n' +
     'Click Download Git, install it with the default options, then close and reopen Claude ' +
