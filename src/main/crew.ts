@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
+import { claudeBinary } from './claudeBinary'
 import {
   AgentSession,
   type AgentConfig,
@@ -487,7 +488,7 @@ export class Crew {
             )
         })
       }
-      const q = query({ prompt: silent, options: { abortController: abort } })
+      const q = query({ prompt: silent, options: { abortController: abort, ...claudeBinary() } })
       try {
         const list = await q.supportedModels()
         return list.map((m) => ({

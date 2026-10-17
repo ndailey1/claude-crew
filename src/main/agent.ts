@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { claudeBinary } from './claudeBinary'
 import type {
   AgentDefinition,
   PermissionResult,
@@ -388,6 +389,7 @@ export class AgentSession {
         query({
           prompt,
           options: {
+            ...claudeBinary(),
             cwd: this.config.workdir,
             resume,
             abortController: this.abort!,
@@ -542,6 +544,7 @@ export class AgentSession {
       const q = query({
         prompt: BRIEFING_PROMPT,
         options: {
+          ...claudeBinary(),
           cwd: this.config.workdir,
           resume: this.info.sessionId,
           forkSession: true,

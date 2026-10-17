@@ -1,4 +1,5 @@
 import { app, shell } from 'electron'
+import { claudeBinary } from './claudeBinary'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -136,7 +137,7 @@ export async function checkAccount(): Promise<AccountCheck> {
   }
   const timer = setTimeout(() => abort.abort(), 30_000)
   try {
-    const q = query({ prompt: silent, options: { abortController: abort } })
+    const q = query({ prompt: silent, options: { abortController: abort, ...claudeBinary() } })
     const info = await q.accountInfo()
     const signedOut =
       info.tokenSource === 'none' &&

@@ -19,6 +19,9 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
+  # No Apple Developer certificate: sign ad hoc so the bundle's signature is valid and the app
+  # can be opened on another Mac (via Open Anyway) instead of being reported as damaged.
+  identity: '-'
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     - NSCameraUsageDescription: Application requests access to the device's camera.

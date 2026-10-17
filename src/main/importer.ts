@@ -1,4 +1,5 @@
 import { MAX_STAFF, TEAMS, type OrgProposal, type TeamId } from '../shared/types'
+import { claudeBinary } from './claudeBinary'
 
 const READ_TOOLS = ['Read', 'Grep', 'Glob']
 const MAX_MANAGERS = 10
@@ -121,6 +122,7 @@ export async function analyzeRepo(
   const q = query({
     prompt: PROMPT,
     options: {
+      ...claudeBinary(),
       cwd: repo,
       abortController: abort,
       maxTurns: 40,
