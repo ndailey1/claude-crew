@@ -21,6 +21,7 @@ function Row({
 }): React.JSX.Element {
   return (
     <button
+      data-agent={agent.id}
       className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''}`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}

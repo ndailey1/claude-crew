@@ -13,6 +13,7 @@ import type { GameResult } from '../games/common'
 import { CEO_ID, WorldEngine, type View, type WorldAction } from './engine'
 import { GAME_NAMES, type Dir, type GameId, type RoomId } from './office'
 import { BuildEditor } from './BuildEditor'
+import { paginate } from './text'
 import type { Palette } from './palette'
 
 const TEXTBOX_SPACE = 80
@@ -39,32 +40,6 @@ const QUIET_AFTER_MS = 8000
 
 function toolLabel(tool = 'TOOL'): string {
   return (tool.startsWith('mcp__') ? tool.split('__').pop()! : tool).toUpperCase()
-}
-
-// Word-wraps text into Pokémon-style two-line pages.
-function paginate(text: string, perLine: number): string[] {
-  const lines: string[] = []
-  for (const para of text.split('\n')) {
-    let current = ''
-    for (let word of para.split(/\s+/).filter(Boolean)) {
-      while (word.length > perLine) {
-        if (current) lines.push(current)
-        lines.push(word.slice(0, perLine))
-        word = word.slice(perLine)
-        current = ''
-      }
-      if (!current) current = word
-      else if (current.length + 1 + word.length <= perLine) current += ` ${word}`
-      else {
-        lines.push(current)
-        current = word
-      }
-    }
-    if (current) lines.push(current)
-  }
-  const pages: string[] = []
-  for (let i = 0; i < lines.length; i += 2) pages.push(lines.slice(i, i + 2).join('\n'))
-  return pages.length ? pages : ['']
 }
 
 function firstLine(text: string, max = 140): string {
@@ -310,6 +285,10 @@ interface Props {
   notice: BoardConflict | null
   palette: Palette
   onCyclePalette: () => void
+  // Guided tour: the room the CEO walks to (null = their desk). While touring, the map's own
+  // menus (game invites, YES/NO) stay away so the guide's menus are the only ones.
+  guideRoom?: RoomId | null
+  touring?: boolean
 }
 
 export function World({
@@ -325,7 +304,9 @@ export function World({
   briefing,
   notice,
   palette,
-  onCyclePalette
+  onCyclePalette,
+  guideRoom = null,
+  touring = false
 }: Props): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -412,6 +393,10 @@ export function World({
   useEffect(() => {
     engineRef.current?.setView(view)
   }, [view])
+
+  useEffect(() => {
+    engineRef.current?.guideTo(guideRoom)
+  }, [guideRoom])
 
   // Briefing: tell the engine who attends and who is speaking.
   const briefingActive = !!briefing && !briefing.finishedAt
@@ -758,7 +743,7 @@ export function World({
     showMore = false
   }
 
-  const watchInvite = !playing && !game && !approvalId && invite
+  const watchInvite = !playing && !game && !touring && !approvalId && invite
   return (
     <section className="panel cam-panel">
       <header className="panel-head">
@@ -767,7 +752,7 @@ export function World({
           {view.mode === 'follow'
             ? ' · follow'
             : view.mode === 'agent'
-              ? ` · following ${agents.find((a) => a.id === view.id)?.name ?? ''}`
+              ? ` · following ${view.id === CEO_ID ? 'the CEO' : (agents.find((a) => a.id === view.id)?.name ?? '')}`
               : view.mode === 'free'
                 ? ' · free camera'
                 : playing
@@ -804,7 +789,7 @@ export function World({
                 setHovering(false)
               }}
             />
-            {!playing && !game && approvalId && (
+            {!playing && !game && !touring && approvalId && (
               <ChoiceMenu
                 key={approvalId}
                 options={['YES', 'NO']}

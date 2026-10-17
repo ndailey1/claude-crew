@@ -19,6 +19,7 @@ git('add', '.')
 git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init')
 
 const app = await electron.launch({
+  env: { ...process.env, CREW_TOUR: 'off' },
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))

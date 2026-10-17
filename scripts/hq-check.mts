@@ -18,6 +18,7 @@ git('add', '.')
 git('-c', 'user.name=Crew Test', '-c', 'user.email=crew@example.com', 'commit', '-qm', 'init')
 
 const app = await electron.launch({
+  env: { ...process.env, CREW_TOUR: 'off' },
   args: [resolve('out/main/index.js'), '--force-device-scale-factor=2']
 })
 const page = await app.firstWindow()

@@ -5,7 +5,8 @@ interface Props {
   className?: string
   // The button that toggles the popover; gets the open state for styling and aria.
   trigger: (open: boolean, toggle: () => void) => React.ReactNode
-  children: React.ReactNode
+  // A function gets close(), for items that act and then dismiss the popover.
+  children: React.ReactNode | ((close: () => void) => React.ReactNode)
 }
 
 // A small panel under a top-bar button. Escape or a click elsewhere closes it.
@@ -51,7 +52,7 @@ export function Popover({ label, className = '', trigger, children }: Props): Re
             }
           }}
         >
-          {children}
+          {typeof children === 'function' ? children(() => setOpen(false)) : children}
         </div>
       )}
     </div>

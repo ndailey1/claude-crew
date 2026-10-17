@@ -887,7 +887,8 @@ export class AgentSession {
         // A result before the session started is a startup failure (e.g. a missing
         // conversation to resume); run() reports or retries it.
         if (!this.sawInit) break
-        const ok = msg.subtype === 'success'
+        // A "success" can still be an error (e.g. "Not logged in"): is_error says so.
+        const ok = msg.subtype === 'success' && !msg.is_error
         const usage = this.tally(msg)
         const caps = this.config.caps
         const limit =
@@ -898,7 +899,12 @@ export class AgentSession {
                 ? `reached the daily budget of ${usd(caps.dayUsd ?? 0)}`
                 : `reached the ${usd(caps.taskUsd ?? 0)} budget for one task`
               : null
-        const text = ok ? msg.result : limit ? `Stopped: ${limit}` : msg.subtype.replace(/_/g, ' ')
+        const text =
+          msg.subtype === 'success'
+            ? msg.result
+            : limit
+              ? `Stopped: ${limit}`
+              : msg.subtype.replace(/_/g, ' ')
         this.outcome = { ok, text }
         this.push({
           kind: 'result',

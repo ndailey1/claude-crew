@@ -4,7 +4,10 @@ import { resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
 rmSync(resolve('sandbox/engineer/alerts.txt'), { force: true })
-const app = await electron.launch({ args: [resolve('out/main/index.js')] })
+const app = await electron.launch({
+  args: [resolve('out/main/index.js')],
+  env: { ...process.env, CREW_TOUR: 'off' }
+})
 await app.evaluate(({ Notification }) => {
   const g = globalThis as unknown as { notes: Notification[] }
   g.notes = []

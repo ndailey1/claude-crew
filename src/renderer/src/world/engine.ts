@@ -200,6 +200,9 @@ export class WorldEngine {
   private wakeUntil = 0
   private roomDim = new Map<RoomId, number>()
   private dimAt = 0
+  // Guided tour: the CEO walks to this room instead of their desk (see guideTo).
+  private guideRoom: RoomId | null = null
+  private guideSpot: Slot | null = null
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -330,7 +333,7 @@ export class WorldEngine {
       c.action = { ...c.action, key: '' }
       if (c === this.ceo) {
         const home = this.office.slots('ceo', 'home')[0]
-        Object.assign(c, { x: home.x, y: home.y, nx: home.x, ny: home.y })
+        Object.assign(c, { x: home.x, y: home.y, nx: home.x, ny: home.y, slot: home })
       } else if (!this.office.isWalkable(c.x, c.y)) {
         const [x, y] = free[next++ % free.length]
         Object.assign(c, { x, y, nx: x, ny: y })
@@ -339,6 +342,31 @@ export class WorldEngine {
         c.ny = c.y
       }
     }
+    if (this.guideRoom) this.guideTo(this.guideRoom)
+  }
+
+  // Guided tour: sends the CEO to the open floor nearest the middle of a room, or home (null).
+  // Ignored while playing, where the arrow keys move the CEO.
+  guideTo(room: RoomId | null): void {
+    this.guideRoom = room
+    const r = room ? this.office.room(room)?.spec : undefined
+    let spot: Slot | null = null
+    if (r) {
+      const cx = r.x + r.w / 2
+      const cy = r.y + r.h / 2
+      let best = Infinity
+      for (const [x, y] of this.office.floorTiles(r.id)) {
+        const d = Math.abs(x + 0.5 - cx) + Math.abs(y + 0.5 - cy)
+        if (d < best && !this.occupied(x, y, this.ceo)) {
+          best = d
+          spot = { x, y, dir: 'down', tag: '' }
+        }
+      }
+    }
+    this.guideSpot = spot
+    this.ceo.slot = spot ?? this.office.slots('ceo', 'home')[0]
+    this.ceo.path = []
+    this.wake()
   }
 
   press(dir: Dir): void {
@@ -865,7 +893,7 @@ export class WorldEngine {
       }
       return
     }
-    const home = this.office.slots('ceo', 'home')[0]
+    const home = this.guideSpot ?? this.office.slots('ceo', 'home')[0]
     if (c.path.length) this.stepPath(c, now)
     else if (c.x !== home.x || c.y !== home.y) c.path = this.findPath(c, home.x, home.y)
     else c.dir = home.dir

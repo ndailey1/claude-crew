@@ -11,6 +11,7 @@ rmSync(root, { recursive: true, force: true })
 mkdirSync(root, { recursive: true })
 
 const app = await electron.launch({
+  env: { ...process.env, CREW_TOUR: 'off' },
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))

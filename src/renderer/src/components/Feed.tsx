@@ -3,6 +3,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { LogEntry } from '../../../shared/types'
 import { usd } from './fmt'
+import { toolName } from './status'
 
 type ToolResult = Extract<LogEntry, { kind: 'tool_result' }>
 
@@ -25,7 +26,7 @@ function ToolCall({
   return (
     <details className={`entry tool tool-${state}`}>
       <summary>
-        <span className="tool-name">{entry.name}</span>
+        <span className="tool-name">{toolName(entry.name)}</span>
         <span className="tool-summary mono">{entry.summary}</span>
         <span className="tool-state">{state === 'pending' ? '…' : state === 'ok' ? '✓' : '✕'}</span>
       </summary>
@@ -103,7 +104,7 @@ export function Feed({ log, name }: { log: LogEntry[]; name: string }): React.JS
                   : e.decision === 'always'
                     ? 'Always allowed'
                     : 'Allowed'}{' '}
-                <span className="mono">{e.toolName}</span>
+                <span className="mono">{toolName(e.toolName)}</span>
                 {e.by && <span> · {e.by}</span>}
               </div>
             )

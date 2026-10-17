@@ -15,7 +15,10 @@ import type {
   HandoffSpec,
   OrphanItem,
   ReviewInfo,
-  RuleSuggestion
+  RuleSuggestion,
+  AccountCheck,
+  DemoInfo,
+  TourState
 } from '../shared/types'
 
 interface CrewApi {
@@ -56,6 +59,15 @@ interface CrewApi {
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
+  tour: {
+    get(): Promise<TourState>
+    save(patch: Partial<TourState>): Promise<TourState>
+    account(): Promise<AccountCheck>
+    prepareDemo(): Promise<DemoInfo>
+    site(): Promise<{ exists: boolean; path: string; modified: number }>
+    openSite(): Promise<void>
+    revealSite(): Promise<void>
+  }
   onFocusAgent(cb: (agentId: string) => void): () => void
   onEvent(cb: (event: CrewEvent) => void): () => void
 }

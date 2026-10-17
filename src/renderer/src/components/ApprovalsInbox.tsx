@@ -2,6 +2,7 @@ import type { AgentSnapshot, PermissionDecision, PermissionRequest } from '../..
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
 import { Popover } from './Popover'
+import { plainAction } from './status'
 
 function toolLabel(tool: string): string {
   return tool.startsWith('mcp__') ? tool.split('__').pop()! : tool
@@ -69,9 +70,9 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                     >
                       {request.agentName}
                     </button>{' '}
-                    wants to use{' '}
+                    wants to {plainAction(request.toolName)}{' '}
                     <span className="inbox-tool" title={request.toolName}>
-                      {toolLabel(request.toolName)}
+                      ({toolLabel(request.toolName)})
                     </span>
                   </div>
                   <div className="inbox-preview mono" title={line}>

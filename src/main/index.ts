@@ -6,6 +6,15 @@ import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
+import {
+  checkAccount,
+  loadTour,
+  openSite,
+  prepareDemoFolder,
+  revealSite,
+  saveTour,
+  siteStatus
+} from './tour'
 import type {
   AgentPolicy,
   AgentSettings,
@@ -17,7 +26,8 @@ import type {
   NewAgentInput,
   OfficeLayout,
   PermissionDecision,
-  RuleSuggestion
+  RuleSuggestion,
+  TourState
 } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
@@ -164,6 +174,21 @@ function registerIpc(): void {
     return result.filePaths[0]
   })
   handle('shell:openPath', (_, path: string) => shell.openPath(path))
+
+  // Guided tour and its demo project (see tour.ts)
+  handle('tour:get', () => loadTour())
+  handle('tour:save', (_, patch: Partial<TourState>) => saveTour(patch))
+  handle('tour:account', () => checkAccount())
+  handle('tour:prepareDemo', async () => {
+    const { dir, git } = await prepareDemoFolder()
+    const agentId = crew.setupDemoAgent(dir, git, loadTour().demo?.agentId ?? null)
+    const demo = { agentId, dir, git }
+    saveTour({ demo }, true)
+    return demo
+  })
+  handle('tour:site', () => siteStatus())
+  handle('tour:openSite', () => openSite())
+  handle('tour:revealSite', () => revealSite())
 }
 
 app.whenReady().then(() => {

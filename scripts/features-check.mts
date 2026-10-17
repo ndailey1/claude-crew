@@ -52,7 +52,7 @@ async function launch(): Promise<void> {
   app = await electron.launch({
     args: [mainJs, `--user-data-dir=${userData}`, '--force-device-scale-factor=2'],
     cwd: root,
-    env: { ...process.env, CREW_GH: ghStub }
+    env: { ...process.env, CREW_GH: ghStub, CREW_TOUR: 'off' }
   })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
   if (actual !== userData) {

@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
 const app = await electron.launch({
+  env: { ...process.env, CREW_TOUR: 'off' },
   args: [resolve('out/main/index.js'), '--force-device-scale-factor=2']
 })
 const page = await app.firstWindow()
