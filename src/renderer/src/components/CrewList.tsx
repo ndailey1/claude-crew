@@ -1,6 +1,7 @@
 import type { AgentInfo, AgentSnapshot } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
+import { activityOf } from './describe'
 import { STATUS_LABEL } from './status'
 import { CrewSpend } from './UsageBadge'
 
@@ -19,13 +20,14 @@ function Row({
   onClick?: () => void
   onDoubleClick?: () => void
 }): React.JSX.Element {
+  const activity = activityOf(agent)
   return (
     <button
       data-agent={agent.id}
       className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''}`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      title={`${agent.activity ? `${agent.activity}\n` : ''}Double-click to follow on the map`}
+      title={`${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
     >
       <Avatar accent={agent.accent} palette={palette} size={sub ? 24 : 32} />
       <span className="crew-meta">
@@ -35,9 +37,7 @@ function Row({
           {STATUS_LABEL[agent.status]}
           {!sub && <span className="crew-team"> · {agent.team}</span>}
         </span>
-        {agent.status !== 'idle' && agent.activity && (
-          <span className="crew-activity">{agent.activity}</span>
-        )}
+        {agent.status !== 'idle' && activity && <span className="crew-activity">{activity}</span>}
       </span>
       {agent.queued > 0 && (
         <span className="crew-queued" title={`${agent.queued} request(s) queued`}>

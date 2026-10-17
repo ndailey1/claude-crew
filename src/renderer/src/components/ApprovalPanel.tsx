@@ -1,6 +1,6 @@
 import type { PermissionDecision, PermissionRequest, RuleSuggestion } from '../../../shared/types'
+import { describe } from './describe'
 import { AlwaysAllow } from './RuleOffer'
-import { plainAction } from './status'
 
 function Preview({ request }: { request: PermissionRequest }): React.JSX.Element {
   const input = request.input
@@ -15,17 +15,17 @@ function Preview({ request }: { request: PermissionRequest }): React.JSX.Element
       </>
     )
   }
+  // The file is named in the head; show what goes into it.
   if (str('file_path')) {
     const body =
       str('content') ??
       (str('new_string') !== undefined
         ? `- ${str('old_string')}\n+ ${str('new_string')}`
         : undefined)
-    return (
-      <>
-        <div className="mono approval-path">{str('file_path')}</div>
-        {body !== undefined && <pre className="mono approval-code">{body.slice(0, 2000)}</pre>}
-      </>
+    return body !== undefined ? (
+      <pre className="mono approval-code">{body.slice(0, 2000)}</pre>
+    ) : (
+      <></>
     )
   }
   return <pre className="mono approval-code">{JSON.stringify(input, null, 2).slice(0, 2000)}</pre>
@@ -33,17 +33,17 @@ function Preview({ request }: { request: PermissionRequest }): React.JSX.Element
 
 interface Props {
   request: PermissionRequest
+  workdir: string
   onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
 }
 
-export function ApprovalPanel({ request, onDecide }: Props): React.JSX.Element {
+export function ApprovalPanel({ request, workdir, onDecide }: Props): React.JSX.Element {
   return (
     <div className="approval" role="alertdialog" aria-label="Approval required">
       <div className="approval-head">
         <span className="approval-badge">Approval needed</span>
-        <span>
-          {request.agentName} wants to {plainAction(request.toolName)}{' '}
-          <span className="mono muted">({request.toolName})</span>
+        <span title={`${request.toolName} ${String(request.input.file_path ?? '')}`.trim()}>
+          {request.agentName} wants to {describe(request.toolName, request.input, workdir).ask}
         </span>
       </div>
       <Preview request={request} />

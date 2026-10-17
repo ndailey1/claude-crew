@@ -1,20 +1,16 @@
 import type { AgentSnapshot, PermissionDecision, PermissionRequest } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
+import { describe } from './describe'
 import { Popover } from './Popover'
-import { plainAction } from './status'
 
-function toolLabel(tool: string): string {
-  return tool.startsWith('mcp__') ? tool.split('__').pop()! : tool
-}
-
-// One line that says what the tool will touch: the command, file, URL or raw input.
-function preview(request: PermissionRequest): string {
+// Under the description: what it would write or run, if there is more to see.
+function preview(request: PermissionRequest): string | null {
   const input = request.input
-  for (const key of ['command', 'file_path', 'notebook_path', 'url', 'pattern', 'path']) {
+  for (const key of ['content', 'new_string', 'command', 'prompt']) {
     if (typeof input[key] === 'string') return input[key] as string
   }
-  return JSON.stringify(input)
+  return null
 }
 
 interface Props {
@@ -58,11 +54,12 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
           {pending.map(({ agent, permission }) => {
             const request = permission!
             const line = preview(request)
+            const said = describe(request.toolName, request.input, agent.workdir)
             return (
               <li key={request.id} className="inbox-item">
                 <Avatar accent={agent.accent} palette={palette} size={28} />
                 <div className="inbox-main">
-                  <div className="inbox-who">
+                  <div className="inbox-who" title={request.toolName}>
                     <button
                       className="link"
                       onClick={() => onOpen(agent.id)}
@@ -70,14 +67,13 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                     >
                       {request.agentName}
                     </button>{' '}
-                    wants to {plainAction(request.toolName)}{' '}
-                    <span className="inbox-tool" title={request.toolName}>
-                      ({toolLabel(request.toolName)})
-                    </span>
+                    wants to {said.ask}
                   </div>
-                  <div className="inbox-preview mono" title={line}>
-                    {line.slice(0, 300)}
-                  </div>
+                  {line && (
+                    <div className="inbox-preview mono" title={line}>
+                      {line.slice(0, 300)}
+                    </div>
+                  )}
                   <div className="inbox-actions">
                     <button
                       className="primary"

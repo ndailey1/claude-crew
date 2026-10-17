@@ -740,6 +740,9 @@ textarea:focus {
 .comms-session {
   margin-left: auto;
 }
+.comms-actions .feed-details-toggle {
+  padding: 3px 0;
+}
 
 /* Feed */
 .feed {
@@ -845,6 +848,35 @@ textarea:focus {
 .entry.tool summary::-webkit-details-marker {
   display: none;
 }
+.tool-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tool-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tool-raw {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
 .tool-name {
   font: 600 11px var(--ui);
   letter-spacing: 0.02em;
@@ -931,10 +963,6 @@ textarea:focus {
 .approval-desc {
   color: var(--muted);
   font-size: 11px;
-  margin-bottom: 6px;
-}
-.approval-path {
-  color: var(--info);
   margin-bottom: 6px;
 }
 .approval-code {
@@ -1724,10 +1752,6 @@ textarea:focus {
 }
 .inbox-who button.link:hover {
   color: var(--accent);
-}
-.inbox-tool {
-  color: var(--warn);
-  font-weight: 600;
 }
 .inbox-preview {
   padding: 5px 8px;

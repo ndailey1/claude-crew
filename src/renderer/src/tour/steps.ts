@@ -240,7 +240,7 @@ export const STEPS: Step[] = [
     section: 'demo',
     title: 'Your approval',
     say: (c) =>
-      `${designer(c)} wants to save a file called index.html, so they ran to your office to ` +
+      `${designer(c)} wants to create index.html, so they ran to your office to ` +
       'ask. Teammates ask before they change files or run commands.\n' +
       'Click Allow to say yes, just this once.',
     target: () => ['.approval'],
