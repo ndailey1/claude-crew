@@ -57,6 +57,10 @@ const api = {
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
+  platform: process.platform,
+  signIn: () => ipcRenderer.invoke('claude:signIn'),
+  setTitleBar: (color: string, symbolColor: string) =>
+    ipcRenderer.invoke('window:titleBar', color, symbolColor),
   tour: {
     get: () => ipcRenderer.invoke('tour:get'),
     save: (patch: Partial<TourState>) => ipcRenderer.invoke('tour:save', patch),

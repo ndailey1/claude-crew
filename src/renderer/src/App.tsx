@@ -120,6 +120,11 @@ function App(): React.JSX.Element {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    // Windows/Linux draw their window buttons over the top bar; match them to this theme.
+    const css = getComputedStyle(document.documentElement)
+    void window.api
+      .setTitleBar(css.getPropertyValue('--panel').trim(), css.getPropertyValue('--text').trim())
+      .catch(() => undefined)
     try {
       localStorage.setItem(THEME_KEY, theme)
     } catch {

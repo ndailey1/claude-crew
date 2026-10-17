@@ -222,6 +222,10 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   background: linear-gradient(var(--panel), var(--bg));
 }
+/* Windows and Linux: no traffic lights on the left; the window buttons sit over the right end. */
+:root:not([data-platform='darwin']) .topbar {
+  padding: 0 150px 0 14px;
+}
 .brand {
   display: flex;
   align-items: center;

@@ -59,6 +59,12 @@ interface CrewApi {
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
+  /** 'darwin', 'win32' or 'linux' */
+  platform: string
+  /** Opens a terminal window that signs the user in to their Claude account. */
+  signIn(): Promise<void>
+  /** Windows/Linux: colours of the window buttons drawn over the top bar. */
+  setTitleBar(color: string, symbolColor: string): Promise<void>
   tour: {
     get(): Promise<TourState>
     save(patch: Partial<TourState>): Promise<TourState>

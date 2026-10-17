@@ -13,12 +13,21 @@ asarUnpack:
   - resources/**
 win:
   executableName: claude-crew
+  # A zip (unzip, run claude-crew.exe) builds on any Mac; the NSIS installer below needs makensis,
+  # which on Apple Silicon only runs under Rosetta.
+  target:
+    - target: zip
+      arch: [x64]
+  artifactName: ${name}-${version}-windows-${arch}.${ext}
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
   # No Apple Developer certificate: sign ad hoc so the bundle's signature is valid and the app
   # can be opened on another Mac (via Open Anyway) instead of being reported as damaged.
   identity: '-'
@@ -30,7 +39,7 @@ mac:
     - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-mac-${arch}.${ext}
 linux:
   target:
     - AppImage
@@ -41,6 +50,7 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
+afterPack: build/afterPack.cjs
 publish:
   provider: generic
   url: https://example.com/auto-updates

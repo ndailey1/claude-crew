@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
+import { openSignIn } from './claudeBinary'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
 import {
@@ -74,7 +75,14 @@ function createWindow(): void {
     minHeight: 680,
     show: false,
     backgroundColor: '#0d1117',
-    titleBarStyle: 'hiddenInset',
+    // macOS keeps its traffic lights inset in the top bar; Windows and Linux get their own
+    // minimise/maximise/close buttons drawn over the top bar's right end (coloured per theme).
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const }
+      : {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: { color: '#151a2c', symbolColor: '#e4e8f6', height: 52 }
+        }),
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -174,6 +182,13 @@ function registerIpc(): void {
     return result.filePaths[0]
   })
   handle('shell:openPath', (_, path: string) => shell.openPath(path))
+  handle('claude:signIn', () => openSignIn())
+  handle('window:titleBar', (_, color: string, symbolColor: string) => {
+    if (process.platform === 'darwin' || !mainWindow) return
+    const hex = /^#[0-9a-f]{6}$/i
+    if (hex.test(color) && hex.test(symbolColor))
+      mainWindow.setTitleBarOverlay({ color, symbolColor, height: 52 })
+  })
 
   // Guided tour and its demo project (see tour.ts)
   handle('tour:get', () => loadTour())

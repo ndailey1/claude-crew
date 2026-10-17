@@ -337,7 +337,8 @@ export const STEPS: Step[] = [
       host.setTab('comms')
       host.select(c.demo.agentId)
     },
-    choices: () => [
+    choices: (c) => [
+      ...(c.failure?.reason === 'signin' ? [{ label: 'Sign in', action: '@signin' }] : []),
       { label: 'Try again', action: '@retry' },
       { label: 'Skip the demo', action: '@skip-demo' }
     ]

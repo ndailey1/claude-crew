@@ -438,6 +438,9 @@ export function Tour({
       case '@reveal-site':
         void window.api.tour.revealSite()
         return
+      case '@signin':
+        window.api.signIn().catch((err) => setNote(errorText(err)))
+        return
       default:
         go(action)
     }

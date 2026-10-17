@@ -71,8 +71,8 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
   signin: () =>
     "Hmm, Claude Crew can't use your Claude account: you're not signed in yet, or the " +
     'sign-in has expired.\n' +
-    'To sign in, open the Terminal app, type claude, press Return and follow the steps.\n' +
-    'Then come back here and click Try again.',
+    'Click Sign in: a window opens and walks you through signing in with your Claude ' +
+    'account. When it says you are signed in, close it, come back here and click Try again.',
   start: (d) =>
     "Hmm, I couldn't start Claude on this computer. Check that you're online, then click " +
     `Try again.${d ? `\nThe error said: ${firstLine(d)}` : ''}`,

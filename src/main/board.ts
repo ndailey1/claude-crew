@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { isAbsolute, relative } from 'node:path'
+import { isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
 import type { BoardClaim, BoardConflict, BoardState, CrewEvent } from '../shared/types'
@@ -301,7 +301,8 @@ export class Board {
   }
 
   private normalize(agent: BoardAgent, raw: string): string {
-    const r = raw.trim()
+    // Board paths always use "/", so Windows paths compare like everyone else's.
+    const r = (process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw).trim()
     const pr = /^(?:pr[:\s#]*|#)(\d+)$/i.exec(r) ?? /\/pull\/(\d+)/.exec(r)
     if (pr) return `pr:${pr[1]}`
     const branch = /^branch:\s*(.+)$/i.exec(r)
@@ -311,7 +312,7 @@ export class Board {
       for (const base of [agent.workdir, agent.repo]) {
         if (!base) continue
         const rel = relative(base, r)
-        if (!rel.startsWith('..') && !isAbsolute(rel)) return rel || '.'
+        if (!rel.startsWith('..') && !isAbsolute(rel)) return rel.split(sep).join('/') || '.'
       }
       return r.replace(/(.)\/+$/, '$1')
     }
