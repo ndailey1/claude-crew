@@ -1,5 +1,6 @@
 import type { AgentSnapshot, BoardState, HandoffEvent } from '../../../shared/types'
 import type { Palette } from '../world/palette'
+import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { HandoffList } from './HandoffList'
 
@@ -52,7 +53,7 @@ export function BoardPanel({ board, handoffs, crew, palette, tabs }: Props): Rea
           return (
             <div key={agent.id} className="briefing-update done">
               <div className="briefing-who">
-                <Avatar accent={agent.accent} palette={palette} size={28} />
+                <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={28} />
                 <span className="crew-name">{agent.name}</span>
                 {branch && <span className="briefing-status mono">{branch}</span>}
               </div>

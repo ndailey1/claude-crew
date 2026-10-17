@@ -11,6 +11,7 @@ import {
 } from '../../../shared/types'
 import { loadModels } from '../models'
 import type { Palette } from '../world/palette'
+import { lookOf } from '../world/sprites'
 import { ApprovalPanel } from './ApprovalPanel'
 import { Avatar } from './Avatar'
 import { STATUS_LABEL } from './status'
@@ -130,7 +131,7 @@ export function Comms({
       </header>
 
       <div className={`comms-agent status-${agent.status}`}>
-        <Avatar accent={agent.accent} palette={palette} size={40} />
+        <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={40} />
         <div className="comms-id">
           <div className="comms-name">{agent.name}</div>
           <div className="comms-role">

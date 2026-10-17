@@ -1,7 +1,7 @@
 import type { AgentInfo, OfficeLayout, RoomSpec } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
 import { drawText, textWidth } from './font'
-import { bake, EMOTES, SPRITES, type Emote } from './sprites'
+import { bake, EMOTES, FIGURES, lookOf, SPRITES, type Emote } from './sprites'
 import {
   Office,
   stationForTool,
@@ -138,6 +138,12 @@ const DELTA: Record<Dir, [number, number]> = {
 }
 
 const keyOf = (a: WorldAction): string => `${a.kind}|${a.tool ?? ''}|${a.summary ?? ''}`
+
+// Bright fills (yellows, teals) take dark text; the rest take light.
+function isLight(hex: string): boolean {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  return r * 0.299 + g * 0.587 + b * 0.114 > 0.52 * 255
+}
 
 function facingDir(fromX: number, fromY: number, toX: number, toY: number): Dir {
   if (toX > fromX) return 'right'
@@ -1283,8 +1289,9 @@ export class WorldEngine {
   // Characters back to front, each followed by its name tag, so whoever stands in front
   // covers the tags behind them. Tags are placed nearest-first and skipped where they'd
   // overlap one already placed; the CEO's and the selected or hovered character's always
-  // show. The map overview only names people who are doing something, everyone else gets a
-  // dot in their colour.
+  // show. The map overview only names people who are doing something; everyone else gets a
+  // marker in their team's colour, a diamond for managers and a dot for their staff.
+  // Managers' tags are in their own colour, so leads stand out from staff.
   private drawCrowd(sorted: Character[], now: number): void {
     const ctx = this.world
     const pal = this.palette
@@ -1315,21 +1322,23 @@ export class WorldEngine {
       if (tag) {
         const isCeo = c === this.ceo
         const focused = c.id === this.selected || c.id === this.hovered
-        ctx.fillStyle = isCeo ? pal.boss : focused ? pal.brand : pal.shades[3]
+        const lead = !isCeo && !focused && c.info.kind === 'manager'
+        const fill = isCeo ? pal.boss : focused ? pal.brand : lead ? this.colorOf(c) : pal.shades[3]
+        ctx.fillStyle = fill
         ctx.fillRect(tag.x, tag.y, tag.w, 9)
-        drawText(
-          ctx,
-          c.name.toUpperCase(),
-          tag.x + 2,
-          tag.y + 2,
-          isCeo ? pal.shades[3] : pal.shades[0]
-        )
+        const dark = isCeo || (lead && isLight(fill))
+        drawText(ctx, c.name.toUpperCase(), tag.x + 2, tag.y + 2, pal.shades[dark ? 3 : 0])
       } else if (dots.has(c)) {
         const { px, py } = this.spot(c)
-        ctx.fillStyle = pal.shades[3]
-        ctx.fillRect(px + 6, py + 17, 4, 4)
-        ctx.fillStyle = pal.accents[c.accent % pal.accents.length]
-        ctx.fillRect(px + 7, py + 18, 2, 2)
+        if (c.info.kind === 'manager')
+          ctx.drawImage(bake('lead', SPRITES.lead, pal, this.colorOf(c)), px + 5, py + 17)
+        else {
+          const boss = c.info.parentId ? this.chars.get(c.info.parentId) : undefined
+          ctx.fillStyle = pal.shades[3]
+          ctx.fillRect(px + 6, py + 17, 4, 4)
+          ctx.fillStyle = this.colorOf(boss ?? c)
+          ctx.fillRect(px + 7, py + 18, 2, 2)
+        }
       }
     }
 
@@ -1345,22 +1354,28 @@ export class WorldEngine {
     }
   }
 
+  private colorOf(c: Character): string {
+    const pal = this.palette
+    return pal.accents[c.accent % pal.accents.length]
+  }
+
   private drawCharacter(c: Character, now: number): void {
     const ctx = this.world
     const pal = this.palette
     const { px, py } = this.position(c, now)
     const stepping = this.moving(c) && c.progress > 0.2 && c.progress < 0.8
     const isCeo = c === this.ceo
-    const accent = isCeo ? pal.ceo : pal.accents[c.accent % pal.accents.length]
+    const accent = isCeo ? pal.ceo : this.colorOf(c)
+    const look = isCeo ? 'ceo' : lookOf(c.info)
+    const poses = FIGURES[look]
 
     let sprite: HTMLCanvasElement
     if (c.dir === 'down' || c.dir === 'up') {
-      sprite = stepping
-        ? bake(`${c.dir}Step`, SPRITES[`${c.dir}Step`], pal, accent, c.step === 1)
-        : bake(c.dir, SPRITES[c.dir], pal, accent)
+      const pose = stepping ? (`${c.dir}Step${c.step === 1 ? '2' : ''}` as const) : c.dir
+      sprite = bake(`${look}:${pose}`, poses[pose], pal, accent)
     } else {
-      const name = stepping ? 'leftStep' : 'left'
-      sprite = bake(name, SPRITES[name], pal, accent, c.dir === 'right')
+      const pose = stepping ? 'leftStep' : 'left'
+      sprite = bake(`${look}:${pose}`, poses[pose], pal, accent, c.dir === 'right')
     }
     ctx.drawImage(sprite, px, py)
 

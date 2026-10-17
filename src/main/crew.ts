@@ -26,6 +26,7 @@ import {
 } from './review'
 import {
   ACCESS_MODES,
+  LOOKS,
   PERSONALITIES,
   TEAMS,
   EFFORTS,
@@ -42,6 +43,7 @@ import {
   type RuleSuggestion,
   type GitStatus,
   type ImportMode,
+  type LookId,
   type OrgProposal,
   type StaffMember,
   type Effort,
@@ -100,6 +102,7 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
     role: 'Software engineer',
     team: 'engineering',
     accent: 0,
+    look: 'headphones',
     instructions: 'Write, fix and refactor code. Run the tests that cover what you change.'
   },
   {
@@ -108,6 +111,7 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
     role: 'Researcher',
     team: 'research',
     accent: 1,
+    look: 'glasses',
     instructions:
       'Investigate questions by reading code, docs and the web. Report findings with sources.'
   },
@@ -117,6 +121,7 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
     role: 'Product manager',
     team: 'product',
     accent: 2,
+    look: 'cap',
     instructions: 'Turn goals into clear specs, plans and task breakdowns. Prioritise ruthlessly.'
   },
   {
@@ -125,6 +130,7 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
     role: 'Operations engineer',
     team: 'ops',
     accent: 3,
+    look: 'beanie',
     instructions:
       'Handle builds, deploys, scripts and infrastructure. Be careful with anything irreversible.'
   },
@@ -134,6 +140,7 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
     role: 'Designer',
     team: 'design',
     accent: 4,
+    look: 'beret',
     instructions: 'Own UI, copy and visual polish. Keep things consistent and accessible.'
   }
 ]
@@ -159,12 +166,40 @@ const DEMO_AGENT = {
   caps: { taskTurns: 12, taskUsd: 0.5, dayUsd: 2 }
 } satisfies Partial<StoredAgent>
 
+// A look none of `others` wears yet: the default crew's own look for its members, otherwise
+// one picked by the id, so the same agent gets the same look every time. With more managers
+// than looks, some have to share.
+function autoLook(id: string, others: { look?: LookId }[]): LookId {
+  const worn = new Set(others.map((a) => a.look))
+  const start = [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7) % LOOKS.length
+  const order = [
+    DEFAULT_CREW.find((a) => a.id === id)?.look,
+    ...LOOKS.map((_, i) => LOOKS[(start + i) % LOOKS.length].id)
+  ]
+  return order.find((look) => look && !worn.has(look)) ?? LOOKS[start].id
+}
+
+const isLook = (value: unknown): value is LookId => LOOKS.some((l) => l.id === value)
+
+// Crews saved before looks existed (or with an unknown one) get the automatic pick, around
+// the looks already chosen.
+function withLooks(agents: StoredAgent[]): StoredAgent[] {
+  const done = agents.filter((a) => isLook(a.look))
+  for (const a of agents)
+    if (!isLook(a.look)) {
+      a.look = autoLook(a.id, done)
+      done.push(a)
+    }
+  return agents
+}
+
 function settingsOf(a: StoredAgent): AgentSettings {
   return {
     name: a.name,
     role: a.role,
     team: a.team,
     accent: a.accent,
+    look: a.look,
     purpose: a.purpose,
     instructions: a.instructions,
     model: a.model,
@@ -361,6 +396,7 @@ export class Crew {
     }
     const kept = mode === 'replace' ? [] : this.agents
     let accent = kept.reduce((m, a) => Math.max(m, a.accent + 1), 0)
+    const worn: { look: LookId }[] = [...kept]
     const taken = new Set(kept.map((a) => a.id))
     // Skip ids whose worktree folder already exists (e.g. a replaced agent's), so none is reused.
     const free = (id: string): boolean =>
@@ -369,6 +405,8 @@ export class Crew {
       let id = slug(m.name)
       for (let i = 2; !free(id); i++) id = `${slug(m.name)}-${i}`
       taken.add(id)
+      const look = autoLook(id, worn)
+      worn.push({ look })
       const scope = m.scope.length ? `You own these parts of the repo: ${m.scope.join(', ')}.` : ''
       return {
         ...SETTING_DEFAULTS,
@@ -377,6 +415,7 @@ export class Crew {
         role: m.role,
         team: m.team,
         accent: accent++,
+        look,
         purpose: m.purpose,
         instructions: [scope, m.instructions].filter(Boolean).join(' '),
         repo: root,
@@ -440,6 +479,7 @@ export class Crew {
     next.name = next.name.trim().slice(0, 12)
     if (!next.name) throw new Error('Agent needs a name')
     if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
+    if (!isLook(next.look)) throw new Error('Unknown look')
     if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
     if (!PERSONALITIES.some((p) => p.id === next.personality))
       throw new Error('Unknown personality')
@@ -803,6 +843,7 @@ export class Crew {
         agentId: a.id,
         name: a.name,
         accent: a.accent,
+        look: a.look,
         status: 'waiting',
         text: ''
       }))
@@ -871,6 +912,7 @@ export class Crew {
       role: input.role.trim() || 'Generalist',
       team: input.team,
       accent: this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
+      look: autoLook(id, this.agents),
       instructions: input.instructions.trim(),
       workdir: this.defaultWorkdir(id),
       ...SETTING_DEFAULTS
@@ -900,6 +942,7 @@ export class Crew {
       ...DEMO_AGENT,
       id,
       accent: existing?.accent ?? this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
+      look: existing?.look ?? autoLook(id, this.agents),
       repo: withGit ? dir : null,
       workdir: dir,
       staff: [],
@@ -964,6 +1007,7 @@ export class Crew {
       role: a.role,
       team: a.team,
       accent: a.accent,
+      look: a.look,
       workdir: a.workdir,
       model: a.model,
       access: a.access,
@@ -1101,7 +1145,7 @@ export class Crew {
         raw = readFileSync(this.file, 'utf8')
         const stored = JSON.parse(raw) as StoredAgent[]
         if (!Array.isArray(stored)) throw new Error('not a list of agents')
-        if (stored.length) return stored.map((a) => ({ ...SETTING_DEFAULTS, ...a }))
+        if (stored.length) return withLooks(stored.map((a) => ({ ...SETTING_DEFAULTS, ...a })))
       } catch (err) {
         // Never overwrite a roster we couldn't read: keep a copy and run the default crew
         // in memory, so crew.json is only replaced once the user changes something.
