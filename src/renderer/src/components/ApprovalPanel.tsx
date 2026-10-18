@@ -1,4 +1,6 @@
 import type { PermissionDecision, PermissionRequest, RuleSuggestion } from '../../../shared/types'
+import type { Palette } from '../world/palette'
+import { Avatar } from './Avatar'
 import { describe } from './describe'
 import { AlwaysAllow } from './RuleOffer'
 
@@ -35,11 +37,28 @@ interface Props {
   request: PermissionRequest
   workdir: string
   onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
+  // The CEO's line about the request (see ceo.ts), with the palette to draw its face.
+  framing?: string | null
+  palette?: Palette
 }
 
-export function ApprovalPanel({ request, workdir, onDecide }: Props): React.JSX.Element {
+export function ApprovalPanel({
+  request,
+  workdir,
+  onDecide,
+  framing,
+  palette
+}: Props): React.JSX.Element {
   return (
     <div className="approval" role="alertdialog" aria-label="Approval required">
+      {framing && palette && (
+        <div className="ceo-note">
+          <Avatar accent={0} look="ceo" palette={palette} size={22} />
+          <span>
+            <strong>CEO:</strong> {framing}
+          </span>
+        </div>
+      )}
       <div className="approval-head">
         <span className="approval-badge">Approval needed</span>
         <span title={`${request.toolName} ${String(request.input.file_path ?? '')}`.trim()}>

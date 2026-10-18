@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { AwayItem, AwayState } from '../../../shared/types'
+import type { Palette } from '../world/palette'
+import { Avatar } from './Avatar'
 import { clock, errorText } from './fmt'
 
 // Top-bar switch. While away: rules still allow, everything else is denied, work keeps going.
@@ -56,8 +58,15 @@ function Group({
   )
 }
 
-// "While you were away": shown after away mode is turned off, until dismissed.
-export function AwayDigest({ away }: { away: AwayState }): React.JSX.Element | null {
+// "While you were away": shown after away mode is turned off, until dismissed. The CEO's
+// summary comes first; the details follow.
+export function AwayDigest({
+  away,
+  palette
+}: {
+  away: AwayState
+  palette: Palette
+}): React.JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
   const digest = away.digest
   if (!digest || away.on) return null
@@ -84,7 +93,22 @@ export function AwayDigest({ away }: { away: AwayState }): React.JSX.Element | n
           </span>
         </header>
         <div className="digest-body">
-          {digest.items.length === 0 && <p className="hint">Nothing happened. All quiet.</p>}
+          {digest.items.length > 0 && digest.headline !== null && (
+            <div className="ceo-note digest-headline">
+              <Avatar accent={0} look="ceo" palette={palette} size={28} />
+              <span>
+                <strong>CEO:</strong>{' '}
+                {digest.headline === undefined ? (
+                  <span className="hint">Writing you a summary…</span>
+                ) : (
+                  digest.headline
+                )}
+              </span>
+            </div>
+          )}
+          {digest.items.length === 0 && (
+            <p className="hint">Nothing happened while you were out. All quiet.</p>
+          )}
           <Group
             title="Denied requests"
             items={of('denied')}

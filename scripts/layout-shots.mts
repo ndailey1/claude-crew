@@ -64,7 +64,7 @@ await page.mouse.click(hx, hy)
 await page.waitForTimeout(1500)
 await page.screenshot({ path: `${shots}/l4-room.png` })
 
-await page.click('.seg button:text-is("Play as CEO")')
+await page.click('.seg button:text-is("Walk the office")')
 await page.waitForTimeout(1500)
 await page.screenshot({ path: `${shots}/l5-play.png` })
 

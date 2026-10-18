@@ -1077,7 +1077,8 @@ textarea:focus {
   background: var(--panel-2);
 }
 
-/* CEO roster row: a divider sets it apart from the crew. */
+/* Roster: you (the Owner) and the CEO come first; a divider under the CEO sets them apart
+   from the managers. */
 .ceo-row {
   position: relative;
   margin-bottom: 11px;
@@ -1090,11 +1091,52 @@ textarea:focus {
   bottom: -6px;
   border-bottom: 1px solid var(--border);
 }
-.ceo-row .crew-status {
+.owner-row .crew-status {
   color: var(--muted);
 }
-.ceo-row.on .crew-status {
+.owner-row.on .crew-status {
   color: var(--ok);
+}
+
+/* The CEO's one-liner about an approval, a digest or a briefing. */
+.ceo-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.ceo-note .avatar {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.ceo-note strong {
+  color: var(--accent);
+}
+.digest-headline {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  font-size: 13px;
+}
+.inbox-ceo {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.inbox-ceo .avatar {
+  flex-shrink: 0;
+}
+.briefing-update.headline {
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
 }
 
 /* Briefing */

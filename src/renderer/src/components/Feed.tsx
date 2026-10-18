@@ -26,6 +26,8 @@ const ICONS: Record<ToolIcon, string> = {
   claim: 'M3.5 14.5v-13 M3.5 2.5H12l-2 3 2 3H3.5',
   release: 'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z M5 8.2l2 2 4-4.2',
   board: 'M2 2.5h12v9H2z M5 14.5l3-3 3 3',
+  crew: 'M5 6.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M11 6.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M1.5 13c.3-2.4 1.6-3.5 3.5-3.5s3.2 1.1 3.5 3.5 M7.5 13c.3-2.4 1.6-3.5 3.5-3.5s3.2 1.1 3.5 3.5',
+  delegate: 'M3 3.5h5v5H3z M8 6h3.5 M11.5 4l2.5 2-2.5 2 M5.5 8.5v4 M3 12.5h5',
   tool: 'M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M8 1.5v2 M8 12.5v2 M1.5 8h2 M12.5 8h2 M3.4 3.4l1.4 1.4 M11.2 11.2l1.4 1.4 M3.4 12.6l1.4-1.4 M11.2 4.8l1.4-1.4'
 }
 
@@ -88,9 +90,11 @@ interface Props {
   workdir: string
   // Show crew-board bookkeeping and each step's raw tool name and input.
   details: boolean
+  // What to say while there is nothing to show yet.
+  empty?: string
 }
 
-export function Feed({ log, name, workdir, details }: Props): React.JSX.Element {
+export function Feed({ log, name, workdir, details, empty }: Props): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
   const atBottom = useRef(true)
@@ -111,7 +115,7 @@ export function Feed({ log, name, workdir, details }: Props): React.JSX.Element 
     return (
       <div className="feed empty">
         <p>No activity yet.</p>
-        <p className="hint">Give {name} a task below to get started.</p>
+        <p className="hint">{empty ?? `Give ${name} a task below to get started.`}</p>
       </div>
     )
   }

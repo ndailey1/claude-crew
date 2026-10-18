@@ -32,7 +32,9 @@ export interface Palette {
   rack: string
   pcBody: string
   grass: string
+  // The CEO's and the Owner's sprite colours.
   ceo: string
+  owner: string
   pongTable: string
   brand: string
   brandDark: string
@@ -82,6 +84,7 @@ function fourShade(name: string, s: [string, string, string, string]): Palette {
     pcBody: s[1],
     grass: s[1],
     ceo: s[3],
+    owner: s[1],
     pongTable: s[2],
     brand: s[2],
     brandDark: s[3],
@@ -130,6 +133,7 @@ export const PALETTES: Palette[] = [
     pcBody: '#d8dde3',
     grass: '#8fd16f',
     ceo: '#30344d',
+    owner: '#d97757',
     pongTable: '#2f8f5b',
     brand: '#d97757',
     brandDark: '#8a4a33',

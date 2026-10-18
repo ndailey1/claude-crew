@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type {
-  AgentSnapshot,
-  AwayState,
-  DemoAnswers,
-  DemoInfo,
-  LogEntry,
-  RateLimit,
-  TourState
+import {
+  CEO_ID,
+  type AgentSnapshot,
+  type AwayState,
+  type DemoAnswers,
+  type DemoInfo,
+  type LogEntry,
+  type RateLimit,
+  type TourState
 } from '../../../shared/types'
 import { ReviewPanel } from '../components/ReviewPanel'
 import { errorText } from '../components/fmt'
-import { CEO_ID } from '../world/engine'
 import type { Palette } from '../world/palette'
 import { paginate } from '../world/text'
 import { COLOURS, GIT_BASH, classify, commitMessage, type DemoWatch, type Failure } from './demo'
@@ -20,10 +20,10 @@ import { Spotlight } from './Spotlight'
 import { STEPS, resumeStep, stepIndex, type Step, type TourCtx, type TourHost } from './steps'
 import './tour.css'
 
-// The guided tour: the CEO walks around the office and explains the app in the map's
-// Pokémon-style text box, while the spotlight shows what they're talking about. The middle of
-// the tour is a hands-on demo: the user gives a Web Designer a task, approves its request and
-// opens the website it made.
+// The guided tour: the CEO (an AI teammate) walks around the office and explains the app in
+// the map's Pokémon-style text box, while the spotlight shows what it's talking about. The
+// middle of the tour is a hands-on demo: the user asks the CEO for a website, the CEO hands
+// the job to a Web Designer, the user approves the Designer's request and opens the website.
 
 const TYPE_MS = 22
 const BOX_MAX_W = 760
@@ -232,7 +232,8 @@ export function Tour({
 
   // ---- What the steps can see ----
   const demoAgent = (demo && crew.find((a) => a.agent.id === demo.agentId)) || null
-  const others = crew.filter((a) => a.agent.id !== demo?.agentId)
+  const ceo = crew.find((a) => a.agent.id === CEO_ID) ?? null
+  const others = crew.filter((a) => a.agent.id !== demo?.agentId && a.agent.id !== CEO_ID)
   const sample = others.find((a) => a.agent.id === selectedId) ?? others[0] ?? null
   const [pickId, setPickId] = useState<string | null>(
     () =>
@@ -254,12 +255,19 @@ export function Tour({
     pick
   }
 
-  // ---- The demo task, watched from the demo teammate's log ----
+  // ---- The demo, watched from the CEO's and the demo teammate's logs ----
+  const ceoLog = ceo?.log ?? NO_LOG
+  const ceoTaskAt = since ? ceoLog.findIndex((e) => e.kind === 'task' && e.ts >= since) : -1
+  const sent = ceoTaskAt >= 0
   const log = demoAgent?.log ?? NO_LOG
   const taskAt = since ? log.findIndex((e) => e.kind === 'task' && e.ts >= since) : -1
   const started = taskAt >= 0
-  const ended = started && !demoAgent?.agent.running
+  // The CEO's turn is over once it stops running after taking the request.
+  const ceoDone = sent && !ceo?.agent.running
+  const ended = started ? !demoAgent?.agent.running : ceoDone
   const watch: DemoWatch = {
+    sent,
+    ceoDone,
     started,
     pending: !!demoAgent?.permission,
     outcome: ended ? outcome : null,
@@ -317,12 +325,12 @@ export function Tour({
   // Latest values for callbacks, effects and the key handler.
   const ctxRef = useRef(ctx)
   const curRef = useRef(cur)
-  const logRef = useRef({ log, taskAt, rateLimit })
+  const logRef = useRef({ log, taskAt, ceoLog, ceoTaskAt, started, rateLimit })
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   useEffect(() => {
     ctxRef.current = ctx
     curRef.current = cur
-    logRef.current = { log, taskAt, rateLimit }
+    logRef.current = { log, taskAt, ceoLog, ceoTaskAt, started, rateLimit }
   })
 
   // ---- Resuming: work out the step once the website's state is known ----
@@ -356,7 +364,7 @@ export function Tour({
     }
     if (next === 'roster') {
       const c = ctxRef.current
-      const list = c.crew.filter((a) => a.agent.id !== c.demo?.agentId)
+      const list = c.crew.filter((a) => a.agent.id !== c.demo?.agentId && a.agent.id !== CEO_ID)
       setPickId(
         (
           list.find((a) => a.agent.id === 'designer' && a.agent.id !== c.selectedId) ??
@@ -463,6 +471,7 @@ export function Tour({
   const canBack = !!back && stepOf(back).section === step?.section
 
   // Entering a step: put the app in the right state, move the camera and remember progress.
+  // A { room } camera walks the CEO's character there and follows it.
   const stepId = cur?.id ?? null
   useEffect(() => {
     if (!stepId) return
@@ -473,23 +482,33 @@ export function Tour({
     if (cam && 'room' in cam) {
       host.guide(cam.room)
       host.setView({ mode: 'agent', id: CEO_ID })
-    } else if (cam && 'follow' in cam) host.setView({ mode: 'agent', id: cam.follow })
-    else if (cam) host.setView({ mode: 'map' })
+    } else if (cam && 'follow' in cam) {
+      host.guide(null)
+      host.setView({ mode: 'agent', id: cam.follow })
+    } else if (cam) {
+      host.guide(null)
+      host.setView({ mode: 'map' })
+    }
     void window.api.tour.save({ step: stepId })
   }, [stepId, host])
 
-  // The demo task ended: did it make the website? (index.html written during this task)
+  // The demo ended: did it make the website? (index.html written during the Designer's task).
+  // If the CEO's turn ended without a hand-over, that turn is what went wrong.
   useEffect(() => {
     if (!ended || outcome) return
     let alive = true
-    const { log: entries, taskAt: from, rateLimit: limit } = logRef.current
+    const r = logRef.current
+    const [entries, from, stage] = r.started
+      ? ([r.log, r.taskAt, 'designer'] as const)
+      : ([r.ceoLog, r.ceoTaskAt, 'ceo'] as const)
     const startedAt = entries[from]?.ts ?? 0
     void window.api.tour.site().then((site) => {
       if (!alive) return
       const result = classify(
         entries.slice(from),
-        site.exists && site.modified >= startedAt - 2000,
-        limit
+        stage === 'designer' && site.exists && site.modified >= startedAt - 2000,
+        r.rateLimit,
+        stage
       )
       if (result === 'ok') setOutcome('ok')
       else {

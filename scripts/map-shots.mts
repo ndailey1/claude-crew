@@ -173,7 +173,7 @@ for (let i = 0; i < 60; i++) {
 }
 console.log('follow cuts in 6s of flapping:', cuts)
 
-await seg('Play as CEO')
+await seg('Walk the office')
 await page.waitForTimeout(1500)
 await shot('3-play')
 // The composer may hold focus; walking keys only reach the map when nothing else does.

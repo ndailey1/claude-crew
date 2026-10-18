@@ -11,7 +11,7 @@ import {
   type StoredSession,
   type TaskOutcome
 } from './agent'
-import { Board, writeJson } from './board'
+import { Board, writeJson, type BoardAgent } from './board'
 import {
   addCrew,
   cleanName,
@@ -36,6 +36,7 @@ import {
 } from './review'
 import {
   ACCESS_MODES,
+  CEO_ID,
   LOOKS,
   PERSONALITIES,
   TEAMS,
@@ -43,8 +44,10 @@ import {
   MAX_STAFF,
   type AgentPolicy,
   type AgentSettings,
+  type AwayDigest,
   type AwayItem,
   type AwayState,
+  type BriefingUpdate,
   type CommandOutput,
   type HandoffEvent,
   type HandoffSpec,
@@ -88,6 +91,9 @@ const emptyRuntime = (): Runtime => ({
 
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
 export const MAX_HANDOFF_DEPTH = 3
+// The CEO may hand out this many tasks for one request of the Owner's (follow-ups included),
+// so a report that leads to another delegation can't go round for ever.
+export const MAX_DELEGATIONS = 6
 const MAX_HANDOFF_EVENTS = 30
 const MAX_AWAY_ITEMS = 200
 const SAVE_DELAY_MS = 1000
@@ -101,6 +107,15 @@ const policyOf = (a: StoredAgent): AgentPolicy => ({
 
 const clip = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text
+const usd = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
+const firstLine = (text: string, max: number): string =>
+  clip(
+    text
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? '',
+    max
+  )
 
 const SETTING_DEFAULTS = {
   purpose: '',
@@ -162,14 +177,43 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
   }
 ]
 
+// The CEO: an AI agent every crew has, which takes the Owner's requests, hands the work to the
+// managers through the crew tools (it has no file or shell tools of its own) and reports back.
+// A fast model at low effort keeps the routing cheap; the Owner can change the model,
+// instructions, personality and budget in Config, but can't remove the CEO.
+const CEO_AGENT = {
+  id: CEO_ID,
+  name: 'CEO',
+  role: 'Chief Executive Officer',
+  team: 'product',
+  accent: 5,
+  look: 'tophat',
+  purpose:
+    'Run the crew for the Owner: take their requests, hand the work to the right managers ' +
+    'and report back in plain words.',
+  instructions:
+    'Match each piece of work to the manager whose role fits it best, and split a request ' +
+    'across managers only when it clearly has separate parts. Keep the Owner informed without ' +
+    'jargon.',
+  model: 'haiku',
+  access: 'default',
+  blockedTools: [],
+  personality: 'balanced',
+  repo: null,
+  staff: [],
+  caps: { taskTurns: 15, taskUsd: 0.5, dayUsd: null },
+  rules: [],
+  handoffs: []
+} satisfies Omit<StoredAgent, 'workdir'>
+
 // The guided tour's demo teammate. Fixed settings keep the demo quick, cheap and the same for
-// everyone: a fast model, a small budget, and "Ask the CEO" access with shell, web and helper
+// everyone: a fast model, a small budget, and "Ask first" access with shell, web and helper
 // tools blocked, so saving the website file is the one thing it has to ask about.
 const DEMO_AGENT = {
   name: 'Web Designer',
   role: 'Website builder',
   team: 'design',
-  purpose: 'Build a one-page personal website for the CEO.',
+  purpose: 'Build a one-page personal website for the Owner.',
   instructions:
     'You build tiny one-page websites for people trying Claude Crew for the first time. Work ' +
     'only in your folder. Make exactly one file, index.html, with the Write tool: a complete, ' +
@@ -209,6 +253,8 @@ function withLooks(agents: StoredAgent[]): StoredAgent[] {
     }
   return agents
 }
+
+const isCeo = (a: { id: string }): boolean => a.id === CEO_ID
 
 function settingsOf(a: StoredAgent): AgentSettings {
   return {
@@ -258,12 +304,35 @@ function cleanStaff(list: StaffMember[]): StaffMember[] {
 }
 
 function persona(a: StoredAgent): string {
-  const team = TEAMS.find((t) => t.id === a.team)?.name ?? a.team
   const style = PERSONALITIES.find((p) => p.id === a.personality)?.prompt ?? ''
+  if (isCeo(a))
+    return [
+      `You are "${a.name}", the ${a.role} of a Claude Crew: a team of AI agents run from a desktop dashboard.`,
+      'The Owner (the user) is your boss and you are their single point of contact. You do no ' +
+        'hands-on work yourself (you have no file, shell or web tools): you run the crew.',
+      'When the Owner asks for something: use list_crew if you need to see who is free and what ' +
+        'they do; hand the work to the best manager with delegate, one call per manager, passing ' +
+        "the Owner's wording on faithfully (names, colours, file names, constraints) with any " +
+        'context they need; if the Owner names a teammate, delegate to that teammate. Then reply ' +
+        'to the Owner in two or three plain sentences saying who is doing what, and end your ' +
+        "turn. Don't wait or poll: the result reaches you in your notes and you are woken to report it.",
+      'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
+        'what got done, anything that needs their attention, and what it cost. Only delegate ' +
+        "again if the Owner's request still needs more work.",
+      'Keep every message short and free of jargon; the Owner may be new to AI tools. Never ' +
+        'claim to have done work yourself. Risky actions are approved by the Owner, not by you.',
+      a.purpose && `Your purpose: ${a.purpose}`,
+      a.instructions,
+      style
+    ]
+      .filter(Boolean)
+      .join(' ')
+  const team = TEAMS.find((t) => t.id === a.team)?.name ?? a.team
   return [
     `You are "${a.name}", the ${a.role} on the ${team} team of a Claude Crew — a team of agents managed from a desktop dashboard.`,
-    'The CEO (the user) is your boss and the top of the chain of command; you report to them.',
-    'The CEO watches your progress live and approves risky actions from the dashboard.',
+    'The Owner (the user) is in charge; the CEO, an AI teammate, hands out most of the work on ' +
+      'their behalf. Whoever gave you a task gets your final summary, so write it for them.',
+    'The Owner watches your progress live and approves risky actions from the dashboard.',
     'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
     a.purpose && `Your purpose: ${a.purpose}`,
     a.staff.length > 0 &&
@@ -296,6 +365,8 @@ export class Crew {
   private frozen = false
   // The saved crews; the active one's files are the ones above (see crews.ts).
   private crews: CrewIndex
+  // Delegations made so far per request of the Owner's (see MAX_DELEGATIONS).
+  private delegations = new Map<string, number>()
 
   constructor(private emit: (event: CrewEvent) => void) {
     this.crews = loadIndex()
@@ -307,18 +378,30 @@ export class Crew {
     this.sessions = new Map()
     this.runtime = emptyRuntime()
     this.briefing = null
+    this.delegations = new Map()
     this.board = new Board(
       join(app.getPath('userData'), 'board.json'),
-      () => this.agents.map((a) => ({ id: a.id, name: a.name, workdir: a.workdir, repo: a.repo })),
+      () =>
+        this.agents.map((a) => ({
+          id: a.id,
+          name: a.name,
+          workdir: a.workdir,
+          repo: a.repo,
+          ceo: isCeo(a)
+        })),
       this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
-        wake: (id, prompt) => {
+        wake: (id, task) => {
           const s = this.sessions.get(id)
           if (!s || s.busy || s.paused) return false
-          s.enqueue({ prompt, source: 'dm' })
+          // Every task of the CEO's belongs to a request, so delegations can be counted.
+          const request = task.request ?? (isCeo({ id }) ? randomUUID() : undefined)
+          s.enqueue({ ...task, request, source: 'dm' })
           return true
-        }
+        },
+        crewReport: () => this.crewReport(),
+        delegate: (from, manager, task, context) => this.delegate(from, manager, task, context)
       }
     )
     this.loadRuntime()
@@ -359,10 +442,15 @@ export class Crew {
     this.emit({ type: 'layout', layout: this.layout })
   }
 
+  // The CEO has the CEO Office; the managers get the private offices.
   private generate(): OfficeLayout {
     return generateHQ(
-      this.agents.map((a) => ({ id: a.id, name: a.name, team: a.team, staff: a.staff.length }))
+      this.managers().map((a) => ({ id: a.id, name: a.name, team: a.team, staff: a.staff.length }))
     )
+  }
+
+  private managers(): StoredAgent[] {
+    return this.agents.filter((a) => !isCeo(a))
   }
 
   // Keeps an auto-generated HQ in step with the roster (hires, team moves, staff changes).
@@ -486,6 +574,10 @@ export class Crew {
     if (!agent) throw new Error(`Unknown agent: ${id}`)
     const settings = { ...patch } as Partial<StoredAgent>
     for (const key of POLICY_KEYS) delete settings[key]
+    // The CEO has no workspace, team room, look, staff or access mode of its own to change.
+    if (isCeo(agent))
+      for (const key of ['repo', 'team', 'look', 'staff', 'access', 'blockedTools'] as const)
+        delete settings[key]
     const next: StoredAgent = { ...agent, ...settings, id, workdir: agent.workdir }
     next.staff = cleanStaff(next.staff)
     next.name = next.name.trim().slice(0, 12)
@@ -582,7 +674,7 @@ export class Crew {
         return {
           id: c.id,
           name: c.name,
-          managers: agents.length,
+          managers: agents.filter((a) => !isCeo(a)).length,
           projects: [...new Set(agents.flatMap((a) => (a.repo ? [basename(a.repo)] : [])))]
         }
       })
@@ -649,17 +741,20 @@ export class Crew {
       .flatMap((c) => this.savedAgents(c.id))
   }
 
+  // Who a finished task can be handed to (the CEO gets results through delegation instead).
   names(): { id: string; name: string }[] {
-    return this.agents.map((a) => ({ id: a.id, name: a.name }))
+    return this.managers().map((a) => ({ id: a.id, name: a.name }))
   }
 
+  // A request from the Owner. To the CEO: a new request it can delegate for, at low effort
+  // unless asked otherwise. To a manager directly: the CEO is told, so it stays in the loop.
   run(id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null): number {
     if (!prompt.trim()) throw new Error('Empty request')
     if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
     let spec: HandoffSpec | null = null
     if (handoff?.to) {
       if (handoff.to === id) throw new Error("An agent can't hand off to itself")
-      if (!this.agents.some((a) => a.id === handoff.to))
+      if (!this.managers().some((a) => a.id === handoff.to))
         throw new Error('Hand-off to an unknown agent')
       spec = {
         to: handoff.to,
@@ -668,7 +763,100 @@ export class Crew {
           .slice(0, 1000)
       }
     }
-    return this.session(id).enqueue({ prompt: prompt.trim(), effort, source: 'ceo', handoff: spec })
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent) throw new Error(`Unknown agent: ${id}`)
+    if (isCeo(agent))
+      return this.session(id).enqueue({
+        prompt: prompt.trim(),
+        effort: effort ?? 'low',
+        source: 'owner',
+        request: randomUUID()
+      })
+    const pos = this.session(id).enqueue({
+      prompt: prompt.trim(),
+      effort,
+      source: 'owner',
+      handoff: spec
+    })
+    if (this.sessions.has(CEO_ID))
+      this.board.deliver(
+        CEO_ID,
+        `The Owner asked ${agent.name} directly: "${clip(prompt.trim(), 300)}"${pos ? ' (queued)' : ''}.`
+      )
+    return pos
+  }
+
+  // ---- The CEO's delegation ----
+
+  // list_crew: the managers, what they do and what they are up to.
+  private crewReport(): string {
+    const lines = this.managers().map((a) => {
+      const snap = this.session(a.id).snapshot()
+      const info = snap.agent
+      const task = [...snap.log].reverse().find((e) => e.kind === 'task')
+      const state = info.paused
+        ? `queue paused (${info.paused.toLowerCase()})`
+        : info.running
+          ? `${info.status === 'waiting_approval' ? "waiting for the Owner's approval" : 'working'}` +
+            (task ? ` on "${firstLine(task.text, 120)}"` : '')
+          : 'free'
+      const team = TEAMS.find((t) => t.id === a.team)?.name ?? a.team
+      const staff = a.staff.length ? `; staff: ${a.staff.map((m) => m.name).join(', ')}` : ''
+      const queued = info.queued ? `; ${info.queued} task(s) queued` : ''
+      const spent = snap.usage.today.costUsd ? `; spent today ${usd(snap.usage.today.costUsd)}` : ''
+      const purpose = a.purpose ? ` Purpose: ${clip(a.purpose, 160)}` : ''
+      return `- ${a.name} (${a.role}, ${team}${staff}): ${state}${queued}${spent}.${purpose}`
+    })
+    return lines.length
+      ? lines.join('\n')
+      : 'The crew has no managers yet; ask the Owner to hire some.'
+  }
+
+  // delegate: the CEO hands a task to a manager on the Owner's behalf. Loops are kept out:
+  // only the CEO has the tool, it can't delegate to itself, and each request of the Owner's
+  // allows MAX_DELEGATIONS in all.
+  private delegate(from: BoardAgent, manager: string, task: string, context: string): string {
+    if (!from.ceo) return 'Only the CEO delegates; do the work yourself or message_agent them.'
+    if (!task) return 'Not delegated: the task was empty.'
+    const key = manager.trim().toLowerCase()
+    const target = this.managers().find(
+      (a) =>
+        a.name.toLowerCase() === key ||
+        a.id === key ||
+        a.name.toLowerCase() === key.replace(/^the /, '')
+    )
+    if (!target) {
+      if (key === from.name.toLowerCase() || key === from.id || key === 'ceo')
+        return "That is you. You don't do hands-on work: pick a manager (see list_crew)."
+      return `No manager named "${manager}". Managers: ${
+        this.managers()
+          .map((a) => a.name)
+          .join(', ') || 'none'
+      }.`
+    }
+    const request = this.session(from.id).runningTask?.request ?? 'unknown'
+    const count = this.delegations.get(request) ?? 0
+    if (count >= MAX_DELEGATIONS)
+      return (
+        `Not delegated: you have already handed out ${MAX_DELEGATIONS} tasks for this request of ` +
+        "the Owner's. Report to the Owner instead, and let them decide what's next."
+      )
+    this.delegations.set(request, count + 1)
+    const prompt = [task, context && `Context from the CEO: ${context}`]
+      .filter(Boolean)
+      .join('\n\n')
+    const session = this.session(target.id)
+    const pos = session.enqueue({ prompt, source: 'delegated', from: from.name, request })
+    const paused = session.paused ? session.snapshot().agent.paused : null
+    const where = pos
+      ? paused
+        ? `queued (position ${pos}); their queue is paused: ${paused.toLowerCase()}, so the Owner has to resume it`
+        : `queued behind their current work (position ${pos})`
+      : 'they have started'
+    return (
+      `Delegated to ${target.name}: ${where}. Their result reaches you in your notes when they ` +
+      "finish and you'll be woken to report it. Tell the Owner what's in motion and end your turn."
+    )
   }
 
   resumeQueue(id: string): void {
@@ -712,6 +900,7 @@ export class Crew {
   private taskEnded(id: string, task: QueuedTask, outcome: TaskOutcome): void {
     const source = this.agents.find((a) => a.id === id)
     if (!source) return
+    this.reportToCeo(source, task, outcome)
     if (this.runtime.away.on && task.source !== 'dm')
       this.addAwayItem({
         kind: 'task',
@@ -720,7 +909,8 @@ export class Crew {
         agentId: id,
         agentName: source.name,
         ok: outcome.ok,
-        text: clip(outcome.text.replace(/\s+/g, ' ').trim() || task.prompt, 300)
+        text: clip(outcome.text.replace(/\s+/g, ' ').trim() || task.prompt, 300),
+        task: firstLine(task.prompt, 160)
       })
     if (!outcome.ok) return
     // The one-off hand-off chosen with the task, then the standing ones (not for quick DM replies).
@@ -796,6 +986,38 @@ export class Crew {
     this.emit({ type: 'handoffs', handoffs: this.runtime.handoffs })
   }
 
+  // A delegated task's result goes back to the CEO, which is woken to tell the Owner. A task
+  // the Owner gave a manager directly is only noted, for the CEO's next turn.
+  private reportToCeo(source: StoredAgent, task: QueuedTask, outcome: TaskOutcome): void {
+    if (isCeo(source) || !this.sessions.has(CEO_ID)) return
+    const summary = clip(outcome.text.replace(/\s+/g, ' ').trim() || '(no summary)', 3000)
+    const result = outcome.ok ? 'finished' : 'FAILED'
+    if (task.source === 'delegated') {
+      const cost = outcome.usage
+        ? ` (cost ${usd(outcome.usage.costUsd)}, ${outcome.usage.turns} turn${outcome.usage.turns === 1 ? '' : 's'})`
+        : ''
+      this.board.deliver(
+        CEO_ID,
+        `${source.name} ${result} the task you delegated${cost}: "${clip(task.prompt, 300)}". ` +
+          `Their summary: ${summary}`,
+        {
+          prompt:
+            'That is the report above. Tell the Owner how it went in two to four plain ' +
+            'sentences: what got done, anything that needs their attention, and the cost from the ' +
+            "report. If the Owner's request still needs more work, delegate the next step; " +
+            "otherwise don't start anything new.",
+          from: source.name,
+          display: `${source.name} reported back${outcome.ok ? '' : ' (failed)'}: ${clip(firstLine(outcome.text, 200) || task.prompt, 200)}`,
+          request: task.request
+        }
+      )
+    } else if (task.source === 'owner')
+      this.board.deliver(
+        CEO_ID,
+        `${source.name} ${result} the Owner's direct request "${clip(task.prompt, 200)}": ${clip(summary, 400)}`
+      )
+  }
+
   // ---- Away mode ----
 
   isAway(): boolean {
@@ -809,14 +1031,48 @@ export class Crew {
       this.runtime.away = { on: true, since: Date.now(), items: [], digest: away.digest }
       for (const s of this.sessions.values()) s.denyPendingForAway()
     } else {
-      this.runtime.away = {
-        on: false,
-        since: null,
-        items: [],
-        digest: { since: away.since ?? Date.now(), until: Date.now(), items: away.items }
+      const digest: AwayDigest = {
+        since: away.since ?? Date.now(),
+        until: Date.now(),
+        items: away.items,
+        headline: away.items.length ? undefined : null
       }
+      this.runtime.away = { on: false, since: null, items: [], digest }
+      if (away.items.length) void this.headline(digest)
     }
     this.publishAway()
+  }
+
+  // The CEO sums the digest up for the Owner, once it has been shown; one short model call.
+  private async headline(digest: AwayDigest): Promise<void> {
+    const lines = digest.items.map((i) => {
+      switch (i.kind) {
+        case 'task':
+          return `- ${i.agentName} ${i.ok ? 'finished' : 'failed'} the task${i.task ? ` "${i.task}"` : ''}: ${clip(i.text, 300)}`
+        case 'denied':
+          return `- ${i.agentName} wanted to use ${i.toolName} (${clip(i.summary, 120)}) but it was denied because the Owner was away`
+        case 'budget':
+          return `- ${i.agentName}: ${clip(i.text, 200)}`
+        case 'handoff':
+          return `- ${i.text}`
+      }
+    })
+    const text = await this.ceoSays(
+      'The Owner was away and is back. This is what happened in the crew while they were out:\n' +
+        `${lines.join('\n')}\n\nSum it up for them in two or three plain sentences: what got done, ` +
+        'what was turned down and may need their approval now, and anything that needs their ' +
+        'attention. No preamble, no tools.'
+    )
+    const current = this.runtime.away.digest
+    if (!current || current.since !== digest.since) return
+    this.runtime.away = { ...this.runtime.away, digest: { ...current, headline: text } }
+    this.publishAway()
+  }
+
+  // One short answer from the CEO, without tools; null when it can't be had right now.
+  private ceoSays(prompt: string): Promise<string | null> {
+    const ceo = this.sessions.get(CEO_ID)
+    return ceo ? ceo.ask(prompt) : Promise.resolve(null)
   }
 
   dismissDigest(): void {
@@ -836,12 +1092,12 @@ export class Crew {
     if (!agent) throw new Error('That agent has left the crew')
     const pos = this.session(item.agentId).enqueue({
       prompt:
-        `While the CEO was away, a request to use ${item.toolName} was denied` +
+        `While the Owner was away, a request to use ${item.toolName} was denied` +
         `${item.agentName === agent.name ? '' : ` (asked by ${item.agentName})`}:\n` +
         `${clip(item.summary, 2000)}\n\n` +
-        'The CEO has now approved it. Do that step now, finish whatever depended on it, and summarize.',
+        'The Owner has now approved it. Do that step now, finish whatever depended on it, and summarize.',
       source: 'approved',
-      from: 'CEO (approved after away mode)',
+      from: 'Owner (approved after away mode)',
       grant: { toolName: item.toolName, key: item.summary }
     })
     const mark = (list: AwayItem[]): AwayItem[] =>
@@ -925,23 +1181,31 @@ export class Crew {
     this.saveRuntime()
   }
 
+  // The managers report one by one, then the CEO sums it up for the Owner (the headline).
   async startBriefing(): Promise<void> {
     if (this.briefing && !this.briefing.finishedAt) throw new Error('A briefing is already running')
+    const card = (a: StoredAgent): BriefingUpdate => ({
+      agentId: a.id,
+      name: a.name,
+      accent: a.accent,
+      look: a.look,
+      status: 'waiting',
+      text: ''
+    })
+    const ceo = this.agents.find(isCeo)
     const briefing: Briefing = {
       id: randomUUID(),
       startedAt: Date.now(),
       finishedAt: null,
-      updates: this.agents.map((a) => ({
-        agentId: a.id,
-        name: a.name,
-        accent: a.accent,
-        look: a.look,
-        status: 'waiting',
-        text: ''
-      }))
+      updates: this.managers().map(card),
+      headline: ceo ? card(ceo) : null
     }
     const publish = (): void => {
-      this.briefing = { ...briefing, updates: briefing.updates.map((u) => ({ ...u })) }
+      this.briefing = {
+        ...briefing,
+        updates: briefing.updates.map((u) => ({ ...u })),
+        headline: briefing.headline && { ...briefing.headline }
+      }
       this.emit({ type: 'briefing', briefing: this.briefing })
     }
     publish()
@@ -953,6 +1217,24 @@ export class Crew {
         ? await session.briefingUpdate()
         : 'Left the company before the briefing.'
       update.status = 'done'
+      publish()
+    }
+    if (briefing.headline) {
+      briefing.headline.status = 'speaking'
+      publish()
+      const said = briefing.updates.map((u) => `${u.name}: ${clip(u.text, 1500)}`).join('\n')
+      briefing.headline.text =
+        (briefing.updates.length
+          ? await this.ceoSays(
+              `Daily briefing. Your managers just gave their updates:\n${said}\n\nSum them up for ` +
+                'the Owner in three or four plain sentences: what got done, what is in progress, and ' +
+                'any decisions or approvals they need to give. No preamble, no tools.'
+            )
+          : null) ??
+        (briefing.updates.length
+          ? 'Nothing to add to what the team said.'
+          : 'No managers to report yet; hire some with + Agent or Import.')
+      briefing.headline.status = 'done'
       publish()
     }
     briefing.finishedAt = Date.now()
@@ -1034,6 +1316,8 @@ export class Crew {
     const agent: StoredAgent = {
       ...SETTING_DEFAULTS,
       ...DEMO_AGENT,
+      // The exact path, so an unusual folder name can't be misread into a stray copy.
+      instructions: `${DEMO_AGENT.instructions} Your folder is ${dir}; the file's full path is ${join(dir, 'index.html')}.`,
       id,
       accent: existing?.accent ?? this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
       look: existing?.look ?? autoLook(id, this.agents),
@@ -1061,6 +1345,7 @@ export class Crew {
   }
 
   remove(id: string): void {
+    if (isCeo({ id })) throw new Error("The CEO can't be removed; every crew has one")
     const session = this.session(id)
     if (session.busy) throw new Error('Stop the agent before removing it')
     this.sessions.delete(id)
@@ -1104,9 +1389,11 @@ export class Crew {
       look: a.look,
       workdir: a.workdir,
       model: a.model,
-      access: a.access,
-      blockedTools: a.blockedTools,
-      staff: a.staff,
+      access: isCeo(a) ? 'default' : a.access,
+      blockedTools: isCeo(a) ? [] : a.blockedTools,
+      // The CEO works through the crew tools alone.
+      tools: isCeo(a) ? [] : undefined,
+      staff: isCeo(a) ? [] : a.staff,
       persona: persona(a),
       caps: policyOf(a).caps,
       rules: policyOf(a).rules
@@ -1228,18 +1515,26 @@ export class Crew {
   }
 
   private load(): StoredAgent[] {
-    const crew: StoredAgent[] = DEFAULT_CREW.map((a) => ({
-      ...a,
-      ...SETTING_DEFAULTS,
-      workdir: this.defaultWorkdir(a.id)
-    }))
+    const crew: StoredAgent[] = [
+      this.ceoAgent(),
+      ...DEFAULT_CREW.map((a) => ({
+        ...a,
+        ...SETTING_DEFAULTS,
+        workdir: this.defaultWorkdir(a.id)
+      }))
+    ]
     if (existsSync(this.file)) {
       let raw = ''
       try {
         raw = readFileSync(this.file, 'utf8')
         const stored = JSON.parse(raw) as StoredAgent[]
         if (!Array.isArray(stored)) throw new Error('not a list of agents')
-        if (stored.length) return withLooks(stored.map((a) => ({ ...SETTING_DEFAULTS, ...a })))
+        if (stored.length) {
+          // A crew saved before the CEO was an agent gets one, written first in the roster
+          // file with the other agents' data left exactly as it was.
+          if (!stored.some(isCeo)) writeJson(this.file, [this.ceoAgent(), ...stored])
+          return this.withCeo(withLooks(stored.map((a) => ({ ...SETTING_DEFAULTS, ...a }))))
+        }
       } catch (err) {
         // Never overwrite a roster we couldn't read: keep a copy and run the default crew
         // in memory, so crew.json is only replaced once the user changes something.
@@ -1258,6 +1553,18 @@ export class Crew {
   private save(): void {
     mkdirSync(app.getPath('userData'), { recursive: true })
     writeJson(this.file, this.agents)
+  }
+
+  private ceoAgent(): StoredAgent {
+    return { ...CEO_AGENT, workdir: this.defaultWorkdir(CEO_ID) }
+  }
+
+  // The roster with the CEO first (added when a saved crew has none; see load).
+  private withCeo(agents: StoredAgent[]): StoredAgent[] {
+    const at = agents.findIndex(isCeo)
+    if (at < 0) return [this.ceoAgent(), ...agents]
+    if (at > 0) agents.unshift(...agents.splice(at, 1))
+    return agents
   }
 }
 

@@ -1,5 +1,5 @@
 // Screenshots of the office floor plan: Map view at 1440×900 and 2560×1440 with the default
-// five managers and with nine managers and their staff, plus Follow, Play as CEO walking
+// five managers and with nine managers and their staff, plus Follow, walking the office as the Owner
 // through doors, and Build mode. Also checks that every station and desk can be walked to
 // from the lobby, and prints the map zoom (world pixels → CSS pixels) for each size.
 // Runs against a throwaway userData, with the window moved off-screen; no agent tasks run:
@@ -205,9 +205,9 @@ await page.click('.seg button:text-is("Follow")')
 await page.waitForTimeout(3000)
 await capture('follow')
 
-// Play as CEO: walk out of the CEO office along a real path to the hangout and on to an
+// Walk the office: the Owner walks out of the CEO office along a real path to the hangout and on to an
 // office, through doors, holding the arrow keys like a player would.
-await page.click('.seg button:text-is("Play as CEO")')
+await page.click('.seg button:text-is("Walk the office")')
 await page.waitForTimeout(1500)
 // Walks the CEO up to `steps` tiles toward the middle of a room with arrow-key events (one
 // key press per tile, released as soon as the step starts), routing around anyone standing

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  CEO_ID,
   EFFORTS,
   type AgentSnapshot,
   type Effort,
@@ -14,6 +15,7 @@ import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { ApprovalPanel } from './ApprovalPanel'
 import { Avatar } from './Avatar'
+import { ceoFraming } from './ceo'
 import { STATUS_LABEL } from './status'
 import { Feed } from './Feed'
 import { HandoffPicker } from './HandoffPicker'
@@ -49,6 +51,8 @@ export function Comms({
   setEfforts
 }: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
+  // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
+  const ceo = agent.id === CEO_ID
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const error = failure?.id === agent.id ? failure.text : null
   const draft = drafts[agent.id] ?? ''
@@ -135,7 +139,7 @@ export function Comms({
         <div className="comms-id">
           <div className="comms-name">{agent.name}</div>
           <div className="comms-role">
-            {agent.role} · {agent.team}
+            {ceo ? 'Your CEO · runs the crew for you' : `${agent.role} · ${agent.team}`}
           </div>
         </div>
         <span className="status-pill">
@@ -145,13 +149,20 @@ export function Comms({
       </div>
 
       <div className="comms-meta">
-        <button
-          className="link mono"
-          onClick={() => window.api.openPath(agent.workdir)}
-          title="Open in Finder"
-        >
-          {agent.workdir}
-        </button>
+        {ceo ? (
+          <span className="hint">
+            Ask for anything here. The CEO hands the work to the right teammates and reports back;
+            anything risky still comes to you for approval.
+          </span>
+        ) : (
+          <button
+            className="link mono"
+            onClick={() => window.api.openPath(agent.workdir)}
+            title="Open in Finder"
+          >
+            {agent.workdir}
+          </button>
+        )}
         {gitNow && (
           <div className="git-line">
             {gitNow.status ? (
@@ -183,9 +194,11 @@ export function Comms({
           >
             New session
           </button>
-          <button className="danger" disabled={busy} onClick={remove}>
-            Remove
-          </button>
+          {!ceo && (
+            <button className="danger" disabled={busy} onClick={remove}>
+              Remove
+            </button>
+          )}
           <span className="mono muted comms-session">
             {agent.model ?? 'model —'} · session{' '}
             {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
@@ -202,9 +215,26 @@ export function Comms({
       </div>
 
       <QueueNotice agent={agent} />
-      <Feed key={agent.id} log={log} name={agent.name} workdir={agent.workdir} details={details} />
+      <Feed
+        key={agent.id}
+        log={log}
+        name={agent.name}
+        workdir={agent.workdir}
+        details={details}
+        empty={
+          ceo
+            ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here."
+            : undefined
+        }
+      />
       {permission && (
-        <ApprovalPanel request={permission} workdir={agent.workdir} onDecide={onDecide} />
+        <ApprovalPanel
+          request={permission}
+          workdir={agent.workdir}
+          onDecide={onDecide}
+          framing={ceoFraming(snapshot, permission)}
+          palette={palette}
+        />
       )}
 
       <form
@@ -225,17 +255,23 @@ export function Comms({
             }
           }}
           placeholder={
-            busy
-              ? `Queue a request for ${agent.name}… (⌘↵)`
-              : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`
+            ceo
+              ? busy
+                ? 'Queue a message for your CEO… (⌘↵)'
+                : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (⌘↵)'
+              : busy
+                ? `Queue a request for ${agent.name}… (⌘↵)`
+                : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`
           }
           rows={3}
         />
-        <HandoffPicker
-          agentId={agent.id}
-          value={handoff}
-          onChange={(v) => setHandoffs((h) => ({ ...h, [agent.id]: v }))}
-        />
+        {!ceo && (
+          <HandoffPicker
+            agentId={agent.id}
+            value={handoff}
+            onChange={(v) => setHandoffs((h) => ({ ...h, [agent.id]: v }))}
+          />
+        )}
         <div className="composer-actions">
           {levels.length > 0 && (
             <label className="effort-pick" title="How hard they think about this task">
@@ -265,7 +301,7 @@ export function Comms({
             </button>
           )}
           <button type="submit" className="primary" disabled={!draft.trim()}>
-            {busy ? 'Queue' : 'Send task'}
+            {busy ? 'Queue' : ceo ? 'Send' : 'Send task'}
           </button>
         </div>
       </form>

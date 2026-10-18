@@ -2,6 +2,7 @@ import type { AgentSnapshot, PermissionDecision, PermissionRequest } from '../..
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
+import { ceoFraming } from './ceo'
 import { describe } from './describe'
 import { Popover } from './Popover'
 
@@ -49,10 +50,14 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
     >
       <div className="popover-head">Approvals</div>
       {count === 0 ? (
-        <p className="popover-empty">Nothing needs your approval right now.</p>
+        <p className="popover-empty">
+          Nothing needs your approval right now. Teammates ask you before anything risky, even on
+          jobs the CEO handed them.
+        </p>
       ) : (
         <ul className="inbox-list">
-          {pending.map(({ agent, permission }) => {
+          {pending.map((snap) => {
+            const { agent, permission } = snap
             const request = permission!
             const line = preview(request)
             const said = describe(request.toolName, request.input, agent.workdir)
@@ -60,6 +65,10 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
               <li key={request.id} className="inbox-item">
                 <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={28} />
                 <div className="inbox-main">
+                  <div className="inbox-ceo" title="What your CEO knows about this request">
+                    <Avatar accent={0} look="ceo" palette={palette} size={18} />
+                    <span>{ceoFraming(snap, request)}</span>
+                  </div>
                   <div className="inbox-who" title={request.toolName}>
                     <button
                       className="link"

@@ -1,6 +1,10 @@
 export type AgentStatus =
   'idle' | 'thinking' | 'running_tool' | 'waiting_approval' | 'done' | 'failed'
 
+// The CEO: a permanent AI agent that takes the Owner's (the user's) requests, hands the work
+// to the managers and reports back. Every crew has exactly one, with this id.
+export const CEO_ID = 'ceo'
+
 export type TeamId = 'engineering' | 'research' | 'product' | 'ops' | 'design'
 
 export const TEAMS: { id: TeamId; name: string }[] = [
@@ -99,7 +103,15 @@ export interface TaskResult {
 }
 
 export type LogEntry =
-  | { kind: 'task'; ts: number; text: string; effort?: Effort; from?: string }
+  | {
+      kind: 'task'
+      ts: number
+      text: string
+      effort?: Effort
+      from?: string
+      // Handed out by the CEO on the Owner's behalf.
+      delegated?: boolean
+    }
   | { kind: 'text'; ts: number; text: string }
   | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
   | { kind: 'tool_result'; ts: number; toolUseId: string; isError: boolean; text: string }
@@ -108,7 +120,7 @@ export type LogEntry =
       ts: number
       toolName: string
       decision: 'allow' | 'always' | 'deny'
-      // Who decided when it wasn't the CEO live, e.g. "rule: npm test" or "CEO away".
+      // Who decided when it wasn't the Owner live, e.g. "rule: npm test" or "Owner away".
       by?: string
     }
   | { kind: 'result'; ts: number; result: TaskResult }
@@ -128,7 +140,7 @@ export type AccessMode = 'default' | 'acceptEdits' | 'auto' | 'plan'
 export type Personality = 'balanced' | 'terse' | 'friendly' | 'thorough' | 'bold'
 
 export const ACCESS_MODES: { id: AccessMode; label: string; hint: string }[] = [
-  { id: 'default', label: 'Ask the CEO', hint: 'Risky actions wait for your approval' },
+  { id: 'default', label: 'Ask first', hint: 'Risky actions wait for your approval' },
   {
     id: 'acceptEdits',
     label: 'Auto-approve edits',
@@ -154,8 +166,8 @@ export const PERSONALITIES: { id: Personality; label: string; prompt: string }[]
   }
 ]
 
-// What a manager wears on the map, so leads are easy to tell apart. Staff share a plain look
-// and the CEO keeps the crown.
+// What a manager wears on the map, so leads are easy to tell apart. Staff share a plain look,
+// the CEO keeps the crown and the Owner has a look of their own.
 export type LookId =
   | 'cap'
   | 'beanie'
@@ -285,7 +297,7 @@ export interface AgentSnapshot {
   staff: AgentInfo[]
   subagents: AgentInfo[]
   log: LogEntry[]
-  // The oldest request waiting on the CEO; `permissions` lists all of them, oldest first.
+  // The oldest request waiting on the Owner; `permissions` lists all of them, oldest first.
   permission: PermissionRequest | null
   permissions: PermissionRequest[]
   usage: AgentUsage
@@ -306,7 +318,10 @@ export interface Briefing {
   id: string
   startedAt: number
   finishedAt: number | null
+  // The managers' updates, in roster order.
   updates: BriefingUpdate[]
+  // The CEO's summary of them, for the Owner (absent in briefings saved before the CEO agent).
+  headline?: BriefingUpdate | null
 }
 
 // Shared work board: what each agent has claimed, posted and recently touched.
@@ -467,6 +482,8 @@ export type AwayItem =
       agentName: string
       ok: boolean
       text: string
+      // What the task asked for (absent in digests saved before the CEO summarised them).
+      task?: string
     }
   | { kind: 'handoff'; id: string; ts: number; agentId: string; agentName: string; text: string }
   | {
@@ -481,12 +498,20 @@ export type AwayItem =
     }
   | { kind: 'budget'; id: string; ts: number; agentId: string; agentName: string; text: string }
 
+export interface AwayDigest {
+  since: number
+  until: number
+  items: AwayItem[]
+  // The CEO's summary of the items, in plain words; undefined while it is being written.
+  headline?: string | null
+}
+
 export interface AwayState {
   on: boolean
   since: number | null
   // Collected while away; becomes the digest when away mode is turned off.
   items: AwayItem[]
-  digest: { since: number; until: number; items: AwayItem[] } | null
+  digest: AwayDigest | null
 }
 
 // Review & land

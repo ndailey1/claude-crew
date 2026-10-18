@@ -168,13 +168,16 @@ function Handoffs({
 }
 
 // Budget, approval rules, hand-offs and worktree cleanup, as cards in the Config tab. They save
-// on their own, separately from the form's Save button.
+// on their own, separately from the form's Save button. The CEO only has a budget: it never
+// asks for approvals and delegates instead of handing off.
 export function PolicySections({
   snapshot,
-  Section
+  Section,
+  ceo = false
 }: {
   snapshot: AgentSnapshot
   Section: SectionComponent
+  ceo?: boolean
 }): React.JSX.Element {
   const { agent, policy } = snapshot
   const [cleanup, setCleanup] = useState(false)
@@ -192,18 +195,24 @@ export function PolicySections({
       <Section title="Budget" summary={capText}>
         <Caps key={JSON.stringify(caps)} agentId={agent.id} caps={caps} />
       </Section>
-      <Section
-        title={`Approval rules (${policy.rules.length})`}
-        summary={policy.rules.length ? policy.rules.map((r) => r.tool).join(', ') : 'Always ask'}
-      >
-        <ApprovalRules agentId={agent.id} rules={policy.rules} />
-      </Section>
-      <Section
-        title={`Hand-offs (${policy.handoffs.length})`}
-        summary={policy.handoffs.length ? 'Passes results on' : 'None'}
-      >
-        <Handoffs agentId={agent.id} agentName={agent.name} handoffs={policy.handoffs} />
-      </Section>
+      {ceo ? null : (
+        <>
+          <Section
+            title={`Approval rules (${policy.rules.length})`}
+            summary={
+              policy.rules.length ? policy.rules.map((r) => r.tool).join(', ') : 'Always ask'
+            }
+          >
+            <ApprovalRules agentId={agent.id} rules={policy.rules} />
+          </Section>
+          <Section
+            title={`Hand-offs (${policy.handoffs.length})`}
+            summary={policy.handoffs.length ? 'Passes results on' : 'None'}
+          >
+            <Handoffs agentId={agent.id} agentName={agent.name} handoffs={policy.handoffs} />
+          </Section>
+        </>
+      )}
       <Section title="Crew worktrees" summary="Clean up worktrees and branches no agent uses">
         <button type="button" onClick={() => setCleanup(true)}>
           Find unused worktrees…

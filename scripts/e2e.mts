@@ -144,7 +144,7 @@ console.log(
 await page.screenshot({ path: `${shots}/7-two-agents.png` })
 
 // ---- Play as the CEO: walk up to the Engineer and talk ----
-await page.click('.seg button:text-is("Play as CEO")')
+await page.click('.seg button:text-is("Walk the office")')
 await page.waitForTimeout(800)
 const faceAgent = async (id: string): Promise<void> => {
   await page.evaluate((agentId) => {

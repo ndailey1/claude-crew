@@ -46,7 +46,7 @@ await shot('b2-briefing-room', 1500)
 await world('w.setBriefing(false, null)')
 
 // Play as the CEO
-await page.click('.seg button:text-is("Play as CEO")')
+await page.click('.seg button:text-is("Walk the office")')
 await shot('c1-ceo-office', 1500)
 const teleport = async (x: number, y: number, dir: string): Promise<void> => {
   await world(

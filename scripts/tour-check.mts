@@ -1,9 +1,10 @@
 // Walks the whole guided tour on a throwaway crew and screenshots every beat at 1440×900 and
 // 2560×1440 (one live run, the viewport switches for the second shot).
-//   MODE=live  runs the demo for real: one tiny Haiku task on your Claude plan, approval,
-//              website, Review & land commit.
+//   MODE=live  runs the demo for real on your Claude plan, all on Haiku: the Owner's request to
+//              the CEO, the CEO's hand-over to the Web Designer, its one tiny task, approval,
+//              website, the CEO's report, Review & land commit.
 //   MODE=fail  signs Claude out (empty CLAUDE_CONFIG_DIR): the sign-in check fails, then a bad
-//              API key makes the task itself fail; then Back, skip (Escape), resume from
+//              API key makes the CEO's turn itself fail; then Back, skip (Escape), resume from
 //              Settings, finish with "Remove", and a restart that must not start the tour again.
 //   MODE=replay  no model calls: copies a finished live run, takes its commit back and resumes
 //              the tour at the website, to redo Review & land and the rest.
@@ -255,6 +256,10 @@ async function basics(): Promise<void> {
   }
   await shoot('comms')
   await page.keyboard.press('z')
+  await read('ceo-comms')
+  check('CEO step shows the CEO in Comms', (await page.textContent('.comms-name')) === 'CEO')
+  await shoot('ceo-comms')
+  await page.keyboard.press('z')
   await beat('effort')
   await read('demo-intro')
   await shoot('demo-intro')
@@ -294,22 +299,43 @@ async function live(): Promise<void> {
   await page.keyboard.press('z')
 
   await read('demo-send')
+  check('Request step shows the CEO in Comms', (await page.textContent('.comms-name')) === 'CEO')
   const draft = await page.inputValue('.composer textarea')
   check(
-    'Task is pre-filled from the answers',
-    draft.includes(NAME) && draft.includes('teal'),
+    'Request to the CEO is pre-filled from the answers',
+    draft.includes(NAME) && draft.includes('teal') && draft.includes('Web Designer'),
     draft
   )
   await shoot('demo-send')
   await page.click('.composer button[type="submit"]')
 
-  await waitStep('demo-working', 30_000)
+  await read('demo-delegating', 30_000)
+  await shoot('demo-delegating')
+  await waitStep('demo-working', 120_000)
+  const ceoLog = (await snap()).agents.find((a) => a.agent.id === 'ceo')?.log ?? []
+  check(
+    'The CEO delegated with the crew tool',
+    ceoLog.some((e) => e.kind === 'tool_use' && e.name === 'mcp__crew__delegate')
+  )
+  const handed = (await snap()).agents.find((a) => a.agent.id === demo?.agent.id)?.log ?? []
+  const job = handed.find((e) => e.kind === 'task')
+  check(
+    'Web Designer got the task from the CEO',
+    job?.kind === 'task' && job.delegated === true && job.from === 'CEO' && job.text.includes(NAME),
+    job?.kind === 'task' ? `${job.from}: ${job.text.slice(0, 120)}` : 'no task'
+  )
   await typed()
   await shoot('demo-working')
   await read('demo-working', 30_000)
   await read('demo-approve', 180_000)
   const asked = (await snap()).agents.find((a) => a.agent.id === demo?.agent.id)?.permission
   check('The demo asks for approval', !!asked, `${asked?.toolName} ${asked?.input.file_path}`)
+  const framing = (await page.textContent('.approval .ceo-note')) ?? ''
+  check(
+    "The approval carries the CEO's framing",
+    /job I gave them/.test(framing) && /create index\.html/.test(framing),
+    framing
+  )
   check('The map keeps its own YES/NO out of the tour', !(await page.$('.cam-screen .gb-menu')))
   await shoot('demo-approve')
   await page.click('.approval button.primary')
@@ -331,6 +357,39 @@ async function live(): Promise<void> {
     ? readFileSync(join(siteDir, 'index.html'), 'utf8')
     : ''
   check('index.html has the name', html.includes(NAME), `${html.length} bytes`)
+  // The CEO is woken with the result and reports to the Owner in its own chat.
+  const reported = await page
+    .waitForFunction(
+      async () => {
+        const s = await window.api.snapshot()
+        const ceo = s.agents.find((a) => a.agent.id === 'ceo')
+        if (!ceo) return false
+        const wake = ceo.log.findIndex((e) => e.kind === 'task' && /reported back/.test(e.text))
+        return wake >= 0 && !ceo.agent.running && ceo.log.slice(wake).some((e) => e.kind === 'text')
+      },
+      undefined,
+      { timeout: 90_000, polling: 1000 }
+    )
+    .then(() => true)
+    .catch(() => false)
+  const ceoAfter = (await snap()).agents.find((a) => a.agent.id === 'ceo')
+  const report = [...(ceoAfter?.log ?? [])].reverse().find((e) => e.kind === 'text')
+  check(
+    'The CEO woke up and reported the result',
+    reported && !!report,
+    report?.kind === 'text' ? report.text.slice(0, 160) : 'no report'
+  )
+  check(
+    "The CEO's note names the finished delegation",
+    (ceoAfter?.log ?? []).some(
+      (e) => e.kind === 'board' && /finished the task you delegated/.test(e.text)
+    )
+  )
+  const spend = (await snap()).agents.map(
+    (a) => `${a.agent.name} $${a.usage.today.costUsd.toFixed(3)}`
+  )
+  console.log(`  spend (SDK estimate): ${spend.join(', ')}`)
+  await page.waitForTimeout(400)
   await shoot('demo-result')
   await choose('Open my website')
   await read('demo-opened')
@@ -395,15 +454,21 @@ async function fail(): Promise<void> {
   await choose('Try again')
   await read('demo-send', 60_000)
   await page.click('.composer button[type="submit"]')
-  await read('demo-working')
+  await read('demo-delegating')
   await read('demo-failed', 120_000)
-  check('Task failure: the CEO explains', /not signed in/i.test(said), said)
-  const log = (await snap()).agents.find((a) => a.agent.name === 'Web Designer')?.log ?? []
+  check("Task failure: the CEO explains its own turn's failure", /not signed in/i.test(said), said)
+  const log = (await snap()).agents.find((a) => a.agent.id === 'ceo')?.log ?? []
   const result = log.find((e) => e.kind === 'result')
   check(
-    'Failed task is shown as failed',
+    "The CEO's failed turn is shown as failed",
     result?.kind === 'result' && !result.result.ok,
     result?.kind === 'result' ? result.result.text : 'no result'
+  )
+  check(
+    'Web Designer got no task',
+    !((await snap()).agents.find((a) => a.agent.name === 'Web Designer')?.log ?? []).some(
+      (e) => e.kind === 'task'
+    )
   )
   check(
     'Task failure: Try again and Skip offered',

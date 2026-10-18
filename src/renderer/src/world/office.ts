@@ -22,6 +22,7 @@ export type StationId =
   | 'entrance'
   | 'meeting'
   | 'home'
+  | 'owner'
   | 'desk'
 export type GameId = 'pong' | 'tetris' | 'asteroids' | 'pool'
 
@@ -268,25 +269,36 @@ function furnish(kind: RoomKind, w: number, h: number, seats = 0): Item[] {
         })
       ]
     }
+    // The CEO works at the big desk; the Owner has a desk of their own by the window, where
+    // teammates come to ask for approval.
     case 'ceo': {
       const dx = Math.floor(w / 2) - 2
+      const ox = w - 3
+      const oy = h - 4
       return [
         item('bookshelf', 0, 0, 2, 2, row(2, 1)),
         item('awards', 2, 0, 2, 1),
         item('cityWindow', w - 4, 0, 4, 1),
         item('rug', dx - 1, 3, 6, 2, [], { soft: true }),
         item('execDesk', dx, 2, 4, 1, row(4), {
+          slots: [{ station: 'home', x: dx + 1, y: 1, dir: 'down' }]
+        }),
+        item('ownerDesk', ox, oy, 2, 1, row(2), {
           slots: [
-            { station: 'home', x: dx + 1, y: 1, dir: 'down' },
-            ...[1, 2, 0, 3, -1, 4].map((i) => ({
-              station: 'approval' as StationId,
-              x: dx + i,
-              y: 3,
-              dir: 'up' as Dir
-            }))
+            { station: 'owner', x: ox + 1, y: oy - 1, dir: 'down' },
+            ...(
+              [
+                [ox + 1, oy + 1, 'up'],
+                [ox, oy + 1, 'up'],
+                [ox + 2, oy - 1, 'left'],
+                [ox - 1, oy, 'right'],
+                [ox + 2, oy, 'left'],
+                [ox - 1, oy + 1, 'up']
+              ] as [number, number, Dir][]
+            ).map(([x, y, dir]) => ({ station: 'approval' as StationId, x, y, dir }))
           ]
         }),
-        item('sofa', w - 3, h - 2, 3, 1, row(3)),
+        item('sofa', 1, h - 2, 3, 1, row(3)),
         item('plant', 0, h - 1, 1, 1, [[0, 0]])
       ]
     }
@@ -979,6 +991,20 @@ export class Office {
           r(X + 7, Y - 3, 10, 5, pal.screenOn)
           r(X + 52, Y - 3, 2, 5, c3)
           r(X + 50, Y - 4, 6, 2, pal.boss)
+          return
+        // The Owner's desk: a laptop, a mug and a small plant.
+        case 'ownerDesk':
+          r(X + 1, Y + 5, 30, 11, c3)
+          r(X + 2, Y + 6, 28, 4, pal.wood)
+          r(X + 2, Y + 10, 28, 5, pal.woodDark)
+          r(X + 5, Y - 1, 11, 8, c3)
+          r(X + 6, Y, 9, 6, pal.screenOn)
+          r(X + 4, Y + 6, 13, 1, pal.metal)
+          r(X + 21, Y + 2, 5, 5, pal.brand)
+          r(X + 26, Y + 3, 1, 3, pal.brand)
+          r(X + 22, Y + 3, 3, 1, c0)
+          r(X + 24, Y + 8, 4, 2, pal.leaf)
+          r(X + 25, Y + 10, 2, 3, pal.woodDark)
           return
         case 'rug':
           r(X + 2, Y + 4, W - 4, 28, pal.rugDark)

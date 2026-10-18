@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  CEO_ID,
   TEAMS,
   type AgentInfo,
   type AgentSnapshot,
@@ -11,7 +12,7 @@ import {
 import { activityOf, describe, inputOf, type Described } from '../components/describe'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
-import { CEO_ID, WorldEngine, type View, type WorldAction } from './engine'
+import { OWNER_ID, WorldEngine, type View, type WorldAction } from './engine'
 import { GAME_NAMES, type Dir, type GameId, type RoomId } from './office'
 import { BuildEditor } from './BuildEditor'
 import { paginate } from './text'
@@ -288,7 +289,7 @@ interface Props {
   notice: BoardConflict | null
   palette: Palette
   onCyclePalette: () => void
-  // Guided tour: the room the CEO walks to (null = their desk). While touring, the map's own
+  // Guided tour: the room the CEO walks to (null = its desk). While touring, the map's own
   // menus (game invites, YES/NO) stay away so the guide's menus are the only ones.
   guideRoom?: RoomId | null
   touring?: boolean
@@ -401,9 +402,11 @@ export function World({
     engineRef.current?.guideTo(guideRoom)
   }, [guideRoom])
 
-  // Briefing: tell the engine who attends and who is speaking.
+  // Briefing: tell the engine who attends and who is speaking (the CEO sums up last).
   const briefingActive = !!briefing && !briefing.finishedAt
-  const speaker = briefing?.updates.find((u) => u.status === 'speaking')
+  const speaker =
+    briefing?.updates.find((u) => u.status === 'speaking') ??
+    (briefing?.headline?.status === 'speaking' ? briefing.headline : undefined)
   useEffect(() => {
     engineRef.current?.setBriefing(briefingActive, speaker?.agentId ?? null)
   }, [briefingActive, speaker?.agentId])
@@ -462,6 +465,7 @@ export function World({
     const name = agent.name.toUpperCase()
     const owner = crewRef.current.find((s) => s.agent.id === (agent.parentId ?? agent.id))
     if (!owner) return close()
+    const ceo = agent.id === CEO_ID
 
     if (agent.parentId) {
       return say(
@@ -502,11 +506,13 @@ export function World({
       kind: 'menu',
       text: invited
         ? `${name}: Boss! Up for a game of ${GAME_NAMES[invited].toUpperCase()}?`
-        : `${name}: Hey boss! What do you need?`,
+        : ceo
+          ? `${name}: Hello! What can the crew do for you?`
+          : `${name}: Hey boss! What do you need?`,
       choices: [
         { label: 'Status?', run: () => say(`${name}: ${statusReport(owner)}`, close) },
         {
-          label: 'Request...',
+          label: ceo ? 'Ask for...' : 'Request...',
           run: () => setDialog({ kind: 'request', agentId: agent.id, name })
         },
         invited
@@ -576,7 +582,7 @@ export function World({
     interactRef.current = interact
   })
 
-  // Keyboard: P toggles play mode; in play mode arrows walk and Z/Enter interacts.
+  // Keyboard: P toggles walking the office; while walking, arrows move and Z/Enter interacts.
   useEffect(() => {
     const typing = (e: KeyboardEvent): boolean =>
       e.target instanceof HTMLTextAreaElement ||
@@ -710,7 +716,7 @@ export function World({
     if (!engine || playing || building) return
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
-    if (hit?.id === CEO_ID) return onView({ mode: 'play' })
+    if (hit?.id === OWNER_ID) return onView({ mode: 'play' })
     if (hit) return onSelect(hit.parentId ?? hit.id, hit.id)
     if (view.mode !== 'map') return onView({ mode: 'map' })
     const target = engine.roomAtPoint(fx, fy)
@@ -720,7 +726,7 @@ export function World({
   const [s0, s1, s2, s3] = palette.shades
   const working = agents.filter((a) => a.running).length
 
-  // Conversations only exist while playing as the CEO.
+  // Conversations only exist while walking the office as the Owner.
   const talk = playing ? dialog : null
   let boxText = ticker.text
   // The ▼ only blinks when there's more to read.
@@ -752,11 +758,11 @@ export function World({
           {view.mode === 'follow'
             ? ' · follow'
             : view.mode === 'agent'
-              ? ` · following ${view.id === CEO_ID ? 'the CEO' : (agents.find((a) => a.id === view.id)?.name ?? '')}`
+              ? ` · following ${view.id === OWNER_ID ? 'you' : (agents.find((a) => a.id === view.id)?.name ?? '')}`
               : view.mode === 'free'
                 ? ' · free camera'
                 : playing
-                  ? ' · playing as CEO'
+                  ? ' · walking the office'
                   : ''}
         </span>
         <span className={`live ${working ? 'on' : ''}`}>
@@ -895,7 +901,7 @@ export function World({
             Follow
           </button>
           <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
-            Play as CEO
+            Walk the office
           </button>
           <button className={building ? 'on' : ''} onClick={() => onView({ mode: 'build' })}>
             Build
@@ -904,7 +910,7 @@ export function World({
         <span className="hint">
           {playing
             ? 'Walk up to anyone and press Z'
-            : 'Scroll to zoom · drag to pan · click a room · P to play'}
+            : 'Scroll to zoom · drag to pan · click a room · P to walk'}
         </span>
         <button onClick={onCyclePalette} title="Change palette">
           Palette · {palette.name}

@@ -30,14 +30,31 @@ export interface BoardAgent {
   name: string
   workdir: string
   repo: string | null
+  // The CEO delegates through the board instead of claiming files.
+  ceo: boolean
 }
 
-// What the board needs from the crew to deliver direct messages.
+// A short task that starts an idle agent on a note waiting for it.
+export interface WakeTask {
+  prompt: string
+  // Shown on the task bubble instead of "You".
+  from?: string
+  // Shown in the task bubble instead of the prompt (see QueuedTask.display).
+  display?: string
+  // The Owner's request this follows up (see QueuedTask.request).
+  request?: string
+}
+
+// What the board needs from the crew to deliver direct messages and the CEO's delegations.
 export interface BoardHooks {
   // Adds a line to an agent's feed.
   log(agentId: string, text: string): void
   // Starts a task if the agent is idle; false if it is busy.
-  wake(agentId: string, prompt: string): boolean
+  wake(agentId: string, task: WakeTask): boolean
+  // The crew for the CEO's list_crew tool: who does what, and who is busy with what.
+  crewReport(): string
+  // The CEO hands a task to a manager; returns what the delegate tool answers.
+  delegate(from: BoardAgent, manager: string, task: string, context: string): string
 }
 
 // One agent's handle on the board: its MCP tools, its task context and notes waiting for it.
@@ -142,22 +159,37 @@ export class Board {
     return {
       server: () => this.server(me),
       context: () =>
-        [
-          'Shared work board: other crew agents work in parallel on the same projects. Stay in sync ' +
-            'with the crew tools: claim a resource before you change it (a file path, directory or ' +
-            'glob, "branch:<name>" or "pr:<number>"), release it when you are done, post_update ' +
-            'when you start or finish a piece of work, and read_board for the latest picture. The ' +
-            "app also warns you when your edits overlap someone else's; coordinate before you " +
-            'change anything another agent holds. To ask or tell another agent something directly, ' +
-            `use message_agent (at most ${MAX_DMS_PER_TASK} per task, keep it short). Crew: ` +
-            `${
-              this.agents()
-                .filter((a) => a.id !== id)
-                .map((a) => a.name)
-                .join(', ') || 'nobody else'
-            }.`,
-          `Current board:\n${this.render(id)}`
-        ].join('\n\n'),
+        me().ceo
+          ? [
+              'Crew tools: list_crew shows every manager, their team and what they are doing; ' +
+                'delegate hands a task to one of them (they start at once if idle, else it queues); ' +
+                'read_board shows what the crew has posted, claimed and edited; post_update notes ' +
+                `what you set in motion; message_agent sends a short note (at most ${MAX_DMS_PER_TASK} ` +
+                'per task). Managers: ' +
+                `${
+                  this.agents()
+                    .filter((a) => a.id !== id)
+                    .map((a) => a.name)
+                    .join(', ') || 'none yet'
+                }.`,
+              `Current board:\n${this.render(id)}`
+            ].join('\n\n')
+          : [
+              'Shared work board: other crew agents work in parallel on the same projects. Stay in sync ' +
+                'with the crew tools: claim a resource before you change it (a file path, directory or ' +
+                'glob, "branch:<name>" or "pr:<number>"), release it when you are done, post_update ' +
+                'when you start or finish a piece of work, and read_board for the latest picture. The ' +
+                "app also warns you when your edits overlap someone else's; coordinate before you " +
+                'change anything another agent holds. To ask or tell another agent something directly, ' +
+                `use message_agent (at most ${MAX_DMS_PER_TASK} per task, keep it short). Crew: ` +
+                `${
+                  this.agents()
+                    .filter((a) => a.id !== id)
+                    .map((a) => a.name)
+                    .join(', ') || 'nobody else'
+                }.`,
+              `Current board:\n${this.render(id)}`
+            ].join('\n\n'),
       drainNotes: () => this.drain(id),
       beginTask: () => {
         this.sent.delete(id)
@@ -183,10 +215,75 @@ export class Board {
   private async server(me: () => BoardAgent): Promise<McpServerConfig> {
     const { createSdkMcpServer, tool } = await import('@anthropic-ai/claude-agent-sdk')
     const { z } = await import('zod')
+    // The CEO runs the crew: it lists and delegates instead of claiming files.
+    const ceoTools = [
+      tool(
+        'list_crew',
+        'List the crew: every manager with their role, team, staff, what they are doing right now and what is queued for them.',
+        {},
+        async () => text(this.hooks.crewReport())
+      ),
+      tool(
+        'delegate',
+        "Hand a task to a manager by name. They start right away if they are free, otherwise it queues behind their current work. Their result reaches you in your notes when they finish (you'll be woken to report it), so don't wait for it: reply to the Owner and end your turn.",
+        {
+          manager: z.string().describe("The manager's name"),
+          task: z
+            .string()
+            .describe(
+              "The task, in full: pass the Owner's wording on faithfully (names, colours, file names, constraints)"
+            ),
+          context: z
+            .string()
+            .optional()
+            .describe('Anything else they need to know, e.g. what the Owner is trying to achieve')
+        },
+        async ({ manager, task, context }) =>
+          text(this.hooks.delegate(me(), manager, task.trim(), (context ?? '').trim()))
+      )
+    ]
+    const claimTools = [
+      tool(
+        'claim',
+        'Claim a resource so other agents know you are changing it: a file path, directory or glob (e.g. "src/main/**"), "branch:<name>" or "pr:<number>". Warns you if someone else holds or recently edited it.',
+        { resource: z.string() },
+        async ({ resource }) => {
+          const agent = me()
+          const res = this.normalize(agent, resource)
+          const scope = scopeOf(agent)
+          const found = this.check(agent, res, 'claimed')
+          this.state.claims = [
+            ...this.state.claims.filter(
+              (c) => !(c.agentId === agent.id && c.resource === res && c.scope === scope)
+            ),
+            { agentId: agent.id, agentName: agent.name, resource: res, scope, ts: Date.now() }
+          ]
+          this.changed()
+          return text(this.reply(`Claimed ${label(res)}.`, found))
+        }
+      ),
+      tool(
+        'release',
+        'Release a resource you claimed, or "*" to release all your claims.',
+        { resource: z.string() },
+        async ({ resource }) => {
+          const agent = me()
+          const res = resource.trim() === '*' ? '*' : this.normalize(agent, resource)
+          const before = this.state.claims.length
+          this.state.claims = this.state.claims.filter(
+            (c) => !(c.agentId === agent.id && (res === '*' || c.resource === res))
+          )
+          const released = before - this.state.claims.length
+          this.changed()
+          return text(released ? `Released ${released} claim(s).` : 'You held no such claim.')
+        }
+      )
+    ]
     return createSdkMcpServer({
       name: 'crew',
       alwaysLoad: true,
       tools: [
+        ...(me().ceo ? ceoTools : claimTools),
         tool(
           'post_update',
           'Post a short status update to the shared crew board: what you are doing or just finished, with the files, branch or PR involved.',
@@ -221,41 +318,6 @@ export class Board {
             return text(this.reply('Update posted.', found))
           }
         ),
-        tool(
-          'claim',
-          'Claim a resource so other agents know you are changing it: a file path, directory or glob (e.g. "src/main/**"), "branch:<name>" or "pr:<number>". Warns you if someone else holds or recently edited it.',
-          { resource: z.string() },
-          async ({ resource }) => {
-            const agent = me()
-            const res = this.normalize(agent, resource)
-            const scope = scopeOf(agent)
-            const found = this.check(agent, res, 'claimed')
-            this.state.claims = [
-              ...this.state.claims.filter(
-                (c) => !(c.agentId === agent.id && c.resource === res && c.scope === scope)
-              ),
-              { agentId: agent.id, agentName: agent.name, resource: res, scope, ts: Date.now() }
-            ]
-            this.changed()
-            return text(this.reply(`Claimed ${label(res)}.`, found))
-          }
-        ),
-        tool(
-          'release',
-          'Release a resource you claimed, or "*" to release all your claims.',
-          { resource: z.string() },
-          async ({ resource }) => {
-            const agent = me()
-            const res = resource.trim() === '*' ? '*' : this.normalize(agent, resource)
-            const before = this.state.claims.length
-            this.state.claims = this.state.claims.filter(
-              (c) => !(c.agentId === agent.id && (res === '*' || c.resource === res))
-            )
-            const released = before - this.state.claims.length
-            this.changed()
-            return text(released ? `Released ${released} claim(s).` : 'You held no such claim.')
-          }
-        ),
         tool('read_board', 'Read the shared crew board.', {}, async () =>
           text(this.render(me().id))
         ),
@@ -288,16 +350,31 @@ export class Board {
     let woke = false
     if (!this.wokenTask.has(from.id)) {
       this.pendingWake.add(to.id)
-      woke = this.hooks.wake(
-        to.id,
-        `${from.name} sent you a direct message (in your notes). Handle it briefly; ` +
-          'reply with message_agent only if they need an answer.'
-      )
+      woke = this.hooks.wake(to.id, {
+        prompt:
+          `${from.name} sent you a direct message (in your notes). Handle it briefly; ` +
+          'reply with message_agent only if they need an answer.',
+        from: from.name,
+        display: `Message from ${from.name}: ${msg}`
+      })
       if (!woke) this.pendingWake.delete(to.id)
     }
     return woke
       ? `Sent. ${to.name} was idle and has started a short task to read it.`
       : `Sent. ${to.name} will see it after their current tool call, or at their next task.`
+  }
+
+  // A note for an agent from the crew itself (a delegated task's result, a request the Owner
+  // made directly): read at the agent's next tool call or task. With `wake`, an idle agent is
+  // started on it right away, with the note in the message itself so it can't be missed.
+  deliver(agentId: string, line: string, wake?: WakeTask): boolean {
+    if (wake) {
+      this.pendingWake.add(agentId)
+      if (this.hooks.wake(agentId, { ...wake, prompt: `${line}\n\n${wake.prompt}` })) return true
+      this.pendingWake.delete(agentId)
+    }
+    this.note(agentId, line)
+    return false
   }
 
   private normalize(agent: BoardAgent, raw: string): string {
@@ -438,9 +515,11 @@ export class Board {
     const s = this.state
     const viewer = this.agents().find((a) => a.id === forId)
     const scope = viewer ? scopeOf(viewer) : null
+    // The CEO oversees every project, so it sees the whole board.
+    const inScope = (sc: string): boolean => !!viewer?.ceo || sc === scope
     const mine = (id: string): string => (id === forId ? ' (you)' : '')
     const claims = s.claims
-      .filter((c) => c.scope === scope)
+      .filter((c) => inScope(c.scope))
       .map(
         (c: BoardClaim) =>
           `- ${c.agentName}${mine(c.agentId)} claimed ${label(c.resource)} (${ago(c.ts)})`
@@ -450,7 +529,7 @@ export class Board {
       .filter(([id]) => names.has(id))
       .map(([id, b]) => `- ${names.get(id)}${mine(id)} is on branch ${b}`)
     const touches = s.touches
-      .filter((t) => t.agentId !== forId && t.scope === scope)
+      .filter((t) => t.agentId !== forId && inScope(t.scope))
       .slice(-15)
       .map((t) => `- ${t.agentName} edited ${t.path} (${ago(t.ts)})`)
     const posts = s.posts.slice(0, 10).map((p) => {
