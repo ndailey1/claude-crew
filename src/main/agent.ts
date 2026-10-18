@@ -24,6 +24,7 @@ import type {
   PermissionDecision,
   PermissionRequest,
   StaffMember,
+  TaskResult,
   TeamId,
   Usage
 } from '../shared/types'
@@ -196,6 +197,9 @@ export class AgentSession {
   // Per run: whether the SDK session started, and how the task ended.
   private sawInit = false
   private outcome: TaskOutcome | null = null
+  // The latest result that came while staff still worked in the background: the SDK sends
+  // another when they report back, and only that one ends the task.
+  private interim: { ts: number; result: TaskResult } | null = null
 
   constructor(
     private config: AgentConfig,
@@ -460,6 +464,8 @@ export class AgentSession {
         this.notice("Couldn't find the previous conversation, so this task starts a new session.")
         for await (const msg of await start(undefined)) this.handle(msg, dayBound)
       }
+      // The session ended without the staff in the background reporting back.
+      if (this.interim && !this.outcome) this.complete(this.interim.result)
     } catch (err) {
       if (this.abort?.signal.aborted) {
         if (!this.shuttingDown) this.push({ kind: 'error', ts: Date.now(), text: 'Task stopped' })
@@ -481,6 +487,7 @@ export class AgentSession {
       const task = this.current!
       this.current = null
       this.grants = []
+      this.interim = null
       // Quitting: leave the queue as persisted so it resumes on restart.
       if (!this.shuttingDown) {
         const finished =
@@ -503,8 +510,9 @@ export class AgentSession {
   private next(): void {
     if (this.info.paused || !this.queue.length) return
     setTimeout(() => {
-      // Something else may have started in the gap, or the queue was paused or cleared.
-      if (this.busy || this.info.paused) return
+      // Something else may have started in the gap, the queue was paused or cleared, or the
+      // session was shut down (its queue is saved and resumes later).
+      if (this.busy || this.info.paused || this.shuttingDown) return
       const next = this.queue.shift()
       if (!next) return
       this.update({ queued: this.queue.length })
@@ -769,8 +777,9 @@ export class AgentSession {
     this.hooks?.budgetStop(text)
   }
 
-  // Adds this task's usage. Results carry the session's running totals (resumes included),
-  // so the task's share is the growth since the last result of the same session.
+  // Adds this task's usage and returns the task's total so far. Results carry the session's
+  // running totals (resumes included), so the task's share is the growth since the last result
+  // of the same session.
   private tally(msg: Extract<SDKMessage, { type: 'result' }>): Usage {
     const models = Object.values(msg.modelUsage ?? {})
     const sum = (f: (m: (typeof models)[number]) => number): number =>
@@ -791,6 +800,7 @@ export class AgentSession {
       now.outputTokens >= base.outputTokens
     const d = (k: Exclude<keyof SessionTotals, 'sessionId'>): number =>
       grew ? now[k] - base![k] : now[k]
+    const counted = !!(this.outcome || this.interim)
     const task: Usage = {
       costUsd: d('costUsd'),
       inputTokens: d('inputTokens'),
@@ -798,19 +808,37 @@ export class AgentSession {
       cacheReadTokens: d('cacheReadTokens'),
       cacheWriteTokens: d('cacheWriteTokens'),
       turns: msg.num_turns || 0,
-      tasks: 1
+      // A task can end in more than one result (e.g. a staff member kept working in the
+      // background, then reported back); it still counts once.
+      tasks: counted ? 0 : 1
     }
     // Crashed runs report zeros; keep the last real totals as the baseline.
     if (now.costUsd > 0 || now.inputTokens > 0) this.totals = now
     const u = rollDay(this.usage)
+    const lastTask = counted && u.lastTask ? addUsage(u.lastTask, task) : task
     this.usage = {
       ...u,
       today: addUsage(u.today, task),
       total: addUsage(u.total, task),
-      lastTask: task
+      lastTask
     }
     this.emit({ type: 'usage', usage: this.usage })
-    return task
+    return lastTask
+  }
+
+  // Staff still at work in the background, as a status line.
+  private waitingFor(): string | null {
+    const names = new Set(
+      [...this.subs.values()].filter((s) => s.backgrounded && !s.finished).map((s) => s.info.name)
+    )
+    return names.size ? `Waiting for ${[...names].join(' and ')}` : null
+  }
+
+  // One result bubble per task, however many results the SDK sent for it.
+  private complete(result: TaskResult): void {
+    this.outcome = { ok: result.ok, text: result.text }
+    this.push({ kind: 'result', ts: Date.now(), result })
+    this.setStatus(result.ok ? 'done' : 'failed', 'Wrapping up session…')
   }
 
   private handle(msg: SDKMessage, dayBound = false): void {
@@ -832,6 +860,9 @@ export class AgentSession {
             msg.tool_use_id ??
             [...this.subs.entries()].find(([, s]) => s.taskId === msg.task_id)?.[0]
           if (id) this.finishSub(id, msg.status === 'completed')
+          // Reported back after the manager's turn ended: the manager picks the task up again.
+          if (this.interim && !this.outcome)
+            this.setStatus('thinking', this.waitingFor() ?? 'Thinking…')
         }
         break
       case 'assistant':
@@ -901,6 +932,7 @@ export class AgentSession {
         if (!this.sawInit) break
         // A "success" can still be an error (e.g. "Not logged in"): is_error says so.
         const ok = msg.subtype === 'success' && !msg.is_error
+        // The whole task so far, which may span several results.
         const usage = this.tally(msg)
         const caps = this.config.caps
         const limit =
@@ -917,13 +949,25 @@ export class AgentSession {
             : limit
               ? `Stopped: ${limit}`
               : msg.subtype.replace(/_/g, ' ')
-        this.outcome = { ok, text }
-        this.push({
-          kind: 'result',
-          ts,
-          result: { ok, durationMs: msg.duration_ms, turns: msg.num_turns, text, usage }
-        })
-        this.setStatus(ok ? 'done' : 'failed', 'Wrapping up session…')
+        const result: TaskResult = {
+          ok,
+          // From the task's start: the staff's time in the background counts too.
+          durationMs: this.interim
+            ? this.interim.result.durationMs + ts - this.interim.ts
+            : msg.duration_ms,
+          turns: usage.turns,
+          text,
+          usage
+        }
+        // The SDK ends the manager's turn while staff work in the background; the manager's
+        // reply is already in the feed as a message, and the task goes on until they report.
+        const waiting = ok && this.waitingFor()
+        if (waiting) {
+          this.interim = { ts, result }
+          this.setStatus('thinking', waiting)
+          break
+        }
+        this.complete(result)
         if (limit) {
           if (dayBound && msg.subtype === 'error_max_budget_usd')
             this.update({ paused: PAUSED_BUDGET })

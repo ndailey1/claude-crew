@@ -236,7 +236,22 @@ export interface OrgProposal {
   managers: ProposedManager[]
 }
 
-export type ImportMode = 'add' | 'replace'
+// 'new' saves the current crew (it can be switched back to) and starts a crew for the project.
+export type ImportMode = 'add' | 'new'
+
+// A saved crew, for the crew picker. Only the active crew runs; the others wait on disk.
+export interface CrewSummary {
+  id: string
+  name: string
+  managers: number
+  // Folder names of the repos its managers work in.
+  projects: string[]
+}
+
+export interface CrewList {
+  active: string
+  crews: CrewSummary[]
+}
 
 export interface AgentSettings {
   name: string
@@ -344,6 +359,7 @@ export interface CrewSnapshot {
   board: BoardState
   away: AwayState
   handoffs: HandoffEvent[]
+  crews: CrewList
 }
 
 export type CrewEvent =
@@ -356,6 +372,9 @@ export type CrewEvent =
   | { type: 'conflict'; conflict: BoardConflict }
   | { type: 'away'; away: AwayState }
   | { type: 'handoffs'; handoffs: HandoffEvent[] }
+  | { type: 'crews'; crews: CrewList }
+  // Another crew took over: everything in the snapshot replaces what was shown.
+  | { type: 'switched'; snapshot: CrewSnapshot }
 
 export interface NewAgentInput {
   name: string

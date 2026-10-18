@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
 import { CrewList } from './components/CrewList'
+import { CrewPicker } from './components/CrewPicker'
 import { SignInBanner } from './components/SignInBanner'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
@@ -125,6 +126,18 @@ function App(): React.JSX.Element {
   // Guided tour (tour/*): the room the CEO walks to while guiding.
   const [guideRoom, setGuideRoom] = useState<string | null>(null)
   const palette = PALETTES[paletteIdx]
+  // Another crew took over: drop what was open for the old crew's agents, rooms and layout.
+  const [shownCrew, setShownCrew] = useState('')
+  if (state.crews.active !== shownCrew) {
+    setShownCrew(state.crews.active)
+    setSelected(null)
+    setDrafts({})
+    setEfforts({})
+    setConfigEdits({})
+    setView((v) =>
+      v.mode === 'agent' || v.mode === 'room' || v.mode === 'build' ? { mode: 'map' } : v
+    )
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -265,9 +278,16 @@ function App(): React.JSX.Element {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" />
-          CLAUDE CREW
+        <div className="topbar-left">
+          <div className="brand">
+            <span className="brand-mark" />
+            CLAUDE CREW
+          </div>
+          <CrewPicker
+            crews={state.crews}
+            managers={crew.length}
+            working={crew.filter((a) => a.agent.running).length}
+          />
         </div>
         <div className="topbar-right">
           <ApprovalsInbox
@@ -356,6 +376,7 @@ function App(): React.JSX.Element {
           onCeo={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
         />
         <World
+          key={state.crews.active}
           layout={state.layout}
           crew={crew}
           agents={everyone}

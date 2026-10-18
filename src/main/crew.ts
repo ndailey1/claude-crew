@@ -1,6 +1,6 @@
 import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { claudeBinary } from './claudeBinary'
@@ -12,6 +12,16 @@ import {
   type TaskOutcome
 } from './agent'
 import { Board, writeJson } from './board'
+import {
+  addCrew,
+  cleanName,
+  loadIndex,
+  readSaved,
+  removeCrew,
+  renameCrew,
+  switchFiles,
+  type CrewIndex
+} from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
@@ -52,6 +62,7 @@ import {
   type AgentSnapshot,
   type Briefing,
   type CrewEvent,
+  type CrewList,
   type CrewSnapshot,
   type NewAgentInput,
   type PermissionDecision,
@@ -68,6 +79,12 @@ interface Runtime {
   handoffs: HandoffEvent[]
   repos: string[]
 }
+
+const emptyRuntime = (): Runtime => ({
+  away: { on: false, since: null, items: [], digest: null },
+  handoffs: [],
+  repos: []
+})
 
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
 export const MAX_HANDOFF_DEPTH = 3
@@ -261,7 +278,7 @@ function persona(a: StoredAgent): string {
 }
 
 export class Crew {
-  private agents: StoredAgent[]
+  private agents!: StoredAgent[]
   private sessions = new Map<string, AgentSession>()
   private file = join(app.getPath('userData'), 'crew.json')
   private briefingFile = join(app.getPath('userData'), 'briefing.json')
@@ -270,23 +287,30 @@ export class Crew {
   private layout: OfficeLayout = { rooms: [], auto: true }
   private worktreeRoot = join(app.getPath('userData'), 'worktrees')
   private modelList: Promise<ModelOption[]> | null = null
-  private board: Board
+  private board!: Board
   private sessionsFile = join(app.getPath('userData'), 'sessions.json')
   private runtimeFile = join(app.getPath('userData'), 'runtime.json')
-  private runtime: Runtime = {
-    away: { on: false, since: null, items: [], digest: null },
-    handoffs: [],
-    repos: []
-  }
+  private runtime: Runtime = emptyRuntime()
   private saveTimer: NodeJS.Timeout | null = null
   // Set once the app is quitting: the state on disk is final.
   private frozen = false
+  // The saved crews; the active one's files are the ones above (see crews.ts).
+  private crews: CrewIndex
 
   constructor(private emit: (event: CrewEvent) => void) {
+    this.crews = loadIndex()
+    this.open()
+  }
+
+  // Loads the active crew from disk and starts its sessions where they left off.
+  private open(): void {
+    this.sessions = new Map()
+    this.runtime = emptyRuntime()
+    this.briefing = null
     this.board = new Board(
       join(app.getPath('userData'), 'board.json'),
       () => this.agents.map((a) => ({ id: a.id, name: a.name, workdir: a.workdir, repo: a.repo })),
-      emit,
+      this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
         wake: (id, prompt) => {
@@ -373,32 +397,20 @@ export class Crew {
   }
 
   // Creates the proposed managers (each with its own worktree of the repo) and rebuilds the HQ.
+  // In 'new' mode they form a new crew, which takes over once the current one is saved.
   // The roster only changes once every worktree exists, so a failure leaves the crew as it was.
   async importOrg(raw: OrgProposal, repo: string, mode: ImportMode): Promise<void> {
     const proposal = cleanProposal(raw)
     if (!proposal.managers.length) throw new Error('The proposal has no managers')
     const root = await repoRoot(repo)
     if (!root) throw new Error('That folder is not inside a git repository')
-    const anyBusy = (): boolean => this.agents.some((a) => this.session(a.id).busy)
-    if (mode === 'replace') {
-      if (anyBusy()) throw new Error('Stop all running agents before replacing the crew')
-      const dirty: string[] = []
-      for (const a of this.agents) {
-        if (!a.repo) continue
-        const status = await worktreeStatus(a.repo, a.workdir).catch(() => null)
-        if (status && status.changed > 0) dirty.push(a.name)
-      }
-      if (dirty.length)
-        throw new Error(
-          `Can't replace the crew: ${dirty.join(', ')} still ${dirty.length > 1 ? 'have' : 'has'} ` +
-            'uncommitted changes in their worktree. Commit or discard them first.'
-        )
-    }
-    const kept = mode === 'replace' ? [] : this.agents
+    if (mode === 'new') this.assertIdle('starting a new crew')
+    const kept = mode === 'new' ? [] : this.agents
     let accent = kept.reduce((m, a) => Math.max(m, a.accent + 1), 0)
     const worn: { look: LookId }[] = [...kept]
-    const taken = new Set(kept.map((a) => a.id))
-    // Skip ids whose worktree folder already exists (e.g. a replaced agent's), so none is reused.
+    // Ids are unique across all saved crews, and skip ids whose worktree folder already exists
+    // (e.g. a removed crew's), so no folder or branch is shared.
+    const taken = new Set([...this.agents, ...this.restingAgents()].map((a) => a.id))
     const free = (id: string): boolean =>
       !taken.has(id) && !existsSync(worktreePath(this.worktreeRoot, root, id))
     const added = proposal.managers.map((m): StoredAgent => {
@@ -430,18 +442,18 @@ export class Crew {
         await ensureWorktree(root, a.workdir, a.id)
         made.push(a.workdir)
       }
-      if (mode === 'replace' && anyBusy())
-        throw new Error('Stop all running agents before replacing the crew')
+      if (mode === 'new') this.assertIdle('starting a new crew')
     } catch (err) {
       for (const path of made) await removeWorktree(root, path).catch(() => undefined)
       throw err
     }
-    if (mode === 'replace') {
-      for (const a of this.agents) this.session(a.id).stop()
-      this.sessions.clear()
-      this.agents = added
-      this.saveSessions()
-    } else this.agents.push(...added)
+    if (mode === 'new') {
+      const [crews, id] = addCrew(this.crews, cleanName(proposal.project) || basename(root), added)
+      this.crews = crews
+      this.switchTo(id)
+      return
+    }
+    this.agents.push(...added)
     for (const a of added) this.start(a)
     this.save()
     this.emitRoster()
@@ -555,8 +567,86 @@ export class Crew {
       layout: this.layout,
       board: this.board.snapshot(),
       away: this.runtime.away,
-      handoffs: this.runtime.handoffs
+      handoffs: this.runtime.handoffs,
+      crews: this.crewList()
     }
+  }
+
+  // ---- Saved crews ----
+
+  crewList(): CrewList {
+    return {
+      active: this.crews.active,
+      crews: this.crews.crews.map((c) => {
+        const agents = c.id === this.crews.active ? this.agents : this.savedAgents(c.id)
+        return {
+          id: c.id,
+          name: c.name,
+          managers: agents.length,
+          projects: [...new Set(agents.flatMap((a) => (a.repo ? [basename(a.repo)] : [])))]
+        }
+      })
+    }
+  }
+
+  switchCrew(id: string): void {
+    if (id === this.crews.active) return
+    if (!this.crews.crews.some((c) => c.id === id)) throw new Error('That crew is gone')
+    this.assertIdle('switching crews')
+    this.switchTo(id)
+  }
+
+  renameCrew(id: string, name: string): void {
+    const clean = cleanName(name)
+    if (!clean) throw new Error('A crew needs a name')
+    this.crews = renameCrew(this.crews, id, clean)
+    this.emit({ type: 'crews', crews: this.crewList() })
+  }
+
+  // Its worktrees stay on disk, and worktree clean-up keeps finding them.
+  removeCrew(id: string): void {
+    const saved = readSaved(id, 'runtime.json') as Partial<Runtime> | null
+    const repos = [
+      ...this.savedAgents(id).flatMap((a) => (a.repo ? [a.repo] : [])),
+      ...(Array.isArray(saved?.repos) ? saved.repos : [])
+    ]
+    this.crews = removeCrew(this.crews, id)
+    for (const repo of repos) this.knowRepo(repo)
+    this.emit({ type: 'crews', crews: this.crewList() })
+  }
+
+  // A crew can only be put away while nobody is working.
+  private assertIdle(doing: string): void {
+    if (this.agents.some((a) => this.session(a.id).busy))
+      throw new Error(`Stop all running agents before ${doing}`)
+    if (this.briefing && !this.briefing.finishedAt)
+      throw new Error(`Wait for the briefing to finish before ${doing}`)
+  }
+
+  // Saves the running crew, stops its sessions and starts crew `id` where it left off.
+  private switchTo(id: string): void {
+    this.saveSessions()
+    for (const s of this.sessions.values()) s.shutdown()
+    try {
+      this.crews = switchFiles(this.crews, id)
+    } finally {
+      // After a failed switch, crews.json says whose files are in place (see loadIndex).
+      if (this.crews.active !== id) this.crews = loadIndex()
+      this.open()
+      this.emit({ type: 'switched', snapshot: this.snapshot() })
+    }
+  }
+
+  private savedAgents(id: string): StoredAgent[] {
+    const list = readSaved(id, 'crew.json')
+    return Array.isArray(list) ? (list as StoredAgent[]) : []
+  }
+
+  // The agents of every crew that isn't running.
+  private restingAgents(): StoredAgent[] {
+    return this.crews.crews
+      .filter((c) => c.id !== this.crews.active)
+      .flatMap((c) => this.savedAgents(c.id))
   }
 
   names(): { id: string; name: string }[] {
@@ -812,11 +902,13 @@ export class Crew {
     return openPullRequest(a.repo, a.workdir, String(title ?? ''), String(body ?? ''))
   }
 
+  // Other saved crews' worktrees and branches are in use too.
   orphans(): Promise<OrphanItem[]> {
+    const all = [...this.agents, ...this.restingAgents()]
     return findOrphans(
       this.worktreeRoot,
-      this.runtime.repos,
-      this.agents.map((a) => ({ id: a.id, repo: a.repo, workdir: a.workdir }))
+      [...new Set([...this.runtime.repos, ...all.flatMap((a) => (a.repo ? [a.repo] : []))])],
+      all.map((a) => ({ id: a.id, repo: a.repo, workdir: a.workdir }))
     )
   }
 
@@ -905,7 +997,9 @@ export class Crew {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'agent'
-    const id = this.agents.some((a) => a.id === base) ? `${base}-${randomUUID().slice(0, 4)}` : base
+    // Unique across saved crews, so two crews' agents never share a folder.
+    const taken = [...this.agents, ...this.restingAgents()].some((a) => a.id === base)
+    const id = taken ? `${base}-${randomUUID().slice(0, 4)}` : base
     const agent: StoredAgent = {
       id,
       name,

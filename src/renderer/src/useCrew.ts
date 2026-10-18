@@ -5,6 +5,8 @@ import type {
   BoardState,
   Briefing,
   CrewEvent,
+  CrewList,
+  CrewSnapshot,
   HandoffEvent,
   OfficeLayout,
   RateLimit
@@ -21,19 +23,12 @@ export interface CrewState {
   board: BoardState
   away: AwayState
   handoffs: HandoffEvent[]
+  crews: CrewList
   loaded: boolean
 }
 
 type Action =
-  | {
-      type: 'roster'
-      agents: AgentSnapshot[]
-      briefing?: Briefing | null
-      layout?: OfficeLayout
-      board?: BoardState
-      away?: AwayState
-      handoffs?: HandoffEvent[]
-    }
+  | ({ type: 'roster'; agents: AgentSnapshot[] } & Partial<Omit<CrewSnapshot, 'agents'>>)
   | { type: 'event'; event: CrewEvent }
 
 function reducer(state: CrewState, action: Action): CrewState {
@@ -46,6 +41,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       board: action.board ?? state.board,
       away: action.away ?? state.away,
       handoffs: action.handoffs ?? state.handoffs,
+      crews: action.crews ?? state.crews,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -60,6 +56,8 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'conflict') return state
   if (e.type === 'away') return { ...state, away: e.away }
   if (e.type === 'handoffs') return { ...state, handoffs: e.handoffs }
+  if (e.type === 'crews') return { ...state, crews: e.crews }
+  if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   const current = state.byId[e.agentId]
   if (!current) return state
   let next: AgentSnapshot
@@ -100,20 +98,12 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     board: { claims: [], posts: [], touches: [], branches: {}, conflicts: [] },
     away: { on: false, since: null, items: [], digest: null },
     handoffs: [],
+    crews: { active: '', crews: [] },
     loaded: false
   })
 
   const resync = async (): Promise<void> => {
-    const snap = await window.api.snapshot()
-    dispatch({
-      type: 'roster',
-      agents: snap.agents,
-      briefing: snap.briefing,
-      layout: snap.layout,
-      board: snap.board,
-      away: snap.away,
-      handoffs: snap.handoffs
-    })
+    dispatch({ type: 'roster', ...(await window.api.snapshot()) })
   }
 
   useEffect(() => {

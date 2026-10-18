@@ -24,6 +24,7 @@ export class Alerts {
 
   handle(event: CrewEvent): void {
     if (event.type === 'roster') return this.remember(event.agents)
+    if (event.type === 'switched') return this.remember(event.snapshot.agents)
     if (!('agentId' in event)) return
     const id = event.agentId
     const name = this.names.get(id) ?? id
