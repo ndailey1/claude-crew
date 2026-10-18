@@ -1,6 +1,6 @@
 // Walks the whole guided tour on a throwaway crew and screenshots every beat at 1440×900 and
 // 2560×1440 (one live run, the viewport switches for the second shot).
-//   MODE=live  runs the demo for real on your Claude plan, all on Haiku: the Owner's request to
+//   MODE=live  runs the demo for real on your Claude plan, all on Sonnet: the Owner's request to
 //              the CEO, the CEO's hand-over to the Web Designer, its one tiny task, approval,
 //              website, the CEO's report, Review & land commit.
 //   MODE=fail  signs Claude out (empty CLAUDE_CONFIG_DIR): the sign-in check fails, then a bad
@@ -289,8 +289,8 @@ async function live(): Promise<void> {
   check('Web Designer hired', !!demo, demo?.agent.workdir)
   check('Works in the demo folder', demo?.agent.workdir === siteDir, demo?.agent.workdir)
   check(
-    'Demo settings: Haiku, ask first, small budget',
-    demo?.settings.model === 'haiku' &&
+    'Demo settings: Sonnet, ask first, small budget',
+    demo?.settings.model === 'sonnet' &&
       demo?.settings.access === 'default' &&
       demo?.policy.caps.taskUsd === 0.5
   )

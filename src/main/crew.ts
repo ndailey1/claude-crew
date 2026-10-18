@@ -209,9 +209,9 @@ const CEO_AGENT = {
   handoffs: []
 } satisfies Omit<StoredAgent, 'workdir'>
 
-// The guided tour's demo teammate. Fixed settings keep the demo quick, cheap and the same for
-// everyone: a fast model, a small budget, and "Ask first" access with shell, web and helper
-// tools blocked, so saving the website file is the one thing it has to ask about.
+// The guided tour's demo teammate. Fixed settings keep the demo quick and the same for
+// everyone: Sonnet, a small budget, and "Ask first" access with shell, web and helper tools
+// blocked, so saving the website file is the one thing it has to ask about.
 const DEMO_AGENT = {
   name: 'Web Designer',
   role: 'Website builder',
@@ -223,7 +223,7 @@ const DEMO_AGENT = {
     'self-contained page with inline CSS and no JavaScript, images, external fonts or links. ' +
     "Write it in one go; don't create other files or run commands. When you're done, reply in " +
     'one or two short, friendly sentences without technical jargon.',
-  model: 'haiku',
+  model: 'sonnet',
   access: 'default',
   blockedTools: ['Bash', 'WebFetch', 'WebSearch', 'Task', 'Agent'],
   personality: 'friendly',
