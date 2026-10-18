@@ -503,8 +503,9 @@ export class AgentSession {
   private next(): void {
     if (this.info.paused || !this.queue.length) return
     setTimeout(() => {
-      // Something else may have started in the gap, or the queue was paused or cleared.
-      if (this.busy || this.info.paused) return
+      // Something else may have started in the gap, the queue was paused or cleared, or the
+      // session was shut down (its queue is saved and resumes later).
+      if (this.busy || this.info.paused || this.shuttingDown) return
       const next = this.queue.shift()
       if (!next) return
       this.update({ queued: this.queue.length })

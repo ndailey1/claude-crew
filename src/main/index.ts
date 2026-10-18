@@ -156,8 +156,11 @@ function registerIpc(): void {
   handle('crew:analyze', (_, repo: string) => crew.analyze(repo))
   handle('crew:cancelAnalysis', () => crew.cancelAnalysis())
   handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
-    crew.importOrg(proposal, repo, mode === 'replace' ? 'replace' : 'add')
+    crew.importOrg(proposal, repo, mode === 'new' ? 'new' : 'add')
   )
+  handle('crews:switch', (_, id: string) => crew.switchCrew(String(id)))
+  handle('crews:rename', (_, id: string, name: string) => crew.renameCrew(String(id), name))
+  handle('crews:remove', (_, id: string) => crew.removeCrew(String(id)))
   handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
   handle('crew:pickRepo', async () => {
     if (!mainWindow) return null

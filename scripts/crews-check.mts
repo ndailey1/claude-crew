@@ -1,0 +1,527 @@
+// Saved crews, end to end and without any Claude calls (repo analysis is stubbed with a fixed
+// proposal): an old single-crew userData upgrades in place; importing project A and then
+// project B as new crews keeps each crew's roster, staff, settings, sessions, layout and board;
+// switching back finds them as they were, after a restart too; ids stay unique across crews;
+// removing a saved crew keeps its worktrees (and clean-up finds them); a switch cut short by a
+// crash is finished on the next start.
+// Runs in a scratch folder (userData, two throwaway git repos, agent folders) with the window
+// moved off-screen. Usage: CREWS_TMP=<scratch dir> npx tsx scripts/crews-check.mts (after a build)
+import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import { execFileSync } from 'node:child_process'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { CrewSnapshot, OrgProposal, OrphanItem } from '../src/shared/types'
+
+const tmp = process.env.CREWS_TMP
+if (!tmp) throw new Error('Set CREWS_TMP to a scratch folder; refusing to use the real crew')
+const root = resolve(tmp, 'crews-check')
+const userData = join(root, 'userData')
+const shots = process.env.SHOTS ?? join(root, 'shots')
+const mainJs = resolve('out/main/index.js')
+rmSync(root, { recursive: true, force: true })
+for (const dir of [userData, shots]) mkdirSync(dir, { recursive: true })
+
+let failed = 0
+function check(name: string, ok: boolean, detail?: unknown): void {
+  if (!ok) failed++
+  console.log(
+    `${ok ? 'PASS' : 'FAIL'} ${name}${!ok && detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`
+  )
+}
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- test fixtures
+const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'))
+const writeJson = (path: string, value: unknown): void =>
+  writeFileSync(path, JSON.stringify(value, null, 2))
+
+// ---- Two throwaway repos ----
+function makeRepo(name: string): string {
+  const dir = join(root, name)
+  mkdirSync(join(dir, 'src'), { recursive: true })
+  writeFileSync(join(dir, 'README.md'), `# ${name}\n`)
+  writeFileSync(join(dir, 'src', 'index.ts'), 'export {}\n')
+  const git = (...args: string[]): void => void execFileSync('git', ['-C', dir, ...args])
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.email', 'crews-check@example.com')
+  git('config', 'user.name', 'Crews Check')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'First commit')
+  return dir
+}
+const alpha = makeRepo('alpha')
+const beta = makeRepo('beta')
+const worktrees = (repo: string): string =>
+  execFileSync('git', ['-C', repo, 'worktree', 'list']).toString()
+
+const manager = (
+  name: string,
+  role: string,
+  team: string,
+  staff: OrgProposal['managers'][number]['staff'] = []
+): OrgProposal['managers'][number] => ({
+  name,
+  role,
+  team: team as OrgProposal['managers'][number]['team'],
+  purpose: `${role} work`,
+  scope: ['src'],
+  instructions: '',
+  staff
+})
+const proposals: Record<string, OrgProposal> = {
+  alpha: {
+    project: 'Alpha App',
+    summary: 'A tiny app.',
+    managers: [
+      manager('Ada', 'Frontend lead', 'engineering', [
+        { name: 'Pixel', role: 'CSS helper', instructions: 'Style things', readOnly: false }
+      ]),
+      manager('Bo', 'Docs writer', 'product')
+    ]
+  },
+  beta: {
+    project: 'Beta Service',
+    summary: 'A tiny service.',
+    // Another "Ada": ids must stay unique across crews.
+    managers: [
+      manager('Ada', 'Backend lead', 'engineering', [
+        { name: 'Dee', role: 'Tester', instructions: 'Run the tests', readOnly: true }
+      ]),
+      manager('Cy', 'Ops', 'ops')
+    ]
+  }
+}
+
+// ---- An old single-crew userData (no crews.json) with some history ----
+const now = Date.now()
+const oldAgent = (id: string, name: string, team: string, accent: number): object => ({
+  id,
+  name,
+  role: `${name} role`,
+  team,
+  accent,
+  look: accent === 0 ? 'headphones' : 'glasses',
+  instructions: `Old ${name} instructions`,
+  purpose: `Old ${name} purpose`,
+  model: null,
+  access: 'default',
+  blockedTools: [],
+  personality: 'balanced',
+  repo: null,
+  staff: [],
+  workdir: join(root, 'workspaces', id)
+})
+const oldCrew = [
+  oldAgent('engineer', 'Eng', 'engineering', 0),
+  oldAgent('researcher', 'Res', 'research', 1)
+]
+const storedSession = (sessionId: string, task: string, queued: string): object => ({
+  sessionId,
+  model: 'claude-haiku-5-5',
+  log: [
+    { kind: 'task', ts: now - 60_000, text: task },
+    {
+      kind: 'result',
+      ts: now - 30_000,
+      result: { ok: true, text: `Done: ${task}`, turns: 3, costUsd: 0.01, durationMs: 9000 }
+    }
+  ],
+  queue: [{ prompt: queued, source: 'ceo' }],
+  current: null,
+  paused: 'Queue paused',
+  totals: null
+})
+const post = (agentId: string, agentName: string, summary: string): object => ({
+  agentId,
+  agentName,
+  summary,
+  files: [],
+  branch: null,
+  pr: null,
+  ts: now
+})
+writeJson(join(userData, 'crew.json'), oldCrew)
+writeJson(join(userData, 'sessions.json'), {
+  engineer: storedSession('sess-old', 'Old task from before', 'Old queued task')
+})
+writeJson(join(userData, 'board.json'), {
+  claims: [],
+  posts: [post('engineer', 'Eng', 'Old post')],
+  touches: [],
+  branches: {},
+  conflicts: []
+})
+writeJson(join(userData, 'briefing.json'), {
+  id: 'brief-old',
+  startedAt: now - 5000,
+  finishedAt: now - 1000,
+  updates: []
+})
+writeJson(join(userData, 'runtime.json'), {
+  away: { on: false, since: null, items: [], digest: null },
+  handoffs: [],
+  repos: []
+})
+const seededFiles = readdirSync(userData).sort()
+
+// ---- App helpers ----
+async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({ args: [mainJs, `--user-data-dir=${userData}`], cwd: root })
+  const actual = await app.evaluate(({ app }) => app.getPath('userData'))
+  if (actual !== userData) {
+    await app.close()
+    throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
+  }
+  const page = await app.firstWindow()
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    win.setPosition(-6000, -6000)
+    win.webContents.setBackgroundThrottling(false)
+  })
+  // No Claude calls: the repo picker and the analysis return fixed answers.
+  await app.evaluate(({ dialog, ipcMain }, proposals) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [(globalThis as { nextRepo?: string }).nextRepo ?? '']
+    })) as typeof dialog.showOpenDialog
+    ipcMain.removeHandler('crew:analyze')
+    ipcMain.handle('crew:analyze', async (_, repo: string) => proposals[repo.split('/').pop()!])
+  }, proposals)
+  await page.waitForSelector('.crew-switch')
+  const tour = await page
+    .waitForSelector('.tour-layer', { timeout: 3000 })
+    .then(() => true)
+    .catch(() => false)
+  if (tour) {
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.tour-layer', { state: 'detached' })
+  }
+  return { app, page }
+}
+
+const snap = (page: Page): Promise<CrewSnapshot> => page.evaluate(() => window.api.snapshot())
+const shot = (page: Page, name: string): Promise<unknown> =>
+  page.screenshot({ path: join(shots, `${name}.png`) })
+const pickerName = async (page: Page): Promise<string> =>
+  (await page.locator('.crew-switch-name').textContent()) ?? ''
+const rosterNames = (page: Page): Promise<string[]> =>
+  page.locator('.crew-row:not(.ceo-row) .crew-name').allTextContents()
+
+async function importRepo(app: ElectronApplication, page: Page, repo: string): Promise<void> {
+  await app.evaluate((_, repo) => {
+    ;(globalThis as { nextRepo?: string }).nextRepo = repo
+  }, repo)
+  await page.click('.head-actions button:has-text("Import")')
+  await page.click('.import-modal button:has-text("Choose repo")')
+  await page.click('.import-modal button:has-text("Analyze repo")')
+  await page.waitForSelector('.import-card')
+  await page.check('.import-mode label:has-text("Start a new crew") input')
+  await shot(page, `import-${repo.split('/').pop()}`)
+  await page.click('.import-modal button:has-text("Hire")')
+  await page.waitForSelector('.import-modal', { state: 'detached', timeout: 60_000 })
+}
+
+// Opens the crew menu and runs a row's button.
+async function crewAction(page: Page, crew: string, button: string): Promise<void> {
+  if (!(await page.locator('.crews-pop').count())) await page.click('.crew-switch')
+  await page
+    .locator('.crews-item', { has: page.locator('.crews-name', { hasText: crew }) })
+    .locator(`button:has-text("${button}")`)
+    .click()
+}
+
+async function switchUi(page: Page, crew: string): Promise<void> {
+  await crewAction(page, crew, 'Switch')
+  await page.waitForFunction((name) => {
+    const el = document.querySelector('.crew-switch-name')
+    return el?.textContent === name && !document.querySelector('.crews-pop')
+  }, crew)
+}
+
+const agentOf = (s: CrewSnapshot, name: string): CrewSnapshot['agents'][number] | undefined =>
+  s.agents.find((a) => a.agent.name === name)
+
+// The old crew as seeded: roster, session (resume id, log, paused queue), board and briefing.
+async function checkOld(page: Page, label: string): Promise<void> {
+  const s = await snap(page)
+  const eng = agentOf(s, 'Eng')
+  check(
+    `${label}: old roster`,
+    same(await rosterNames(page), ['Eng', 'Res']),
+    await rosterNames(page)
+  )
+  check(`${label}: old settings`, eng?.settings.purpose === 'Old Eng purpose', eng?.settings)
+  check(`${label}: old session id kept (resume)`, eng?.agent.sessionId === 'sess-old')
+  check(
+    `${label}: old log and paused queue`,
+    eng?.log[0]?.kind === 'task' && eng.agent.queued === 1 && !!eng.agent.paused,
+    eng?.agent
+  )
+  check(
+    `${label}: old board`,
+    s.board.posts.some((p) => p.summary === 'Old post')
+  )
+  check(`${label}: old briefing`, s.briefing?.id === 'brief-old')
+}
+
+let alphaLayout: unknown = null
+async function checkAlpha(page: Page, label: string): Promise<void> {
+  const s = await snap(page)
+  const ada = agentOf(s, 'Ada')
+  const bo = agentOf(s, 'Bo')
+  check(`${label}: Alpha roster`, same(await rosterNames(page), ['Ada', 'Pixel', 'Bo']))
+  check(`${label}: Alpha ids`, ada?.agent.id === 'ada' && bo?.agent.id === 'bo')
+  check(
+    `${label}: Ada's staff`,
+    same(
+      ada?.settings.staff.map((m) => m.name),
+      ['Pixel']
+    ),
+    ada?.settings.staff
+  )
+  check(
+    `${label}: Ada's settings`,
+    ada?.settings.purpose === 'Own the UI and the docs site' &&
+      ada.settings.personality === 'terse' &&
+      ada.settings.model === 'haiku' &&
+      ada.settings.repo === alphaRoot,
+    ada?.settings
+  )
+  check(
+    `${label}: Bo's rule`,
+    bo?.policy.rules.some((r) => r.tool === 'Bash' && r.match === 'npm test'),
+    bo?.policy
+  )
+  check(`${label}: Ada's session id kept (resume)`, ada?.agent.sessionId === 'sess-ada', ada?.agent)
+  check(
+    `${label}: Ada's log and paused queue`,
+    ada?.log.some((e) => e.kind === 'task' && e.text === 'Build the login page') &&
+      ada.agent.queued === 1 &&
+      !!ada.agent.paused,
+    ada?.agent
+  )
+  check(
+    `${label}: Alpha layout`,
+    !s.layout.auto && same(s.layout, alphaLayout) && s.layout.rooms[0].name === 'War Room'
+  )
+  check(
+    `${label}: Alpha board`,
+    s.board.posts.some((p) => p.summary === 'Login page done')
+  )
+  await page.click('.crew-row[data-agent="ada"]')
+  await page.click('.tabs button:has-text("Comms")')
+  check(
+    `${label}: Ada's chat shows the old task`,
+    await page
+      .getByText('Build the login page')
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+}
+
+// ---- 1. Upgrade in place ----
+let { app, page } = await launch()
+const index1 = readJson(join(userData, 'crews.json'))
+const oldId: string = index1.active
+check(
+  'upgrade: crews.json lists the existing crew',
+  index1.crews.length === 1 && index1.crews[0].id === oldId,
+  index1
+)
+check('upgrade: named "My crew"', index1.crews[0].name === 'My crew')
+check('upgrade: picker shows it', (await pickerName(page)) === 'My crew')
+check('upgrade: roster file untouched', same(readJson(join(userData, 'crew.json')), oldCrew))
+check(
+  'upgrade: files stay in place',
+  same(
+    readdirSync(userData)
+      .filter((f) => seededFiles.includes(f))
+      .sort(),
+    seededFiles
+  )
+)
+check(
+  'upgrade: nothing moved to crews/',
+  !existsSync(join(userData, 'crews')) || !readdirSync(join(userData, 'crews')).length
+)
+await checkOld(page, 'upgrade')
+await page.click('.crew-switch')
+await shot(page, 'picker-one-crew')
+await page.keyboard.press('Escape')
+
+// ---- 2. Import project A as a new crew ----
+await importRepo(app, page, alpha)
+const alphaRoot = (await snap(page)).agents[0]?.settings.repo
+const index2 = readJson(join(userData, 'crews.json'))
+const alphaId: string = index2.active
+check('new crew A: active', alphaId !== oldId && index2.crews.length === 2, index2)
+check('new crew A: named after the project', (await pickerName(page)) === 'Alpha App')
+check(
+  'new crew A: roster',
+  same(await rosterNames(page), ['Ada', 'Pixel', 'Bo']),
+  await rosterNames(page)
+)
+check(
+  'new crew A: old crew saved',
+  same(readJson(join(userData, 'crews', oldId, 'crew.json')), oldCrew) &&
+    readJson(join(userData, 'crews', oldId, 'sessions.json')).engineer.sessionId === 'sess-old'
+)
+check(
+  'new crew A: worktrees',
+  /crew\/ada\]/.test(worktrees(alpha)) && /crew\/bo\]/.test(worktrees(alpha)),
+  worktrees(alpha)
+)
+// Settings, a rule and a hand-edited layout for A.
+await page.evaluate(async () => {
+  await window.api.updateAgent('ada', {
+    purpose: 'Own the UI and the docs site',
+    personality: 'terse',
+    model: 'haiku'
+  })
+  await window.api.setPolicy('bo', { rules: [{ id: '', tool: 'Bash', match: 'npm test' }] })
+  const { layout } = await window.api.snapshot()
+  await window.api.setLayout({
+    ...layout,
+    rooms: layout.rooms.map((r, i) => (i === 0 ? { ...r, name: 'War Room' } : r))
+  })
+})
+alphaLayout = (await snap(page)).layout
+await app.close()
+
+// Some history for A, as if Ada had worked (sessions and board are written by the app).
+const sessions = readJson(join(userData, 'sessions.json'))
+sessions.ada = storedSession('sess-ada', 'Build the login page', 'Then add a logout button')
+writeJson(join(userData, 'sessions.json'), sessions)
+const board = existsSync(join(userData, 'board.json'))
+  ? readJson(join(userData, 'board.json'))
+  : { claims: [], posts: [], touches: [], branches: {}, conflicts: [] }
+board.posts = [post('ada', 'Ada', 'Login page done'), ...board.posts]
+writeJson(join(userData, 'board.json'), board)
+
+// ---- 3. Restart, import project B as a new crew, switch back to A ----
+;({ app, page } = await launch())
+check('restart: A still active', (await pickerName(page)) === 'Alpha App')
+await checkAlpha(page, 'restart')
+await importRepo(app, page, beta)
+const index3 = readJson(join(userData, 'crews.json'))
+const betaId: string = index3.active
+check(
+  'new crew B: active',
+  index3.crews.length === 3 && (await pickerName(page)) === 'Beta Service'
+)
+check('new crew B: roster', same(await rosterNames(page), ['Ada', 'Dee', 'Cy']))
+const betaSnap = await snap(page)
+check(
+  'new crew B: ids unique across crews',
+  same(
+    betaSnap.agents.map((a) => a.agent.id),
+    ['ada-2', 'cy']
+  ),
+  betaSnap.agents.map((a) => a.agent.id)
+)
+check(
+  'new crew B: fresh board and session',
+  !betaSnap.board.posts.length && !agentOf(betaSnap, 'Ada')?.agent.sessionId
+)
+const orphanPaths = async (): Promise<string[]> =>
+  (await page.evaluate(() => window.api.orphans())).map((o: OrphanItem) => o.path)
+check("B active: A's worktrees are not orphans", !(await orphanPaths()).length, await orphanPaths())
+await page.click('.crew-switch')
+await shot(page, 'picker-three-crews')
+await switchUi(page, 'Alpha App')
+await checkAlpha(page, 'switched back')
+check("switched back: A's saved copy cleared", !existsSync(join(userData, 'crews', alphaId)))
+await shot(page, 'switched-back-to-alpha')
+
+// ---- 4. Rename and remove B ----
+await crewAction(page, 'Beta Service', 'Rename')
+await page.fill('.crews-rename input', 'Beta (old)')
+await page.keyboard.press('Enter')
+await page.waitForSelector('.crews-name:has-text("Beta (old)")')
+check(
+  'rename: saved',
+  readJson(join(userData, 'crews.json')).crews.some(
+    (c: { name: string }) => c.name === 'Beta (old)'
+  )
+)
+const betaTrees = worktrees(beta)
+page.once('dialog', (d) => void d.accept())
+await crewAction(page, 'Beta (old)', 'Remove')
+await page.waitForFunction(() => document.querySelectorAll('.crews-item').length === 2)
+check(
+  'remove: gone from the list',
+  !readJson(join(userData, 'crews.json')).crews.some((c: { id: string }) => c.id === betaId)
+)
+check('remove: its files are deleted', !existsSync(join(userData, 'crews', betaId)))
+check(
+  'remove: its worktrees stay',
+  worktrees(beta) === betaTrees && /crew\/ada-2\]/.test(betaTrees),
+  betaTrees
+)
+const orphans = await orphanPaths()
+check(
+  "remove: clean-up finds its worktrees, not A's",
+  same(orphans.map((p) => p.split('/').pop()).sort(), ['ada-2', 'cy']),
+  orphans
+)
+await page.keyboard.press('Escape')
+
+// ---- 5. Switch to the old crew, restart, switch to A ----
+await switchUi(page, 'My crew')
+await checkOld(page, 'old crew')
+await app.close()
+;({ app, page } = await launch())
+check('restart 2: old crew active', (await pickerName(page)) === 'My crew')
+await checkOld(page, 'restart 2')
+await page.evaluate((id) => window.api.crews.switch(id), alphaId)
+await page.waitForFunction(
+  () => document.querySelector('.crew-switch-name')?.textContent === 'Alpha App'
+)
+await checkAlpha(page, 'restart 2 → A')
+await app.close()
+
+// ---- 6. A switch cut short by a crash is finished on the next start ----
+// As if the app died while putting the old crew's files in place: A's files are saved, the
+// index is marked, and only the old roster made it into place.
+mkdirSync(join(userData, 'crews', alphaId), { recursive: true })
+for (const f of [
+  'crew.json',
+  'layout.json',
+  'sessions.json',
+  'board.json',
+  'briefing.json',
+  'runtime.json'
+])
+  if (existsSync(join(userData, f)))
+    copyFileSync(join(userData, f), join(userData, 'crews', alphaId, f))
+writeJson(join(userData, 'crews.json'), {
+  ...readJson(join(userData, 'crews.json')),
+  switching: oldId
+})
+copyFileSync(join(userData, 'crews', oldId, 'crew.json'), join(userData, 'crew.json'))
+;({ app, page } = await launch())
+check(
+  'crash: switch finished',
+  readJson(join(userData, 'crews.json')).active === oldId &&
+    !readJson(join(userData, 'crews.json')).switching
+)
+check('crash: picker', (await pickerName(page)) === 'My crew')
+await checkOld(page, 'crash')
+await page.evaluate((id) => window.api.crews.switch(id), alphaId)
+await page.waitForFunction(
+  () => document.querySelector('.crew-switch-name')?.textContent === 'Alpha App'
+)
+await checkAlpha(page, 'crash → A')
+await app.close()
+
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
+console.log(`Screenshots: ${shots}`)
+process.exit(failed ? 1 : 0)

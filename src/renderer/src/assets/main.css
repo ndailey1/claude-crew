@@ -1612,6 +1612,7 @@ textarea:focus {
 }
 .import-mode label {
   display: flex;
+  flex-direction: row;
   gap: 8px;
   align-items: center;
   font-size: 12px;
@@ -2221,4 +2222,102 @@ textarea:focus {
   display: flex;
   flex-shrink: 0;
   gap: 8px;
+}
+
+/* Top bar: the active crew's name after the brand opens the saved crews. */
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.topbar-left .pop-anchor {
+  -webkit-app-region: no-drag;
+  min-width: 0;
+}
+.topbar-left .pop-anchor::before {
+  content: '/';
+  margin-right: 8px;
+  color: var(--border-hi);
+}
+.topbar-left .pop-anchor,
+.crew-switch {
+  display: flex;
+  align-items: center;
+}
+.crew-switch {
+  gap: 6px;
+  max-width: 280px;
+  padding: 4px 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.crew-switch:hover:not(:disabled),
+.crew-switch.on {
+  background: var(--panel-2);
+  border-color: transparent;
+}
+.crew-switch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crews-pop {
+  left: 0;
+  right: auto;
+  width: 340px;
+}
+.crews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crews-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border-radius: 3px;
+}
+.crews-item.on {
+  background: var(--panel-2);
+}
+.crews-meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.crews-name {
+  overflow-wrap: anywhere;
+}
+.crews-item.on .crews-name {
+  color: var(--accent);
+}
+.crews-actions {
+  display: flex;
+  margin-left: auto;
+}
+.crews-rename {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+.crews-rename input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+}
+.crews-error {
+  color: var(--bad);
+  font-size: 12px;
+}
+.crews-pop > .hint {
+  margin: 0;
 }

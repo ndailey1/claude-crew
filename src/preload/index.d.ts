@@ -55,6 +55,13 @@ interface CrewApi {
   analyzeRepo(repo: string): Promise<OrgProposal>
   cancelAnalysis(): Promise<void>
   importOrg(proposal: OrgProposal, repo: string, mode: ImportMode): Promise<void>
+  /** Saved crews: only the active one runs; switching needs every agent idle. */
+  crews: {
+    switch(id: string): Promise<void>
+    rename(id: string, name: string): Promise<void>
+    /** Deletes a saved crew that isn't active; its worktrees stay on disk. */
+    remove(id: string): Promise<void>
+  }
   setLayout(layout: OfficeLayout | null): Promise<void>
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>

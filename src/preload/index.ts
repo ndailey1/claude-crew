@@ -53,6 +53,11 @@ const api = {
   cancelAnalysis: () => ipcRenderer.invoke('crew:cancelAnalysis'),
   importOrg: (proposal: OrgProposal, repo: string, mode: ImportMode) =>
     ipcRenderer.invoke('crew:import', proposal, repo, mode),
+  crews: {
+    switch: (id: string) => ipcRenderer.invoke('crews:switch', id),
+    rename: (id: string, name: string) => ipcRenderer.invoke('crews:rename', id, name),
+    remove: (id: string) => ipcRenderer.invoke('crews:remove', id)
+  },
   setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),

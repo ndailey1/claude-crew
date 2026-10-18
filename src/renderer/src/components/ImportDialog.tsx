@@ -15,10 +15,8 @@ const message = (err: unknown): string =>
   (err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, '')
 
 // What to do next for the refusals the main process knows about.
-function nextStep(error: string, mode: ImportMode): string | null {
+function nextStep(error: string): string | null {
   if (/no commits yet/i.test(error)) return 'Make a first commit in the repo, then try again.'
-  if (/uncommitted changes/i.test(error) && mode === 'replace')
-    return 'Or choose “Add alongside the current crew” to keep everyone.'
   return null
 }
 
@@ -62,11 +60,6 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
 
   const create = async (): Promise<void> => {
     if (!repo || !proposal) return
-    if (
-      mode === 'replace' &&
-      !confirm(`Replace the current crew of ${crewSize}? Their sessions are stopped and dropped.`)
-    )
-      return
     setError(null)
     setStep('creating')
     try {
@@ -83,7 +76,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
       p ? { ...p, managers: p.managers.map((m, j) => (j === i ? { ...m, ...patch } : m)) } : p
     )
 
-  const help = error ? nextStep(error, mode) : null
+  const help = error ? nextStep(error) : null
 
   return (
     <Modal
@@ -253,13 +246,9 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
             {crewSize > 0 && (
               <div className="radio-list import-mode">
                 <label>
-                  <input
-                    type="radio"
-                    checked={mode === 'replace'}
-                    onChange={() => setMode('replace')}
-                  />
-                  Replace the current crew ({crewSize} managers; their folders and worktrees are
-                  kept on disk)
+                  <input type="radio" checked={mode === 'new'} onChange={() => setMode('new')} />
+                  Start a new crew for this project (the current crew of {crewSize} is saved; switch
+                  back to it from the crew menu)
                 </label>
                 <label>
                   <input type="radio" checked={mode === 'add'} onChange={() => setMode('add')} />
