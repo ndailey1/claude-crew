@@ -37,6 +37,8 @@ export interface DemoWatch {
   sent: boolean
   // The CEO's turn is over (whether or not it delegated).
   ceoDone: boolean
+  // The CEO handed the task over (it may still be queued behind the Designer's other work).
+  delegated: boolean
   // The Web Designer has started the delegated task.
   started: boolean
   // Waiting for the Owner's approval.

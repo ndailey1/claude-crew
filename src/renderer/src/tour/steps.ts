@@ -265,7 +265,8 @@ export const STEPS: Step[] = [
     camera: () => ({ follow: CEO_ID }),
     enter: (_, host) => showCeo(host),
     waitFor: (_, w) => (w.started ? 'demo-working' : w.ceoDone ? ending(w) : null),
-    hint: () => 'Handing over…'
+    hint: (c) =>
+      c.demoAgent?.agent.queued ? `Waiting for ${designer(c)} to be free…` : 'Handing over…'
   },
   {
     id: 'demo-working',
@@ -543,6 +544,8 @@ export function resumeStep(saved: string | null, c: TourCtx, siteExists: boolean
   if (!c.demoAgent || ['demo-intro', 'demo-form', 'demo-failed'].includes(step.id))
     return 'demo-intro'
   if (c.demoAgent.agent.running) return 'demo-working'
+  // The CEO is still handing the request over: keep watching rather than sending it again.
+  if (c.crew.find((a) => a.agent.id === CEO_ID)?.agent.running) return 'demo-delegating'
   if (siteExists && !['demo-hired', 'demo-send'].includes(step.id)) return 'demo-result'
   return 'demo-send'
 }

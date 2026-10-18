@@ -96,6 +96,8 @@ export const MAX_HANDOFF_DEPTH = 3
 export const MAX_DELEGATIONS = 6
 const MAX_HANDOFF_EVENTS = 30
 const MAX_AWAY_ITEMS = 200
+// How long a summary waits for a busy CEO before giving up.
+const CEO_SAYS_WAIT_MS = 2 * 60 * 1000
 const SAVE_DELAY_MS = 1000
 const POLICY_KEYS = ['caps', 'rules', 'handoffs'] as const
 
@@ -241,11 +243,13 @@ function autoLook(id: string, others: { look?: LookId }[]): LookId {
 }
 
 const isLook = (value: unknown): value is LookId => LOOKS.some((l) => l.id === value)
+const isCeo = (a: { id: string }): boolean => a.id === CEO_ID
 
 // Crews saved before looks existed (or with an unknown one) get the automatic pick, around
 // the looks already chosen.
 function withLooks(agents: StoredAgent[]): StoredAgent[] {
-  const done = agents.filter((a) => isLook(a.look))
+  // The CEO always wears the crown, so its stored look is nobody's.
+  const done = agents.filter((a) => isLook(a.look) && !isCeo(a))
   for (const a of agents)
     if (!isLook(a.look)) {
       a.look = autoLook(a.id, done)
@@ -253,8 +257,6 @@ function withLooks(agents: StoredAgent[]): StoredAgent[] {
     }
   return agents
 }
-
-const isCeo = (a: { id: string }): boolean => a.id === CEO_ID
 
 function settingsOf(a: StoredAgent): AgentSettings {
   return {
@@ -834,7 +836,10 @@ export class Crew {
           .join(', ') || 'none'
       }.`
     }
-    const request = this.session(from.id).runningTask?.request ?? 'unknown'
+    // Every task of the CEO's counts delegations against its own request.
+    const running = this.session(from.id).runningTask
+    if (running && !running.request) running.request = randomUUID()
+    const request = running?.request ?? randomUUID()
     const count = this.delegations.get(request) ?? 0
     if (count >= MAX_DELEGATIONS)
       return (
@@ -900,7 +905,14 @@ export class Crew {
   private taskEnded(id: string, task: QueuedTask, outcome: TaskOutcome): void {
     const source = this.agents.find((a) => a.id === id)
     if (!source) return
-    this.reportToCeo(source, task, outcome)
+    const handed = this.handOff(source, task, outcome)
+    this.reportToCeo(source, task, outcome, handed)
+  }
+
+  // Queues the hand-offs that follow a finished task (and the away-mode record of it);
+  // returns the names of those who got the result.
+  private handOff(source: StoredAgent, task: QueuedTask, outcome: TaskOutcome): string[] {
+    const id = source.id
     if (this.runtime.away.on && task.source !== 'dm')
       this.addAwayItem({
         kind: 'task',
@@ -912,7 +924,7 @@ export class Crew {
         text: clip(outcome.text.replace(/\s+/g, ' ').trim() || task.prompt, 300),
         task: firstLine(task.prompt, 160)
       })
-    if (!outcome.ok) return
+    if (!outcome.ok) return []
     // The one-off hand-off chosen with the task, then the standing ones (not for quick DM replies).
     const specs = [
       ...(task.handoff ? [{ ...task.handoff, standing: false }] : []),
@@ -920,9 +932,10 @@ export class Crew {
         ? []
         : policyOf(source).handoffs.map((h) => ({ ...h, standing: true })))
     ].filter((h, i, all) => all.findIndex((x) => x.to === h.to) === i)
-    if (!specs.length) return
+    if (!specs.length) return []
     const depth = (task.chain?.depth ?? 0) + 1
     const chain = task.chain?.id ?? randomUUID()
+    const handed: string[] = []
     for (const spec of specs) {
       const target = this.agents.find((a) => a.id === spec.to)
       const event: HandoffEvent = {
@@ -962,6 +975,7 @@ export class Crew {
           chain: { id: chain, depth }
         })
         event.note = pos ? `Queued (position ${pos})` : 'Started'
+        handed.push(target.name)
       }
       this.session(id).notice(
         event.status === 'queued'
@@ -984,14 +998,23 @@ export class Crew {
     }
     this.saveRuntime()
     this.emit({ type: 'handoffs', handoffs: this.runtime.handoffs })
+    return handed
   }
 
   // A delegated task's result goes back to the CEO, which is woken to tell the Owner. A task
   // the Owner gave a manager directly is only noted, for the CEO's next turn.
-  private reportToCeo(source: StoredAgent, task: QueuedTask, outcome: TaskOutcome): void {
+  private reportToCeo(
+    source: StoredAgent,
+    task: QueuedTask,
+    outcome: TaskOutcome,
+    handed: string[]
+  ): void {
     if (isCeo(source) || !this.sessions.has(CEO_ID)) return
     const summary = clip(outcome.text.replace(/\s+/g, ' ').trim() || '(no summary)', 3000)
     const result = outcome.ok ? 'finished' : 'FAILED'
+    const passedOn = handed.length
+      ? ` Their result was handed on to ${handed.join(' and ')} as a new task (a hand-off rule).`
+      : ''
     if (task.source === 'delegated') {
       const cost = outcome.usage
         ? ` (cost ${usd(outcome.usage.costUsd)}, ${outcome.usage.turns} turn${outcome.usage.turns === 1 ? '' : 's'})`
@@ -999,7 +1022,7 @@ export class Crew {
       this.board.deliver(
         CEO_ID,
         `${source.name} ${result} the task you delegated${cost}: "${clip(task.prompt, 300)}". ` +
-          `Their summary: ${summary}`,
+          `Their summary: ${summary}${passedOn}`,
         {
           prompt:
             'That is the report above. Tell the Owner how it went in two to four plain ' +
@@ -1014,7 +1037,7 @@ export class Crew {
     } else if (task.source === 'owner')
       this.board.deliver(
         CEO_ID,
-        `${source.name} ${result} the Owner's direct request "${clip(task.prompt, 200)}": ${clip(summary, 400)}`
+        `${source.name} ${result} the Owner's direct request "${clip(task.prompt, 200)}": ${clip(summary, 400)}${passedOn}`
       )
   }
 
@@ -1069,10 +1092,11 @@ export class Crew {
     this.publishAway()
   }
 
-  // One short answer from the CEO, without tools; null when it can't be had right now.
+  // One short answer from the CEO, without tools, once it is free (it may be mid-report);
+  // null when it can't be had.
   private ceoSays(prompt: string): Promise<string | null> {
     const ceo = this.sessions.get(CEO_ID)
-    return ceo ? ceo.ask(prompt) : Promise.resolve(null)
+    return ceo ? ceo.ask(prompt, CEO_SAYS_WAIT_MS) : Promise.resolve(null)
   }
 
   dismissDigest(): void {
@@ -1232,7 +1256,7 @@ export class Crew {
             )
           : null) ??
         (briefing.updates.length
-          ? 'Nothing to add to what the team said.'
+          ? "I couldn't write a summary this time; the team's updates are below."
           : 'No managers to report yet; hire some with + Agent or Import.')
       briefing.headline.status = 'done'
       publish()
@@ -1288,7 +1312,7 @@ export class Crew {
       role: input.role.trim() || 'Generalist',
       team: input.team,
       accent: this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
-      look: autoLook(id, this.agents),
+      look: autoLook(id, this.managers()),
       instructions: input.instructions.trim(),
       workdir: this.defaultWorkdir(id),
       ...SETTING_DEFAULTS
@@ -1320,7 +1344,7 @@ export class Crew {
       instructions: `${DEMO_AGENT.instructions} Your folder is ${dir}; the file's full path is ${join(dir, 'index.html')}.`,
       id,
       accent: existing?.accent ?? this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0),
-      look: existing?.look ?? autoLook(id, this.agents),
+      look: existing?.look ?? autoLook(id, this.managers()),
       repo: withGit ? dir : null,
       workdir: dir,
       staff: [],
@@ -1501,6 +1525,11 @@ export class Crew {
         handoffs: Array.isArray(stored.handoffs) ? stored.handoffs : [],
         repos: Array.isArray(stored.repos) ? stored.repos : []
       }
+      // A digest saved while its headline was still being written (or by an older version)
+      // has none; an undefined headline would read as "still writing".
+      const digest = this.runtime.away.digest
+      if (digest && digest.headline === undefined)
+        this.runtime.away = { ...this.runtime.away, digest: { ...digest, headline: null } }
     } catch (err) {
       console.warn(`Could not read ${this.runtimeFile}`, err)
     }

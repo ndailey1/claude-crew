@@ -34,7 +34,7 @@ export interface Described {
 
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
-function firstLine(text: string, max = 120): string {
+export function firstLine(text: string, max = 120): string {
   const line =
     text
       .split('\n')

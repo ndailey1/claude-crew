@@ -12,6 +12,8 @@ const MAX_CONFLICTS = 30
 // Caps agent-to-agent chatter so two agents can't burn plan usage messaging each other.
 const MAX_DMS_PER_TASK = 3
 const MAX_DM_CHARS = 1000
+// Notes waiting for an agent (the CEO collects one per direct request); older ones are dropped.
+const MAX_NOTES = 20
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const REDIRECT = /(?:^|\s)>>?\s*([^\s;&|<>()]+)/g
 // `git switch [-c] <branch>` / `git checkout -b <branch>`, or a bare `git checkout <name>` that
@@ -500,7 +502,7 @@ export class Board {
   }
 
   private note(agentId: string, line: string): void {
-    this.notes.set(agentId, [...(this.notes.get(agentId) ?? []), line])
+    this.notes.set(agentId, [...(this.notes.get(agentId) ?? []), line].slice(-MAX_NOTES))
   }
 
   private drain(agentId: string): string | null {

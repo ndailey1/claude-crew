@@ -259,15 +259,20 @@ export function Tour({
   const ceoLog = ceo?.log ?? NO_LOG
   const ceoTaskAt = since ? ceoLog.findIndex((e) => e.kind === 'task' && e.ts >= since) : -1
   const sent = ceoTaskAt >= 0
+  const delegated =
+    sent &&
+    ceoLog.slice(ceoTaskAt).some((e) => e.kind === 'tool_use' && e.name === 'mcp__crew__delegate')
   const log = demoAgent?.log ?? NO_LOG
   const taskAt = since ? log.findIndex((e) => e.kind === 'task' && e.ts >= since) : -1
   const started = taskAt >= 0
-  // The CEO's turn is over once it stops running after taking the request.
+  // The CEO's turn is over once it stops running after taking the request. Without a
+  // hand-over that is the end of the demo; a handed-over task that hasn't started is queued.
   const ceoDone = sent && !ceo?.agent.running
-  const ended = started ? !demoAgent?.agent.running : ceoDone
+  const ended = started ? !demoAgent?.agent.running : ceoDone && !delegated
   const watch: DemoWatch = {
     sent,
     ceoDone,
+    delegated,
     started,
     pending: !!demoAgent?.permission,
     outcome: ended ? outcome : null,
@@ -341,11 +346,13 @@ export function Tour({
       if (!alive) return
       const c = ctxRef.current
       const id = resumeStep(saved.step, c, site.exists)
-      // A task still running is the demo task: watch it from where it started.
-      const tasks = (c.demoAgent?.log ?? []).filter(
-        (e): e is Extract<LogEntry, { kind: 'task' }> => e.kind === 'task'
-      )
-      if (id === 'demo-working' && tasks.length) setSince(tasks[tasks.length - 1].ts)
+      // A task still running is the demo's: watch it from where it started (the Designer's
+      // task, or the CEO's own turn while it is still handing the request over).
+      const lastTask = (log: LogEntry[]): number =>
+        [...log].reverse().find((e) => e.kind === 'task')?.ts ?? 0
+      if (id === 'demo-working') setSince(lastTask(c.demoAgent?.log ?? []))
+      if (id === 'demo-delegating')
+        setSince(lastTask(c.crew.find((a) => a.agent.id === CEO_ID)?.log ?? []))
       setCur({ id, page: 0 })
     })
     return () => {

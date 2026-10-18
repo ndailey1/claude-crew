@@ -180,9 +180,11 @@ export function ConfigPanel({
     ? (models.find((m) => m.value === draft.model)?.label ?? draft.model)
     : 'Default'
   const teamName = TEAMS.find((t) => t.id === draft.team)?.name ?? draft.team
-  // Looks the other managers wear, by who wears them.
+  // Looks the other managers wear, by who wears them (the CEO always wears the crown).
   const worn = new Map(
-    crew.filter((s) => s.agent.id !== id).map((s) => [s.settings.look, s.agent.name])
+    crew
+      .filter((s) => s.agent.id !== id && s.agent.id !== CEO_ID)
+      .map((s) => [s.settings.look, s.agent.name])
   )
 
   return (

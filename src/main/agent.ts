@@ -158,6 +158,7 @@ const BRIEFING_PROMPT =
   'what you have done, what is in progress, and any blockers or decisions you need from the ' +
   'Owner. Do not use any tools.'
 const ASK_TIMEOUT_MS = 3 * 60 * 1000
+const ASK_POLL_MS = 1000
 
 function subagentName(type?: string): string {
   if (!type || type === 'general-purpose') return 'Helper'
@@ -199,7 +200,8 @@ export class AgentSession {
   // Requests waiting on the Owner, oldest first; the dashboard shows the oldest.
   private pending = new Map<string, PendingPermission>()
   private abort: AbortController | null = null
-  private briefingAbort: AbortController | null = null
+  // Forks answering a question (briefing updates, the CEO's summaries); stop() aborts them.
+  private asks = new Set<AbortController>()
   private subs = new Map<string, Subagent>()
   private queue: QueuedTask[] = []
   private current: QueuedTask | null = null
@@ -578,13 +580,16 @@ export class AgentSession {
 
   // One question, answered in a single turn without tools, in a fork of this agent's
   // conversation (or a fresh one when it has none), so the main session is untouched. Used
-  // for briefing updates and the CEO's summaries; null when the agent is busy or the call
-  // fails. Not tallied as a task.
-  async ask(prompt: string): Promise<string | null> {
+  // for briefing updates and the CEO's summaries. A busy agent is given up to `waitMs` to
+  // finish its task first; null when it is still busy or the call fails. Not tallied as a task.
+  async ask(prompt: string, waitMs = 0): Promise<string | null> {
+    const until = Date.now() + waitMs
+    while (this.busy && Date.now() < until && !this.shuttingDown)
+      await new Promise((r) => setTimeout(r, ASK_POLL_MS))
     if (this.busy) return null
     // A hung fork must not leave the caller stuck; stop() also aborts it.
     const abort = new AbortController()
-    this.briefingAbort = abort
+    this.asks.add(abort)
     const timer = setTimeout(() => abort.abort(), ASK_TIMEOUT_MS)
     try {
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -613,7 +618,7 @@ export class AgentSession {
       return null
     } finally {
       clearTimeout(timer)
-      if (this.briefingAbort === abort) this.briefingAbort = null
+      this.asks.delete(abort)
     }
   }
 
@@ -625,7 +630,7 @@ export class AgentSession {
   stop(): void {
     this.clearPending({ behavior: 'deny', message: 'Stopped by user', interrupt: true })
     this.abort?.abort()
-    this.briefingAbort?.abort()
+    for (const a of this.asks) a.abort()
   }
 
   // Away mode just turned on: nothing waits for the Owner any more.
