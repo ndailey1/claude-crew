@@ -103,7 +103,7 @@ export function CrewList({
           title={
             playing
               ? 'Stop walking the office'
-              : 'Walk the office as yourself with the W A S D keys (P)'
+              : 'Walk the office as yourself with the arrow keys (P)'
           }
         >
           <Avatar accent={0} look="owner" palette={palette} size={32} />

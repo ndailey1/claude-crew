@@ -12,7 +12,7 @@ import {
   type Slot
 } from './office'
 
-// The Owner: the user's own character, the one the W A S D keys walk. Not an agent.
+// The Owner: the user's own character, the one the arrow keys walk. Not an agent.
 export const OWNER_ID = '__owner'
 
 export type ActionKind =
@@ -917,7 +917,7 @@ export class WorldEngine {
     }
   }
 
-  // The Owner walks where the W A S D keys say while playing, and goes back to their desk when
+  // The Owner walks where the arrow keys say while playing, and goes back to their desk when
   // the player leaves.
   private updateOwner(dt: number, now: number): void {
     const c = this.owner

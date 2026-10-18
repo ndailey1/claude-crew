@@ -20,8 +20,12 @@ import type { Palette } from './palette'
 
 const TEXTBOX_SPACE = 80
 const TEXTBOX_MAX_W = 760
-// W A S D walk; the arrow keys are for the menus (YES/NO and the like).
+// The arrow keys or W A S D walk; while a menu is open the arrows move its cursor instead.
 const MOVE_KEYS: Record<string, Dir> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
   w: 'up',
   s: 'down',
   a: 'left',
@@ -31,6 +35,7 @@ const MOVE_KEYS: Record<string, Dir> = {
   A: 'left',
   D: 'right'
 }
+// Talk, use, pick: Enter or Space (Z too, for Game Boy hands).
 const OK_KEYS = ['z', 'Enter', ' ']
 const BACK_KEYS = ['x', 'Escape']
 const ALL_GAMES: GameId[] = ['pong', 'pool', 'tetris', 'asteroids']
@@ -106,8 +111,9 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.repeat) return
-      // A text field or dropdown keeps its own keys; the arrows steer the menu from anywhere
-      // else, so an answer never depends on where the last click landed.
+      // A text field or dropdown keeps its own keys; otherwise the menu takes the arrows and
+      // Enter/Space from anywhere, so an answer never depends on where the last click landed
+      // (a focused button elsewhere is not pressed: the menu is what is on screen).
       const t = e.target instanceof HTMLElement ? e.target : null
       if (
         t instanceof HTMLTextAreaElement ||
@@ -116,7 +122,6 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
         t?.isContentEditable
       )
         return
-      const elsewhere = !!t && t !== document.body && !t.closest('.cam-screen')
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault()
         setCursor((c) => (c + options.length - 1) % options.length)
@@ -124,8 +129,6 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
         e.preventDefault()
         setCursor((c) => (c + 1) % options.length)
       } else if (OK_KEYS.includes(e.key)) {
-        // Enter and Space on a focused button elsewhere press that button, not the menu.
-        if (elsewhere && e.key !== 'z') return
         e.preventDefault()
         onPick(cursor)
       } else if (BACK_KEYS.includes(e.key) && onCancel) {
@@ -589,7 +592,8 @@ export function World({
     interactRef.current = interact
   })
 
-  // Keyboard: P toggles walking the office; while walking, W A S D move and Z/Enter interacts.
+  // Keyboard: P toggles walking the office; while walking, the arrows (or W A S D) move and
+  // Enter, Space or Z talks to whoever is in front of you or uses what is there.
   useEffect(() => {
     const typing = (e: KeyboardEvent): boolean =>
       e.target instanceof HTMLTextAreaElement ||
@@ -829,7 +833,9 @@ export function World({
               />
             )}
             {playing && !talk && !game && (
-              <div className="play-hint">W A S D walk · Z talk/use · X back · P exit</div>
+              <div className="play-hint">
+                Arrows walk · Enter or Space talk/use · X back · P exit
+              </div>
             )}
             {building && engine && (
               <BuildEditor engine={engine} layout={layout} onDone={() => onView({ mode: 'map' })} />
@@ -916,7 +922,7 @@ export function World({
         </div>
         <span className="hint">
           {playing
-            ? 'Walk up to anyone and press Z'
+            ? 'Walk up to anyone and press Enter'
             : 'Scroll to zoom · drag to pan · click a room · P to walk'}
         </span>
         <button onClick={onCyclePalette} title="Change palette">
