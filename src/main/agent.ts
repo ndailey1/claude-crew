@@ -799,7 +799,9 @@ export class AgentSession {
       cacheReadTokens: d('cacheReadTokens'),
       cacheWriteTokens: d('cacheWriteTokens'),
       turns: msg.num_turns || 0,
-      tasks: 1
+      // A task can end in more than one result (e.g. a staff member kept working in the
+      // background, then reported back); it still counts once.
+      tasks: this.outcome ? 0 : 1
     }
     // Crashed runs report zeros; keep the last real totals as the baseline.
     if (now.costUsd > 0 || now.inputTokens > 0) this.totals = now
@@ -808,7 +810,7 @@ export class AgentSession {
       ...u,
       today: addUsage(u.today, task),
       total: addUsage(u.total, task),
-      lastTask: task
+      lastTask: this.outcome && u.lastTask ? addUsage(u.lastTask, task) : task
     }
     this.emit({ type: 'usage', usage: this.usage })
     return task
