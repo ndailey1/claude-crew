@@ -181,8 +181,9 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
 
 // The CEO: an AI agent every crew has, which takes the Owner's requests, hands the work to the
 // managers through the crew tools (it has no file or shell tools of its own) and reports back.
-// A fast model at low effort keeps the routing cheap; the Owner can change the model,
-// instructions, personality and budget in Config, but can't remove the CEO.
+// Sonnet at low effort: enough judgement to route well, still quick and cheap per turn. The
+// Owner can change the model, instructions, personality and budget in Config, but can't
+// remove the CEO.
 const CEO_AGENT = {
   id: CEO_ID,
   name: 'CEO',
@@ -197,7 +198,7 @@ const CEO_AGENT = {
     'Match each piece of work to the manager whose role fits it best, and split a request ' +
     'across managers only when it clearly has separate parts. Keep the Owner informed without ' +
     'jargon.',
-  model: 'haiku',
+  model: 'sonnet',
   access: 'default',
   blockedTools: [],
   personality: 'balanced',

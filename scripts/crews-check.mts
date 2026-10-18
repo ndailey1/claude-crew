@@ -346,7 +346,7 @@ const upgraded = readJson(join(userData, 'crew.json'))
 check('upgrade: roster file keeps the old agents', same(withoutCeo(upgraded), oldCrew), upgraded)
 check(
   'upgrade: a CEO agent is added first',
-  upgraded[0]?.id === 'ceo' && upgraded[0]?.model === 'haiku' && upgraded.length === 3,
+  upgraded[0]?.id === 'ceo' && upgraded[0]?.model === 'sonnet' && upgraded.length === 3,
   upgraded[0]
 )
 check(

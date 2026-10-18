@@ -480,7 +480,7 @@ export function ConfigPanel({
               {models.find((m) => m.value === draft.model)?.description ??
                 (models.length ? 'Uses whatever Claude Code defaults to.' : 'Loading models…')}
               {ceo &&
-                ' The CEO only routes work and writes short reports, so a fast, cheap model is plenty.'}
+                ' The CEO only routes work and writes short reports; Sonnet is the default, and a faster model keeps it cheaper still.'}
             </p>
           </Section>
 
