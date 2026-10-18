@@ -117,9 +117,16 @@ const PLAY_VIEW_TILES = { w: 14, h: 10 }
 // at least this many tiles in view, so a big window shows more office, not bigger sprites.
 const MAX_CSS_ZOOM = 4
 const MIN_VIEW_TILES = { w: 20, h: 13 }
-const MAP_MARGIN = 0.9
+// Map view shows this many tiles of grounds around the building, and never zooms out past
+// one CSS pixel per world pixel (16px characters stay 16px tall); a building too big for
+// that is shown in part, centred on whoever is busy, and can be dragged around.
+const MAP_EDGE_TILES = 1.5
+const MIN_MAP_CSS = 1
+// Close-up cameras stop this many tiles of grounds past the building's edge.
+const CLOSE_EDGE_TILES = 2
 const FOLLOW_HOLD_MS = 4000
 const EMPTY_ROOM_DIM = 0.3
+const HALL_DIM = 0.12
 const BOB_MS = 300
 const MIN_LABEL_CSS = 60
 const BUSY_STATUS = ['running_tool', 'thinking', 'waiting_approval']
@@ -209,6 +216,7 @@ export class WorldEngine {
   // Guided tour: the CEO walks to this room instead of their desk (see guideTo).
   private guideRoom: RoomId | null = null
   private guideSpot: Slot | null = null
+  private lawnFor: { pal: Palette; pattern: CanvasPattern } | null = null
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -314,8 +322,8 @@ export class WorldEngine {
 
   private sizeWorld(): void {
     for (const ctx of [this.world, this.floor]) {
-      ctx.canvas.width = this.office.width
-      ctx.canvas.height = this.office.height
+      ctx.canvas.width = this.office.bounds.w
+      ctx.canvas.height = this.office.bounds.h
     }
     this.floorDirty = true
     this.roomDim.clear()
@@ -448,11 +456,11 @@ export class WorldEngine {
     if (!this.freeCam) return
     this.wake()
     const k = this.dpr / this.freeCam.z
-    const o = this.office
+    const { x, y, w, h } = this.office.bounds
     this.freeCam = {
       ...this.freeCam,
-      cx: Math.min(Math.max(this.freeCam.cx - dx * k, 0), o.width),
-      cy: Math.min(Math.max(this.freeCam.cy - dy * k, 0), o.height)
+      cx: Math.min(Math.max(this.freeCam.cx - dx * k, x), x + w),
+      cy: Math.min(Math.max(this.freeCam.cy - dy * k, y), y + h)
     }
     this.cam = { ...this.freeCam }
   }
@@ -990,18 +998,39 @@ export class WorldEngine {
     return z >= 1 ? Math.round(z) : z
   }
 
-  // Keeps the view inside the office so no empty space shows past its edges; an axis on
-  // which the whole office fits is centred instead.
-  private clamp(cam: Camera): Camera {
+  // Keeps the view on the building and at most `edge` world pixels of grounds around it;
+  // an axis on which all of that fits is centred instead.
+  private clamp(cam: Camera, edge = CLOSE_EDGE_TILES * TILE): Camera {
     const axis = (c: number, size: number, viewPx: number): number => {
       const half = viewPx / cam.z / 2
-      return size <= half * 2 ? size / 2 : Math.min(Math.max(c, half), size - half)
+      return size + edge * 2 <= half * 2
+        ? size / 2
+        : Math.min(Math.max(c, half - edge), size + edge - half)
     }
     return {
       cx: axis(cam.cx, this.office.width, this.view.canvas.width),
       cy: axis(cam.cy, this.office.height, this.view.canvas.height),
       z: cam.z
     }
+  }
+
+  // Where the map looks when the whole building doesn't fit: the middle of the rooms people
+  // are busy in (or headed to), else the CEO.
+  private mapFocus(): { x: number; y: number } {
+    let x = 0
+    let y = 0
+    let n = 0
+    for (const c of this.chars.values()) {
+      if (c === this.ceo || OFF_DUTY.includes(c.action.kind)) continue
+      const room = this.office.room(this.roomOf(c) ?? '')?.spec
+      if (!room) continue
+      x += (room.x + room.w / 2) * TILE
+      y += (room.y + room.h / 2) * TILE
+      n++
+    }
+    if (n) return { x: x / n, y: y / n }
+    const { px, py } = this.spot(this.ceo)
+    return { x: px + 8, y: py + 8 }
   }
 
   private cameraGoal(now: number): { cam: Camera; room: RoomId | null } {
@@ -1015,11 +1044,14 @@ export class WorldEngine {
       }
     }
     switch (this.mode.mode) {
-      case 'map':
-        return {
-          cam: { cx: o.width / 2, cy: o.height / 2, z: this.fit(o.width, o.height, 0, MAP_MARGIN) },
-          room: null
-        }
+      case 'map': {
+        const edge = MAP_EDGE_TILES * TILE
+        const z = this.fit(o.width + edge * 2, o.height + edge * 2)
+        const least = Math.max(1, Math.round(this.dpr * MIN_MAP_CSS))
+        if (z >= least) return { cam: { cx: o.width / 2, cy: o.height / 2, z }, room: null }
+        const focus = this.mapFocus()
+        return { cam: this.clamp({ cx: focus.x, cy: focus.y, z: least }, edge), room: null }
+      }
       case 'build': {
         // Leave room on the left for the build panel.
         const inset = BUILD_PANEL_CSS * this.dpr
@@ -1134,14 +1166,20 @@ export class WorldEngine {
       if (!c.arrived || !c.slot?.tag) continue
       if (['tool', 'game', ...OFF_DUTY].includes(c.action.kind)) bump(c.slot.tag)
     }
+    // The world canvases start PAD tiles up and left of the rooms, so the grounds fit.
+    const pad = -this.office.bounds.x
     if (this.floorDirty) {
       const floor = this.floor
+      floor.setTransform(1, 0, 0, 1, 0, 0)
       floor.clearRect(0, 0, floor.canvas.width, floor.canvas.height)
+      floor.setTransform(1, 0, 0, 1, pad, pad)
       this.office.draw(floor, pal, 0, new Map(), 'static')
       this.floorDirty = false
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
     ctx.drawImage(this.floor.canvas, 0, 0)
+    ctx.setTransform(1, 0, 0, 1, pad, pad)
     this.office.draw(ctx, pal, now, active, 'live')
     if (this.mode.mode === 'map') this.dimEmptyRooms(now)
 
@@ -1149,15 +1187,45 @@ export class WorldEngine {
       (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
     )
     this.drawCrowd(sorted, now)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
 
     const v = this.view
     const { sx, sy, sw, sh } = this.source()
-    v.clearRect(0, 0, v.canvas.width, v.canvas.height)
     v.imageSmoothingEnabled = false
-    v.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, v.canvas.width, v.canvas.height)
+    // Lawn under everything, lined up with the world's tiles, as far as the view reaches.
+    v.setTransform(this.cam.z, 0, 0, this.cam.z, -sx * this.cam.z, -sy * this.cam.z)
+    v.fillStyle = this.lawn(pal)
+    v.fillRect(sx, sy, sw, sh)
+    v.setTransform(1, 0, 0, 1, 0, 0)
+    v.drawImage(ctx.canvas, sx + pad, sy + pad, sw, sh, 0, 0, v.canvas.width, v.canvas.height)
 
     if (this.mode.mode === 'build') this.drawBuildOverlay()
     else if (this.mode.mode === 'map') this.drawRoomLabels(false)
+  }
+
+  // Grass tile for the grounds: the palette's lawn with a few tufts.
+  private lawn(pal: Palette): CanvasPattern {
+    if (this.lawnFor?.pal === pal) return this.lawnFor.pattern
+    const tile = document.createElement('canvas')
+    tile.width = tile.height = 2 * TILE
+    const g = tile.getContext('2d')!
+    g.fillStyle = pal.ground
+    g.fillRect(0, 0, tile.width, tile.height)
+    g.fillStyle = pal.groundDark
+    for (const [x, y] of [
+      [4, 6],
+      [21, 3],
+      [12, 19],
+      [27, 24],
+      [6, 28]
+    ]) {
+      g.fillRect(x, y, 1, 2)
+      g.fillRect(x + 2, y - 1, 1, 3)
+      g.fillRect(x + 4, y, 1, 2)
+    }
+    const pattern = this.view.createPattern(tile, 'repeat')!
+    this.lawnFor = { pal, pattern }
+    return pattern
   }
 
   private toScreen(wx: number, wy: number): [number, number] {
@@ -1166,7 +1234,7 @@ export class WorldEngine {
   }
 
   // Map view: empty rooms fade back a little so the ones with people in them stand out.
-  // Halls are only for passing through, so they always stay faded.
+  // Halls are only for passing through, so they always stay slightly faded.
   private dimEmptyRooms(now: number): void {
     const step = (EMPTY_ROOM_DIM * Math.min(now - this.dimAt, 100)) / 300
     this.dimAt = now
@@ -1175,7 +1243,7 @@ export class WorldEngine {
     const ctx = this.world
     ctx.fillStyle = this.palette.shades[3]
     for (const { spec } of this.office.rooms) {
-      const goal = spec.kind !== 'hall' && occupied.has(spec.id) ? 0 : EMPTY_ROOM_DIM
+      const goal = spec.kind === 'hall' ? HALL_DIM : occupied.has(spec.id) ? 0 : EMPTY_ROOM_DIM
       const was = this.roomDim.get(spec.id) ?? goal
       const dim = goal > was ? Math.min(goal, was + step) : Math.max(goal, was - step)
       this.roomDim.set(spec.id, dim)

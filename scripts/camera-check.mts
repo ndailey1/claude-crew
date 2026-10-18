@@ -2,9 +2,25 @@ import { _electron as electron } from 'playwright'
 import { resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
+const userData = process.env.USER_DATA
+if (!userData) throw new Error('Set USER_DATA to a scratch folder; refusing to use the real crew')
 const app = await electron.launch({
   env: { ...process.env, CREW_TOUR: 'off' },
-  args: [resolve('out/main/index.js'), '--force-device-scale-factor=2']
+  args: [
+    resolve('out/main/index.js'),
+    '--force-device-scale-factor=2',
+    `--user-data-dir=${userData}`
+  ]
+})
+const actual = await app.evaluate(({ app }) => app.getPath('userData'))
+if (actual !== userData) {
+  await app.close()
+  throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
+}
+await app.evaluate(({ BrowserWindow }) => {
+  const win = BrowserWindow.getAllWindows()[0]
+  win.setPosition(-6000, -6000)
+  win.webContents.setBackgroundThrottling(false)
 })
 const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })

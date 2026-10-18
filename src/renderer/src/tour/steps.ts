@@ -78,8 +78,14 @@ export interface Step {
 const upper = (s: string): string => s.toUpperCase()
 const designer = (c: TourCtx): string => c.demoAgent?.agent.name ?? 'Web Designer'
 const row = (id: string | undefined): string[] => (id ? [`.crew-row[data-agent="${id}"]`] : [])
+// The design department: its first manager's office (auto-arranged offices have no
+// separate department rooms), or a Design room in a hand-made layout.
+const designRoom = (c: TourCtx): Camera => {
+  const lead = c.crew.find((a) => a.agent.team === 'design' && a.agent.kind === 'manager')
+  return { room: lead ? `office-${lead.agent.id}` : 'design' }
+}
 const demoOffice = (c: TourCtx): Camera | null =>
-  c.demo ? { room: `office-${c.demo.agentId}` } : { room: 'design' }
+  c.demo ? { room: `office-${c.demo.agentId}` } : designRoom(c)
 // Settings and the other right-panel tabs show this teammate (the demo's when there is one).
 const configAgent = (c: TourCtx): AgentSnapshot | null => c.demoAgent ?? c.sample
 // Once the demo task is over: the website, or what went wrong.
@@ -172,7 +178,7 @@ export const STEPS: Step[] = [
       "Now let's build something real together! We'll hire a Web Designer and ask them to " +
       'make you a one-page website. It takes about a minute.',
     target: () => ['.cam-screen'],
-    camera: () => ({ room: 'design' }),
+    camera: designRoom,
     choices: () => [
       { label: "Let's build it!", action: 'demo-form' },
       { label: 'Skip the demo', action: '@skip-demo' }

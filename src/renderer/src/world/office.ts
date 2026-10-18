@@ -1,10 +1,12 @@
-import type { OfficeLayout, RoomKind, RoomSpec } from '../../../shared/types'
+import { TEAMS, type OfficeLayout, type RoomKind, type RoomSpec } from '../../../shared/types'
 import { deskRows } from '../../../shared/layout'
 import { drawText } from './font'
 import type { Palette, RoomTheme } from './palette'
 import { bake, SPRITES } from './sprites'
 
 export const TILE = 16
+// Tiles of grounds drawn around the building.
+export const PAD = 4
 
 export type Dir = 'down' | 'up' | 'left' | 'right'
 export type RoomId = string
@@ -114,6 +116,8 @@ export function stationForTool(tool: string): StationId {
 }
 
 const hasWall = (kind: RoomKind): boolean => kind !== 'hall'
+// Furniture a door may push out of the way without anyone missing it.
+const DECOR = new Set(['window', 'plant', 'logo', 'awards', 'tv', 'neon', 'cityWindow'])
 const key = (x: number, y: number): string => `${x},${y}`
 
 function item(
@@ -233,7 +237,15 @@ function furnish(kind: RoomKind, w: number, h: number, seats = 0): Item[] {
         }),
         item('vending', w - 3, h - 1, 1, 1, [[0, 0]]),
         item('cooler', w - 2, h - 1, 1, 1, [[0, 0]]),
-        item('plant', w - 1, h - 1, 1, 1, [[0, 0]])
+        item('plant', w - 1, h - 1, 1, 1, [[0, 0]]),
+        // A wide hangout gets a sofa corner too.
+        ...(w >= 18
+          ? [
+              item('rug', w - 6, 3, 5, 2, [], { soft: true }),
+              item('sofa', w - 5, 5, 3, 1, row(3)),
+              item('plant', w - 1, 3, 1, 1, [[0, 0]])
+            ]
+          : [])
       ]
     }
     case 'lobby': {
@@ -338,37 +350,78 @@ export class Office {
   readonly rows: number
   readonly width: number
   readonly height: number
+  // World-pixel rectangle drawn around the rooms, grounds included.
+  readonly bounds: { x: number; y: number; w: number; h: number }
   private cells: (BuiltRoom | undefined)[][]
   private doorPairs = new Set<string>()
+  private walls = new Set<string>()
+  private paths = new Set<string>()
+  private decor: { type: 'tree' | 'flowers' | 'bench'; x: number; y: number; v: number }[] = []
+  private entrance: { x: number; y: number } | null = null
 
   constructor(layout: OfficeLayout) {
     this.cols = Math.max(...layout.rooms.map((r) => r.x + r.w))
     this.rows = Math.max(...layout.rooms.map((r) => r.y + r.h))
     this.width = this.cols * TILE
     this.height = this.rows * TILE
+    this.bounds = {
+      x: -PAD * TILE,
+      y: -PAD * TILE,
+      w: (this.cols + PAD * 2) * TILE,
+      h: (this.rows + PAD * 2) * TILE
+    }
     this.cells = Array.from({ length: this.rows }, () => Array(this.cols).fill(undefined))
+
+    const furniture = new Map(layout.rooms.map((r) => [r.id, furnish(r.kind, r.w, r.h, r.seats)]))
+    // How much a door through this room-local tile would cost: something you use, a lot;
+    // decoration, a little.
+    const cost = (r: RoomSpec, lx: number, ly: number): number => {
+      const it = furniture
+        .get(r.id)!
+        .find((it) => !it.soft && lx >= it.x && lx < it.x + it.w && ly >= it.y && ly < it.y + it.h)
+      return !it ? 0 : DECOR.has(it.type) ? 1 : 10
+    }
+    // The door (two tiles where there's room) in [lo, hi) that clears the most furniture
+    // from its approach, nearest the middle on a tie.
+    const place = (lo: number, hi: number, price: (at: number) => number): [number, number] => {
+      if (hi - lo <= 2) return [lo, hi]
+      const mid = lo + Math.floor((hi - lo - 2) / 2)
+      let best = mid
+      let least = price(mid)
+      for (let d = 1; d < hi - lo && least > 0; d++)
+        for (const at of [mid - d, mid + d]) {
+          if (at < lo || at + 2 > hi) continue
+          const c = price(at)
+          if (c < least) [best, least] = [at, c]
+        }
+      return [best, best + 2]
+    }
 
     const doors = new Map<string, DoorSpan[]>(layout.rooms.map((r) => [r.id, []]))
     const reserved = new Map<string, Set<string>>(layout.rooms.map((r) => [r.id, new Set()]))
     const reserve = (r: RoomSpec, lx: number, ly: number): void => {
       if (lx >= 0 && ly >= 0 && lx < r.w && ly < r.h) reserved.get(r.id)!.add(key(lx, ly))
     }
-    const middle = (from: number, to: number): [number, number] => {
-      const start = from + Math.max(0, Math.floor((to - from - 2) / 2))
-      return [start, Math.min(start + 2, to)]
-    }
 
-    // Doors wherever two rooms share an edge.
+    // Doors wherever two rooms share an edge; two halls that meet are simply one corridor.
     for (const a of layout.rooms)
       for (const b of layout.rooms) {
         if (a === b) continue
+        const open = a.kind === 'hall' && b.kind === 'hall'
         if (a.x + a.w === b.x) {
           let lo = Math.max(a.y, b.y)
           const hi = Math.min(a.y + a.h, b.y + b.h)
           if (hasWall(a.kind) && lo === a.y) lo++
           if (hasWall(b.kind) && lo === b.y) lo++
           if (hi - lo >= 1) {
-            const [from, to] = middle(lo, hi)
+            const sum = (at: number): number => {
+              let c = 0
+              for (let y = at; y < at + 2; y++)
+                c += cost(a, a.w - 1, y - a.y) + cost(a, a.w - 2, y - a.y)
+              for (let y = at; y < at + 2; y++) c += cost(b, 0, y - b.y) + cost(b, 1, y - b.y)
+              return c
+            }
+            const [from, to] = open ? [lo, hi] : place(lo, hi, sum)
             doors.get(a.id)!.push({ side: 'right', from: from - a.y, to: to - a.y })
             doors.get(b.id)!.push({ side: 'left', from: from - b.y, to: to - b.y })
             for (let y = from; y < to; y++) {
@@ -385,7 +438,17 @@ export class Office {
           const lo = Math.max(a.x, b.x)
           const hi = Math.min(a.x + a.w, b.x + b.w)
           if (hi - lo >= 1) {
-            const [from, to] = middle(lo, hi)
+            const sum = (at: number): number => {
+              let c = 0
+              for (let x = at; x < at + 2; x++)
+                c +=
+                  cost(a, x - a.x, a.h - 1) +
+                  cost(a, x - a.x, a.h - 2) +
+                  cost(b, x - b.x, 0) +
+                  cost(b, x - b.x, 1)
+              return c
+            }
+            const [from, to] = open ? [lo, hi] : place(lo, hi, sum)
             doors.get(a.id)!.push({ side: 'bottom', from: from - a.x, to: to - a.x })
             doors.get(b.id)!.push({ side: 'top', from: from - b.x, to: to - b.x })
             for (let x = from; x < to; x++) {
@@ -402,7 +465,7 @@ export class Office {
 
     this.rooms = layout.rooms.map((spec) => {
       const keep = reserved.get(spec.id)!
-      const items = furnish(spec.kind, spec.w, spec.h, spec.seats).filter((it) => {
+      const items = furniture.get(spec.id)!.filter((it) => {
         if (it.soft) return true
         for (let y = it.y; y < it.y + it.h; y++)
           for (let x = it.x; x < it.x + it.w; x++) if (keep.has(key(x, y))) return false
@@ -441,6 +504,86 @@ export class Office {
       for (let dy = 0; dy < h; dy++)
         for (let dx = 0; dx < w; dx++) this.cells[y + dy][x + dx] = room
     }
+    this.planGrounds()
+  }
+
+  // The building around the rooms: a one-tile gap squeezed between two rooms is solid wall;
+  // everything else outside the rooms is grounds, with the lobby's front door opening onto a
+  // path, trees and flower beds.
+  private planGrounds(): void {
+    const filled = (x: number, y: number): boolean => !!this.cells[y]?.[x]
+    for (let y = 0; y < this.rows; y++)
+      for (let x = 0; x < this.cols; x++)
+        if (
+          !filled(x, y) &&
+          ((filled(x - 1, y) && filled(x + 1, y)) || (filled(x, y - 1) && filled(x, y + 1)))
+        )
+          this.walls.add(key(x, y))
+
+    const lobby = this.rooms.find((r) => r.spec.kind === 'lobby')
+    const mat = lobby?.items.find((it) => it.type === 'mat')
+    if (lobby && mat) {
+      const { x, y, h } = lobby.spec
+      const ex = x + mat.x
+      if (!this.solid(ex, y + h) && !this.solid(ex + 1, y + h)) {
+        lobby.doors.push({ side: 'bottom', from: mat.x, to: mat.x + 2 })
+        this.entrance = { x: ex, y: y + h }
+        for (let py = y + h; py < this.rows + PAD && !this.solid(ex, py); py++)
+          for (const px of [ex - 1, ex, ex + 1, ex + 2]) this.paths.add(key(px, py))
+      }
+    }
+
+    // Free grounds: not building, not path, not right under the building's front wall.
+    const taken = new Set<string>()
+    const clear = (x: number, y: number): boolean =>
+      !this.solid(x, y) && !this.paths.has(key(x, y)) && !this.solid(x, y - 1)
+    const roomy = (x: number, y: number, w: number, h: number, margin: number): boolean => {
+      for (let dy = -margin; dy < h + margin; dy++)
+        for (let dx = -margin; dx < w + margin; dx++) {
+          if (!clear(x + dx, y + dy)) return false
+          if (taken.has(key(x + dx, y + dy))) return false
+        }
+      return true
+    }
+    const claim = (x: number, y: number, w: number, h: number): void => {
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) taken.add(key(x + dx, y + dy))
+    }
+    const rand = seeded(this.cols * 31 + this.rows * 7 + this.rooms.length)
+    // Benches along the front path.
+    if (this.entrance) {
+      const { x, y } = this.entrance
+      for (let by = y + 3; by < this.rows + PAD - 2; by += 5)
+        for (const bx of [x - 3, x + 3])
+          if (roomy(bx, by, 2, 1, 0) && roomy(bx, by - 1, 2, 3, 0)) {
+            this.decor.push({ type: 'bench', x: bx, y: by, v: 0 })
+            claim(bx, by, 2, 1)
+          }
+    }
+    // Trees on a loose grid, kept a tile clear of walls, paths and each other.
+    for (let y = -PAD; y < this.rows + PAD - 1; y += 2)
+      for (let x = -PAD + ((y / 2) % 2 ? 1 : 0); x < this.cols + PAD - 1; x += 3) {
+        const tx = x + Math.floor(rand() * 2)
+        if (rand() < 0.55 && roomy(tx, y, 2, 2, 1)) {
+          this.decor.push({ type: 'tree', x: tx, y, v: Math.floor(rand() * 3) })
+          claim(tx - 1, y - 1, 4, 4)
+        }
+      }
+    // Flower beds along the front of the building and the edges of the path.
+    for (let y = -PAD; y < this.rows + PAD; y++)
+      for (let x = -PAD; x < this.cols + PAD; x++) {
+        if (!clear(x, y) || taken.has(key(x, y))) continue
+        const front = this.solid(x, y - 2) && !this.solid(x, y - 1)
+        const byPath = this.paths.has(key(x - 1, y)) || this.paths.has(key(x + 1, y))
+        if ((front && rand() < 0.7) || (byPath && rand() < 0.35)) {
+          this.decor.push({ type: 'flowers', x, y, v: Math.floor(rand() * 6) })
+          taken.add(key(x, y))
+        }
+      }
+  }
+
+  // Part of the building: a room or a wall between rooms.
+  private solid(x: number, y: number): boolean {
+    return !!this.cells[y]?.[x] || this.walls.has(key(x, y))
   }
 
   room(id: RoomId): BuiltRoom | undefined {
@@ -921,26 +1064,52 @@ export class Office {
       return
     }
 
+    this.drawGrounds(ctx, pal)
+    ctx.fillStyle = pal.wallTop
+    for (const k of this.walls) {
+      const [x, y] = k.split(',').map(Number)
+      ctx.fillRect(x * TILE, y * TILE, TILE, TILE)
+    }
     for (const room of this.rooms) {
       const { id, kind, x, y, w, h } = room.spec
       const X = x * TILE
       const Y = y * TILE
+      // Offices wear their department's colours.
+      const team = kind === 'office' && TEAMS.some((t) => t.id === room.spec.team)
+      const look = team ? room.spec.team! : kind
       const theme = pal.rooms[id] ??
-        pal.rooms[kind] ?? {
+        pal.rooms[look] ?? {
           floor: pal.floor,
           floorLine: pal.floorLine,
           wall: pal.wall,
           wallDark: pal.wallDark
         }
-      const style = FLOORS[id] ?? FLOORS[kind] ?? 'planks'
+      const style = FLOORS[id] ?? FLOORS[look] ?? 'planks'
       for (let ty = 0; ty < h; ty++)
         for (let tx = 0; tx < w; tx++) floorTile(X + tx * TILE, Y + ty * TILE, ty, style, theme)
 
+      if (kind === 'hall') this.drawHall(ctx, pal, room, theme)
       if (hasWall(kind)) {
         r(X, Y, w * TILE, 16, theme.wall)
         for (let wx = 15; wx < w * TILE; wx += 16) r(X + wx, Y, 1, 12, theme.wallDark)
         r(X, Y + 12, w * TILE, 3, theme.wallDark)
         r(X, Y + 15, w * TILE, 1, c3)
+        // The wall's shadow on the floor.
+        r(X, Y + 16, w * TILE, 2, theme.floorLine)
+        // Windows where the wall is the outside of the building.
+        const covered = new Set<number>()
+        for (const it of room.items)
+          if (it.y === 0) for (let i = it.x; i < it.x + it.w; i++) covered.add(i)
+        for (let tx = 1; tx < w - 1; tx++) {
+          if (covered.has(tx) || covered.has(tx - 1) || covered.has(tx + 1)) continue
+          if ((x + tx) % 3 !== 1 || this.solid(x + tx, y - 1)) continue
+          const wx = X + tx * TILE
+          r(wx + 1, Y + 1, 14, 11, theme.wallDark)
+          r(wx + 2, Y + 2, 12, 9, pal.sky)
+          r(wx + 2, Y + 2, 5, 2, pal.board)
+          r(wx + 7, Y + 2, 2, 9, theme.wallDark)
+          r(wx + 1, Y + 11, 14, 2, pal.wood)
+        }
         for (const d of room.doors) {
           if (d.side !== 'top') continue
           for (let dx = d.from; dx < d.to; dx++) floorTile(X + dx * TILE, Y, 0, style, theme)
@@ -951,6 +1120,182 @@ export class Office {
       for (const it of room.items) drawItem(room, it, X + it.x * TILE, Y + it.y * TILE)
     }
     this.drawEdges(ctx, c3)
+    this.drawShell(ctx, pal)
+  }
+
+  // A corridor: a carpet runner down its length, and a low wall face along its top where a
+  // room or wall backs onto it.
+  private drawHall(
+    ctx: CanvasRenderingContext2D,
+    pal: Palette,
+    room: BuiltRoom,
+    t: RoomTheme
+  ): void {
+    const { x, y, w, h } = room.spec
+    const X = x * TILE
+    const Y = y * TILE
+    const fill = (px: number, py: number, pw: number, ph: number, color: string): void => {
+      ctx.fillStyle = color
+      ctx.fillRect(px, py, pw, ph)
+    }
+    if (w >= h) {
+      const ry = Y + Math.floor(h / 2) * TILE
+      fill(X, ry + 2, w * TILE, 12, pal.runnerEdge)
+      fill(X, ry + 4, w * TILE, 8, pal.runner)
+      for (let px = X + 4; px < X + w * TILE; px += 8) fill(px, ry + 7, 3, 2, pal.runnerEdge)
+    } else {
+      // Where it meets a crosswise corridor, the runner carries on to join that one's.
+      const rx = X + Math.floor(w / 2) * TILE
+      const join = (ty: number): number => {
+        const o = this.roomAt(x + Math.floor(w / 2), ty)?.spec
+        return o?.kind === 'hall' && o.w >= o.h ? (o.y + Math.floor(o.h / 2)) * TILE + 8 : -1
+      }
+      const up = join(y - 1)
+      const down = join(y + h)
+      const top = up >= 0 ? up : Y
+      const bottom = down >= 0 ? down : Y + h * TILE
+      fill(rx + 2, top, 12, bottom - top, pal.runnerEdge)
+      fill(rx + 4, top, 8, bottom - top, pal.runner)
+      for (let py = top + 4; py < bottom; py += 8) fill(rx + 7, py, 2, 3, pal.runnerEdge)
+    }
+    const opening = new Set<number>()
+    for (const d of room.doors)
+      if (d.side === 'top') for (let i = d.from; i < d.to; i++) opening.add(i)
+    for (let tx = 0; tx < w; tx++) {
+      const above = this.roomAt(x + tx, y - 1)
+      const backed = (above && above.spec.kind !== 'hall') || this.walls.has(key(x + tx, y - 1))
+      if (!backed || opening.has(tx)) continue
+      fill(X + tx * TILE, Y, TILE, 6, t.wall)
+      fill(X + tx * TILE, Y + 6, TILE, 1, t.wallDark)
+      fill(X + tx * TILE, Y + 7, TILE, 2, t.floorLine)
+    }
+  }
+
+  // Lawn decorations: the front path, benches, trees and flower beds.
+  private drawGrounds(ctx: CanvasRenderingContext2D, pal: Palette): void {
+    const [, , , c3] = pal.shades
+    const fill = (px: number, py: number, pw: number, ph: number, color: string): void => {
+      ctx.fillStyle = color
+      ctx.fillRect(px, py, pw, ph)
+    }
+    for (const k of this.paths) {
+      const [x, y] = k.split(',').map(Number)
+      const X = x * TILE
+      const Y = y * TILE
+      fill(X, Y, TILE, TILE, pal.path)
+      if (!this.paths.has(key(x - 1, y))) fill(X, Y, 2, TILE, pal.pathDark)
+      if (!this.paths.has(key(x + 1, y))) fill(X + 14, Y, 2, TILE, pal.pathDark)
+      // Paving stones.
+      fill(X + (((y % 2) * 8 + 2) % 16), Y + 7, 5, 1, pal.pathDark)
+      fill(X + (((y % 2) * 8 + 10) % 16), Y + 15, 5, 1, pal.pathDark)
+    }
+    for (const d of this.decor) {
+      const X = d.x * TILE
+      const Y = d.y * TILE
+      if (d.type === 'tree') {
+        // A round canopy on a short trunk, two tiles square.
+        fill(X + 13, Y + 20, 6, 10, c3)
+        fill(X + 14, Y + 20, 4, 9, pal.woodDark)
+        fill(X + 6, Y + 28, 20, 3, pal.groundDark)
+        const radius = 12.5 - d.v * 0.5
+        for (let py = 0; py < 24; py++) {
+          const dy = py - 11.5
+          if (Math.abs(dy) > radius) continue
+          const half = Math.round(Math.sqrt(radius * radius - dy * dy))
+          fill(X + 16 - half, Y + py, half * 2, 1, c3)
+          if (half > 1) fill(X + 17 - half, Y + py, half * 2 - 2, 1, pal.leafDark)
+        }
+        for (let py = 2; py < 15; py++) {
+          const dy = py - 8
+          const half = Math.round(Math.sqrt(Math.max(0, 42 - dy * dy)))
+          fill(X + 13 - half, Y + py, half * 2, 1, pal.leaf)
+        }
+        for (const [lx, ly] of [
+          [9, 5],
+          [14, 3],
+          [19, 9],
+          [11, 15],
+          [22, 16]
+        ])
+          fill(X + lx, Y + ly, 2, 1, (lx + d.v) % 2 ? pal.grass : pal.leafDark)
+      } else if (d.type === 'flowers') {
+        for (const [fx, fy, i] of [
+          [3, 4, 0],
+          [10, 2, 1],
+          [7, 10, 2],
+          [12, 11, 0]
+        ]) {
+          const petal = pal.accents[(d.v + i) % pal.accents.length]
+          fill(X + fx, Y + fy + 3, 1, 2, pal.leafDark)
+          fill(X + fx - 1, Y + fy, 3, 3, petal)
+          fill(X + fx, Y + fy + 1, 1, 1, pal.boss)
+        }
+      } else {
+        fill(X + 1, Y + 3, 30, 4, c3)
+        fill(X + 2, Y + 4, 28, 2, pal.wood)
+        fill(X + 1, Y + 8, 30, 5, c3)
+        fill(X + 2, Y + 9, 28, 3, pal.wood)
+        fill(X + 3, Y + 13, 2, 3, c3)
+        fill(X + 27, Y + 13, 2, 3, c3)
+      }
+    }
+  }
+
+  // The building's outer walls: a thick cap all round, and along the front a strip of
+  // facade with windows, open at the lobby's front door.
+  private drawShell(ctx: CanvasRenderingContext2D, pal: Palette): void {
+    const T = 4
+    const F = 9
+    const fill = (px: number, py: number, pw: number, ph: number, color: string): void => {
+      ctx.fillStyle = color
+      ctx.fillRect(px, py, pw, ph)
+    }
+    const door = this.entrance
+    const room = (x: number, y: number): boolean => !!this.cells[y]?.[x]
+    // Below a room's top wall, where a side window can go.
+    const inside = (x: number, y: number): boolean => {
+      const r = this.cells[y]?.[x]
+      return !!r && y > r.spec.y
+    }
+    for (let y = -1; y <= this.rows; y++)
+      for (let x = -1; x <= this.cols; x++) {
+        if (this.solid(x, y)) continue
+        const X = x * TILE
+        const Y = y * TILE
+        const s = (dx: number, dy: number): boolean => this.solid(x + dx, y + dy)
+        const atDoor = door && y === door.y && (x === door.x || x === door.x + 1)
+        if (s(0, 1)) fill(X, Y + TILE - T, TILE, T, pal.wallTop)
+        if (s(0, -1) && !atDoor) {
+          fill(X, Y, TILE, T, pal.wallTop)
+          fill(X, Y + T, TILE, F, pal.facade)
+          fill(X, Y + T + F - 2, TILE, 2, pal.facadeDark)
+          if (x % 3 === 1 && room(x, y - 1)) {
+            fill(X + 3, Y + T + 1, 10, 5, pal.facadeDark)
+            fill(X + 4, Y + T + 2, 8, 3, pal.sky)
+          }
+        }
+        if (s(-1, 0)) {
+          fill(X, Y, T, TILE, pal.wallTop)
+          if (y % 3 === 1 && inside(x - 1, y)) fill(X + 1, Y + 3, 2, 10, pal.sky)
+        }
+        if (s(1, 0)) {
+          fill(X + TILE - T, Y, T, TILE, pal.wallTop)
+          if (y % 3 === 1 && inside(x + 1, y)) fill(X + TILE - 3, Y + 3, 2, 10, pal.sky)
+        }
+        // Outside corners.
+        if (s(1, 1) && !s(1, 0) && !s(0, 1)) fill(X + TILE - T, Y + TILE - T, T, T, pal.wallTop)
+        if (s(-1, 1) && !s(-1, 0) && !s(0, 1)) fill(X, Y + TILE - T, T, T, pal.wallTop)
+        if (s(1, -1) && !s(1, 0) && !s(0, -1)) fill(X + TILE - T, Y, T, T + F, pal.wallTop)
+        if (s(-1, -1) && !s(-1, 0) && !s(0, -1)) fill(X, Y, T, T + F, pal.wallTop)
+      }
+    if (door) {
+      const X = door.x * TILE
+      const Y = door.y * TILE
+      fill(X - 2, Y, 2, T + F, pal.wallTop)
+      fill(X + 2 * TILE, Y, 2, T + F, pal.wallTop)
+      fill(X, Y + 2, 2 * TILE, 3, pal.pathDark)
+      fill(X, Y + 7, 2 * TILE, 2, pal.pathDark)
+    }
   }
 
   // Walls around every room, open where there's a door. Drawn after furniture, so live
