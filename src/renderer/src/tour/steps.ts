@@ -140,8 +140,8 @@ export const STEPS: Step[] = [
     title: 'The camera',
     say: () =>
       'These buttons move the camera. Map shows the whole office. Follow jumps to whoever is ' +
-      'busy. Walk the office lets you stroll around as yourself with the arrow keys. Build lets ' +
-      'you move the rooms.',
+      'busy. Walk the office lets you stroll around as yourself with the W, A, S and D keys. ' +
+      'Build lets you move the rooms.',
     target: () => ['.cam-panel .seg']
   },
   {

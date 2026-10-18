@@ -48,7 +48,9 @@ async function shoot(name: string, both = true): Promise<void> {
   for (const [w, h] of both ? SIZES : [SIZES[0]]) {
     await page.setViewportSize({ width: w, height: h })
     await page.waitForTimeout(500)
-    await page.screenshot({ path: join(shots, `${String(n).padStart(2, '0')}-${name}-${w}x${h}.png`) })
+    await page.screenshot({
+      path: join(shots, `${String(n).padStart(2, '0')}-${name}-${w}x${h}.png`)
+    })
   }
   await page.setViewportSize({ width: SIZES[0][0], height: SIZES[0][1] })
   await page.waitForTimeout(300)
@@ -71,7 +73,9 @@ const log = (s: AgentSnapshot | undefined): void => {
     else if (e.kind === 'text') console.log(`  says: ${e.text.slice(0, 300)}`)
     else if (e.kind === 'permission') console.log(`  perm ${e.decision} ${e.by ?? ''}`)
     else if (e.kind === 'result')
-      console.log(`  RESULT ok=${e.result.ok} $${e.result.usage?.costUsd.toFixed(4)} ${e.result.turns} turns`)
+      console.log(
+        `  RESULT ok=${e.result.ok} $${e.result.usage?.costUsd.toFixed(4)} ${e.result.turns} turns`
+      )
     else if (e.kind === 'error') console.log(`  ERR ${e.text}`)
   }
 }
@@ -171,7 +175,7 @@ await page.click('.digest-modal button:has-text("Got it")')
 await page.click('.tabs button:has-text("Comms")')
 await page.click('.seg button:text-is("Walk the office")')
 await page.waitForTimeout(800)
-for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft']) {
+for (const key of ['a', 'a', 's', 's', 's', 'a']) {
   await page.keyboard.down(key)
   await page.waitForTimeout(260)
   await page.keyboard.up(key)
@@ -184,7 +188,9 @@ await page.click('.seg button:text-is("Map")')
 await page.waitForTimeout(1500)
 await shoot('map-after', false)
 
-const totals = (await snap()).agents.map((a) => `${a.agent.name} $${a.usage.today.costUsd.toFixed(3)}`)
+const totals = (await snap()).agents.map(
+  (a) => `${a.agent.name} $${a.usage.today.costUsd.toFixed(3)}`
+)
 console.log(`Spend today (SDK estimate): ${totals.join(', ')}`)
 await app.close()
 console.log(`shots in ${shots}`)

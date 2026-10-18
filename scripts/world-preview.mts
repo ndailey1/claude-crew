@@ -50,7 +50,7 @@ await page.click('.seg button:text-is("Walk the office")')
 await shot('c1-ceo-office', 1500)
 const teleport = async (x: number, y: number, dir: string): Promise<void> => {
   await world(
-    'Object.assign(w.ceo, { x: a.x, y: a.y, nx: a.x, ny: a.y, progress: 0, dir: a.dir, path: [] })',
+    'Object.assign(w.owner, { x: a.x, y: a.y, nx: a.x, ny: a.y, progress: 0, dir: a.dir, path: [] })',
     {
       x,
       y,
@@ -60,9 +60,9 @@ const teleport = async (x: number, y: number, dir: string): Promise<void> => {
   await page.waitForTimeout(700)
 }
 await teleport(19, 17, 'down')
-await page.keyboard.down('ArrowRight')
+await page.keyboard.down('d')
 await page.waitForTimeout(400)
-await page.keyboard.up('ArrowRight')
+await page.keyboard.up('d')
 await shot('c2-ceo-walks-hangout', 600)
 
 // Each game, started from its furniture in the hangout

@@ -157,7 +157,7 @@ const faceAgent = async (id: string): Promise<void> => {
     const agent = w.chars.get(agentId)!
     w.setTalking(agentId)
     Object.assign(agent, { x: agent.nx, y: agent.ny, progress: 0, path: [] })
-    Object.assign(w.ceo, {
+    Object.assign(w.owner, {
       x: agent.nx - 1,
       y: agent.ny,
       nx: agent.nx - 1,

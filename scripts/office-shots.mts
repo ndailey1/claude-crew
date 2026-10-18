@@ -238,18 +238,18 @@ const walk = (room: string, steps: number): Promise<number> =>
       return path.slice(1)
     }
     for (let n = 0; n < ${steps}; n++) {
-      const c = w.ceo
+      const c = w.owner
       const path = route(c)
       if (!path.length) return c.x === gx && c.y === gy ? 0 : -1
       const [nx, ny] = path[0]
-      const k = nx > c.x ? 'ArrowRight' : nx < c.x ? 'ArrowLeft' : ny > c.y ? 'ArrowDown' : 'ArrowUp'
+      const k = nx > c.x ? 'd' : nx < c.x ? 'a' : ny > c.y ? 's' : 'w'
       key('keydown', k)
       let t = 0
       while ((c.nx !== nx || c.ny !== ny) && t++ < 60) await frame()
       key('keyup', k)
       while ((c.x !== c.nx || c.y !== c.ny) && t++ < 120) await frame()
     }
-    return route(w.ceo).length
+    return route(w.owner).length
   })()`)
 await walk('hangout', 6)
 await capture('play-1')
