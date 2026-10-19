@@ -751,8 +751,15 @@ export class Crew {
 
   // A request from the Owner. To the CEO: a new request it can delegate for, at low effort
   // unless asked otherwise. To a manager directly: the CEO is told, so it stays in the loop.
-  run(id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null): number {
+  run(
+    id: string,
+    prompt: string,
+    effort?: Effort,
+    handoff?: HandoffSpec | null,
+    model?: string
+  ): number {
     if (!prompt.trim()) throw new Error('Empty request')
+    if (model !== undefined && !/^[\w.:-]{1,64}$/.test(model)) throw new Error('Unknown model')
     if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
     let spec: HandoffSpec | null = null
     if (handoff?.to) {
@@ -772,12 +779,14 @@ export class Crew {
       return this.session(id).enqueue({
         prompt: prompt.trim(),
         effort: effort ?? 'low',
+        model,
         source: 'owner',
         request: randomUUID()
       })
     const pos = this.session(id).enqueue({
       prompt: prompt.trim(),
       effort,
+      model,
       source: 'owner',
       handoff: spec
     })
@@ -1276,6 +1285,11 @@ export class Crew {
   }
 
   // With "always" and a rule, the rule is saved for the agent and applies from now on.
+  // The Owner's picks for a teammate's question.
+  answer(id: string, requestId: string, answers: Record<string, string>): void {
+    this.session(id).answer(requestId, answers)
+  }
+
   respond(
     id: string,
     requestId: string,

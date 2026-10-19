@@ -108,7 +108,8 @@ const STATION_DWELL_MS = 1000
 const ARRIVE_PAUSE_MS = 1200
 const SLEEP_AFTER_MS = 60_000
 const UNBLOCK_AFTER_MS = 1200
-const INVITE_EVERY_MS = 4 * 60_000
+// Games are a rare break, not a nag: the first ask comes after a good while, then well apart.
+const INVITE_EVERY_MS = 45 * 60_000
 const INVITE_LASTS_MS = 90_000
 // Everything about a layout except room names.
 const layoutShape = (l: OfficeLayout): string =>
@@ -197,7 +198,7 @@ export class WorldEngine {
   private talking: string | null = null
   private briefing = { active: false, speakingId: null as string | null }
   private build: BuildOverlay | null = null
-  private nextInviteAt = performance.now() + 60_000 + Math.random() * 60_000
+  private nextInviteAt = performance.now() + 25 * 60_000 + Math.random() * 15 * 60_000
   private dpr = window.devicePixelRatio || 1
   private avail = { w: 0, h: 0 }
   private raf = 0
@@ -408,6 +409,8 @@ export class WorldEngine {
     const c = this.chars.get(id)
     if (!c?.invite) return
     c.invite = null
+    // "Later" (or a game played) means no more asking for a good while.
+    this.nextInviteAt = performance.now() + INVITE_EVERY_MS
     this.callbacks.onInvite(c.info, null)
   }
 
@@ -947,15 +950,16 @@ export class WorldEngine {
     if (now < this.nextInviteAt) return
     this.nextInviteAt = now + INVITE_EVERY_MS * (0.75 + Math.random() * 0.5)
     const crew = [...this.chars.values()].filter(
-      (c) =>
-        c !== this.owner &&
-        c.info.id !== CEO_ID &&
-        !c.leaving &&
-        c.info.kind === 'manager' &&
-        c.info.status !== 'waiting_approval' &&
-        c.action.kind !== 'meeting'
+      (c) => c !== this.owner && c.info.id !== CEO_ID && !c.leaving && c.info.kind === 'manager'
     )
-    if (!crew.length || crew.some((c) => c.invite)) return
+    // A game is a break for the whole crew, so nobody asks while anyone is still working.
+    if (
+      !crew.length ||
+      crew.some(
+        (c) => c.invite || c.action.kind === 'meeting' || !OFF_DUTY_STATUS.includes(c.info.status)
+      )
+    )
+      return
     const c = crew[Math.floor(Math.random() * crew.length)]
     c.invite = GAMES[Math.floor(Math.random() * GAMES.length)]
     c.inviteUntil = now + INVITE_LASTS_MS

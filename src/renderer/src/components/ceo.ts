@@ -6,6 +6,13 @@ import { describe, firstLine } from './describe'
 // themselves stay the Owner's.
 export function ceoFraming(snap: AgentSnapshot, request: PermissionRequest): string {
   const who = request.agentName
+  if (request.toolName === 'AskUserQuestion') {
+    const about = [...snap.log].reverse().find((e) => e.kind === 'task')
+    const job = about ? ` about "${firstLine(about.text, 70)}"` : ''
+    return snap.agent.id === CEO_ID
+      ? `I need your call${job}. Pick an option below.`
+      : `${who} needs your call${job}. Pick an option below.`
+  }
   const ask = describe(request.toolName, request.input, snap.agent.workdir).ask
   if (snap.agent.id === CEO_ID) return `I'd like to ${ask}. Your call.`
   const task = [...snap.log].reverse().find((e) => e.kind === 'task')

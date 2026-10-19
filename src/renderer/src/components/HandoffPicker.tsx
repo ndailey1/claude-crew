@@ -39,7 +39,7 @@ export function HandoffPicker({
         <input
           value={value.instruction}
           onChange={(e) => onChange({ ...value, instruction: e.target.value })}
-          // Sending stays on ⌘↵ in the message box; Enter here shouldn't submit the form.
+          // Enter sends in the message box; Enter here shouldn't submit the form.
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
           placeholder="Optional note for them, e.g. review it and add tests"
         />

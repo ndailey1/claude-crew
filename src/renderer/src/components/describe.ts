@@ -101,6 +101,17 @@ export function describe(
   const file = (key = 'file_path', none = 'a file'): string =>
     str(key) ? shortPath(str(key), workdir) : none
   switch (tool) {
+    case 'AskUserQuestion': {
+      const first = Array.isArray(input.questions)
+        ? (input.questions as { question?: unknown }[])[0]?.question
+        : undefined
+      const q = typeof first === 'string' ? firstLine(first, 90) : ''
+      return said(
+        'message',
+        ['ask you', 'asking you', 'asked you'],
+        q ? `a question: ${q}` : 'a question'
+      )
+    }
     case 'Write':
       return said('create', ['create', 'creating', 'created'], file())
     case 'Edit':

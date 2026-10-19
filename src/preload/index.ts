@@ -16,8 +16,15 @@ import type {
 
 const api = {
   snapshot: () => ipcRenderer.invoke('crew:snapshot'),
-  run: (id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null) =>
-    ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined),
+  run: (
+    id: string,
+    prompt: string,
+    effort?: Effort,
+    handoff?: HandoffSpec | null,
+    model?: string
+  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model),
+  answer: (id: string, requestId: string, answers: Record<string, string>) =>
+    ipcRenderer.invoke('crew:answer', id, requestId, answers),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   respond: (

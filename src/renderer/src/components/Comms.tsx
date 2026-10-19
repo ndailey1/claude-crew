@@ -38,6 +38,11 @@ interface Props {
   setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>
   efforts: Record<string, Effort | ''>
   setEfforts: React.Dispatch<React.SetStateAction<Record<string, Effort | ''>>>
+  // A model picked for the next task only ('' = the agent's own setting), per agent.
+  taskModels: Record<string, string>
+  setTaskModels: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  // Answers to a teammate's multiple-choice question.
+  onAnswer: (answers: Record<string, string>) => void
 }
 
 export function Comms({
@@ -48,7 +53,10 @@ export function Comms({
   drafts,
   setDrafts,
   efforts,
-  setEfforts
+  setEfforts,
+  taskModels,
+  setTaskModels,
+  onAnswer
 }: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
   // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
@@ -93,7 +101,11 @@ export function Comms({
   }, [agent.id, repo, agent.running])
   const gitNow = repo && git?.id === agent.id ? git : null
 
-  const model = models.find((m) => m.value === (snapshot.settings.model ?? 'default'))
+  const ownModel = snapshot.settings.model ?? 'default'
+  const taskModel = taskModels[agent.id] ?? ''
+  const defaultModel = models.find((m) => m.value === ownModel)
+  const model = models.find((m) => m.value === (taskModel || ownModel)) ?? defaultModel
+  const choices = models.filter((m) => m.value !== 'default')
   const levels = model ? model.efforts : EFFORTS
   const chosen = efforts[agent.id] ?? ''
   const effort = chosen && levels.includes(chosen) ? chosen : ''
@@ -113,7 +125,11 @@ export function Comms({
   const submit = async (): Promise<void> => {
     const prompt = draft.trim()
     if (!prompt) return
-    if (await attempt(() => window.api.run(agent.id, prompt, effort || undefined, handoff))) {
+    if (
+      await attempt(() =>
+        window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
+      )
+    ) {
       setDrafts((d) => ({ ...d, [agent.id]: '' }))
       setHandoffs((h) => ({ ...h, [agent.id]: null }))
     }
@@ -232,6 +248,7 @@ export function Comms({
           request={permission}
           workdir={agent.workdir}
           onDecide={onDecide}
+          onAnswer={onAnswer}
           framing={ceoFraming(snapshot, permission)}
           palette={palette}
         />
@@ -249,7 +266,8 @@ export function Comms({
           value={draft}
           onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            // Enter sends; Shift+Enter starts a new line.
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void submit()
             }
@@ -257,11 +275,11 @@ export function Comms({
           placeholder={
             ceo
               ? busy
-                ? 'Queue a message for your CEO… (⌘↵)'
-                : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (⌘↵)'
+                ? 'Queue a message for your CEO… (Enter to send)'
+                : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
               : busy
-                ? `Queue a request for ${agent.name}… (⌘↵)`
-                : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (⌘↵)`
+                ? `Queue a request for ${agent.name}… (Enter to send)`
+                : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (Enter to send)`
           }
           rows={3}
         />
@@ -273,6 +291,26 @@ export function Comms({
           />
         )}
         <div className="composer-actions">
+          {choices.length > 0 && (
+            <label className="effort-pick" title="Which Claude model does this task">
+              Model
+              <select
+                value={taskModel}
+                onChange={(e) => setTaskModels((m) => ({ ...m, [agent.id]: e.target.value }))}
+              >
+                <option value="">
+                  {defaultModel && ownModel !== 'default'
+                    ? `Default (${defaultModel.label})`
+                    : 'Default'}
+                </option>
+                {choices.map((m) => (
+                  <option key={m.value} value={m.value} title={m.description}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {levels.length > 0 && (
             <label className="effort-pick" title="How hard they think about this task">
               Effort

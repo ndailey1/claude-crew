@@ -1,0 +1,100 @@
+import { useState } from 'react'
+import type { PermissionRequest } from '../../../shared/types'
+import { questionsOf, type Question } from './questions'
+import type { Palette } from '../world/palette'
+import { Avatar } from './Avatar'
+
+interface Props {
+  request: PermissionRequest
+  onAnswer: (answers: Record<string, string>) => void
+  onSkip: () => void
+  framing?: string | null
+  palette?: Palette
+}
+
+// A teammate's multiple-choice question, answered by clicking. One single-choice question
+// answers on the click; several questions (or pick-many) collect first, then Send.
+export function QuestionPanel({
+  request,
+  onAnswer,
+  onSkip,
+  framing,
+  palette
+}: Props): React.JSX.Element {
+  const questions = questionsOf(request)
+  const [picked, setPicked] = useState<Record<string, string[]>>({})
+  const [other, setOther] = useState<Record<string, string>>({})
+  const single = questions.length === 1 && !questions[0].multiSelect
+  const answerFor = (q: Question): string => {
+    const typed = other[q.question]?.trim()
+    return [...(picked[q.question] ?? []), ...(typed ? [typed] : [])].join(', ')
+  }
+  const complete = questions.length > 0 && questions.every((q) => answerFor(q))
+  const send = (): void =>
+    onAnswer(Object.fromEntries(questions.map((q) => [q.question, answerFor(q)])))
+  const choose = (q: Question, label: string): void => {
+    if (single && !other[q.question]?.trim()) return onAnswer({ [q.question]: label })
+    setPicked((p) => {
+      const cur = p[q.question] ?? []
+      const next = q.multiSelect
+        ? cur.includes(label)
+          ? cur.filter((l) => l !== label)
+          : [...cur, label]
+        : [label]
+      return { ...p, [q.question]: next }
+    })
+  }
+  return (
+    <div className="approval question" role="alertdialog" aria-label="Question for you">
+      {framing && palette && (
+        <div className="ceo-note">
+          <Avatar accent={0} look="ceo" palette={palette} size={22} />
+          <span>
+            <strong>CEO:</strong> {framing}
+          </span>
+        </div>
+      )}
+      <div className="approval-head">
+        <span className="approval-badge question-badge">Question</span>
+        <span>{request.agentName} needs your call</span>
+      </div>
+      {questions.map((q) => (
+        <div key={q.question} className="question-block">
+          {q.header && <span className="question-chip">{q.header}</span>}
+          <p className="question-text">{q.question}</p>
+          <div className="question-options">
+            {q.options.map((o) => {
+              const on = (picked[q.question] ?? []).includes(o.label)
+              return (
+                <button
+                  key={o.label}
+                  type="button"
+                  className={`question-option ${on ? 'on' : ''}`}
+                  onClick={() => choose(q, o.label)}
+                  aria-pressed={on}
+                >
+                  <span className="question-label">{o.label}</span>
+                  {o.description && <span className="question-desc">{o.description}</span>}
+                </button>
+              )
+            })}
+          </div>
+          <input
+            className="question-other"
+            value={other[q.question] ?? ''}
+            onChange={(e) => setOther((m) => ({ ...m, [q.question]: e.target.value }))}
+            placeholder={q.multiSelect ? 'Anything else? (optional)' : 'Or type your own answer…'}
+          />
+        </div>
+      ))}
+      <div className="approval-actions">
+        <button className="primary" onClick={send} disabled={!complete}>
+          {single ? 'Send answer' : 'Send answers'}
+        </button>
+        <button onClick={onSkip} title="They'll pick the most sensible option themselves">
+          Skip
+        </button>
+      </div>
+    </div>
+  )
+}

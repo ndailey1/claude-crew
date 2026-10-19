@@ -23,7 +23,16 @@ import type {
 
 interface CrewApi {
   snapshot(): Promise<CrewSnapshot>
-  run(id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec | null): Promise<number>
+  run(
+    id: string,
+    prompt: string,
+    effort?: Effort,
+    handoff?: HandoffSpec | null,
+    /** A model for this task only; the agent's own setting otherwise. */
+    model?: string
+  ): Promise<number>
+  /** Answers a teammate's multiple-choice question (question text → chosen label(s)). */
+  answer(id: string, requestId: string, answers: Record<string, string>): Promise<void>
   startBriefing(): Promise<void>
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>

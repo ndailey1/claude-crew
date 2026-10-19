@@ -167,6 +167,14 @@ export function Feed({ log, name, workdir, details, empty }: Props): React.JSX.E
           case 'tool_result':
             return null
           case 'permission':
+            if (e.toolName === 'AskUserQuestion')
+              return (
+                <div key={i} className={`entry note decision-${e.decision}`}>
+                  {e.decision === 'deny'
+                    ? 'You skipped their question'
+                    : `You answered: ${(e.by ?? '').replace(/^[^:]*:\s*/, '') || 'with the suggestions'}`}
+                </div>
+              )
             return (
               <div key={i} className={`entry note decision-${e.decision}`}>
                 {e.decision === 'deny'

@@ -122,6 +122,7 @@ function App(): React.JSX.Element {
   const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
+  const [taskModels, setTaskModels] = useState<Record<string, string>>({})
   // Unsaved Config edits survive switching agents and tabs.
   const [configEdits, setConfigEdits] = useState<ConfigEdits>({})
   // Pending approval request ids in the order they arrived.
@@ -244,6 +245,15 @@ function App(): React.JSX.Element {
   const worldDecide = useMemo(
     () => (askingId && askingRequest ? decideFor(askingId, askingRequest.id) : () => undefined),
     [askingId, askingRequest, decideFor]
+  )
+  const answerFor = useCallback(
+    (agentId: string, requestId: string) => (answers: Record<string, string>) =>
+      void window.api.answer(agentId, requestId, answers),
+    []
+  )
+  const worldAnswer = useMemo(
+    () => (askingId && askingRequest ? answerFor(askingId, askingRequest.id) : () => undefined),
+    [askingId, askingRequest, answerFor]
   )
 
   // Select an agent's chat; with followId, the camera also follows that character.
@@ -400,7 +410,9 @@ function App(): React.JSX.Element {
           briefing={state.briefing}
           notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
           approvalId={askingRequest?.id ?? null}
+          askingRequest={askingRequest}
           onDecide={worldDecide}
+          onAnswer={worldAnswer}
           palette={palette}
           onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
           guideRoom={tour.running ? guideRoom : null}
@@ -432,10 +444,13 @@ function App(): React.JSX.Element {
             palette={palette}
             tabs={tabs}
             onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
+            onAnswer={answerFor(current.agent.id, current.permission?.id ?? '')}
             drafts={drafts}
             setDrafts={setDrafts}
             efforts={efforts}
             setEfforts={setEfforts}
+            taskModels={taskModels}
+            setTaskModels={setTaskModels}
           />
         ) : (
           <aside className="panel comms-panel empty">No crew loaded yet.</aside>

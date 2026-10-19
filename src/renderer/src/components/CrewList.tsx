@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { CEO_ID, type AgentInfo, type AgentSnapshot, type AwayState } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
@@ -69,6 +70,17 @@ interface Props {
   onWalk: () => void
 }
 
+// Managers whose staff are folded away in the roster; remembered on this computer.
+const COLLAPSED_KEY = 'crew.collapsed'
+function loadCollapsed(): Set<string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]') as unknown
+    return new Set(Array.isArray(saved) ? saved.filter((x) => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
 // The roster: you (the Owner) first, then the CEO, then the managers with their staff.
 export function CrewList({
   agents,
@@ -82,6 +94,19 @@ export function CrewList({
   onWalk
 }: Props): React.JSX.Element {
   const working = agents.filter((a) => a.agent.running).length
+  const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed)
+  const toggle = (id: string): void =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]))
+      } catch {
+        // storage unavailable; the fold just won't persist
+      }
+      return next
+    })
   return (
     <aside className="panel crew-panel">
       <header className="panel-head">
@@ -115,30 +140,48 @@ export function CrewList({
             </span>
           </span>
         </button>
-        {agents.map(({ agent, subagents, staff }) => (
-          <div key={agent.id}>
-            <Row
-              agent={agent}
-              palette={palette}
-              selected={agent.id === selectedId}
-              onClick={() => onSelect(agent.id)}
-              onDoubleClick={() => onSelect(agent.id, agent.id)}
-            />
-            {[
-              ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
-              ...subagents.filter((s) => s.kind === 'contractor')
-            ].map((s) => (
+        {agents.map(({ agent, subagents, staff }) => {
+          const members = [
+            ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
+            ...subagents.filter((s) => s.kind === 'contractor')
+          ]
+          const folded = members.length > 0 && collapsed.has(agent.id)
+          const needsYou = members.some((m) => m.status === 'waiting_approval')
+          return (
+            <div key={agent.id} className={`crew-group ${members.length ? 'has-staff' : ''}`}>
               <Row
-                key={s.id}
-                agent={s}
+                agent={agent}
                 palette={palette}
-                sub
+                selected={agent.id === selectedId}
                 onClick={() => onSelect(agent.id)}
-                onDoubleClick={() => onSelect(agent.id, s.id)}
+                onDoubleClick={() => onSelect(agent.id, agent.id)}
               />
-            ))}
-          </div>
-        ))}
+              {members.length > 0 && (
+                <button
+                  type="button"
+                  className={`crew-toggle ${folded && needsYou ? 'alert' : ''}`}
+                  onClick={() => toggle(agent.id)}
+                  aria-expanded={!folded}
+                  aria-label={folded ? `Show ${agent.name}'s staff` : `Hide ${agent.name}'s staff`}
+                  title={folded ? `Show ${members.length} staff` : 'Hide staff'}
+                >
+                  {folded ? `▸ ${members.length}${needsYou ? ' !' : ''}` : '▾'}
+                </button>
+              )}
+              {!folded &&
+                members.map((s) => (
+                  <Row
+                    key={s.id}
+                    agent={s}
+                    palette={palette}
+                    sub
+                    onClick={() => onSelect(agent.id)}
+                    onDoubleClick={() => onSelect(agent.id, s.id)}
+                  />
+                ))}
+            </div>
+          )
+        })}
       </div>
       <footer className="panel-foot crew-foot">
         <span>

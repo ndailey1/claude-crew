@@ -66,6 +66,8 @@ export type SessionSnapshot = Omit<AgentSnapshot, 'settings' | 'policy'>
 export interface QueuedTask {
   prompt: string
   effort?: Effort
+  // A model picked for this task alone; the agent's own setting otherwise.
+  model?: string
   source?: 'owner' | 'delegated' | 'handoff' | 'dm' | 'approved'
   // Shown instead of "You" on the task bubble, e.g. "Hand-off from Ada".
   from?: string
@@ -128,6 +130,23 @@ export interface SessionHooks {
 export const PAUSED_RESTART = 'Paused after the app restarted'
 const PAUSED_BUDGET = 'Daily budget reached'
 const LOG_KEEP = 300
+const AWAY_QUESTION_MESSAGE =
+  'The Owner is away and cannot answer right now. Pick the most sensible option yourself, say ' +
+  'which one you picked and why, and carry on.'
+
+// The first option of each question: what "go with the suggestion" means for a question.
+function suggestedAnswers(input: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {}
+  const questions = Array.isArray(input.questions)
+    ? (input.questions as { question?: unknown; options?: { label?: unknown }[] }[])
+    : []
+  for (const q of questions) {
+    const label = q.options?.[0]?.label
+    if (typeof q.question === 'string' && typeof label === 'string') out[q.question] = label
+  }
+  return out
+}
+
 const AWAY_MESSAGE =
   "The Owner is away and can't approve this right now, so it was denied. Don't retry it or look " +
   "for a workaround: skip this step, note in your final summary that it needs the Owner's " +
@@ -430,7 +449,7 @@ export class AgentSession {
             resume,
             abortController: this.abort!,
             permissionMode: this.config.access,
-            model: this.config.model ?? undefined,
+            model: task.model ?? this.config.model ?? undefined,
             effort: task.effort,
             maxTurns: caps.taskTurns ?? undefined,
             maxBudgetUsd: budget ?? undefined,
@@ -642,9 +661,50 @@ export class AgentSession {
     if (this.info.status === 'waiting_approval') this.setStatus('thinking', 'Skipped (Owner away)')
   }
 
+  // The Owner's picks for an AskUserQuestion go back to the agent as the tool's `answers`.
+  answer(requestId: string, answers: Record<string, string>, by = 'answered'): void {
+    const p = this.pending.get(requestId)
+    if (!p || p.request.toolName !== 'AskUserQuestion') return
+    const summary = Object.values(answers).join(' · ')
+    this.push({
+      kind: 'permission',
+      ts: Date.now(),
+      toolName: p.request.toolName,
+      decision: 'allow',
+      by: `${by}: ${summary}`.slice(0, 300)
+    })
+    this.settle(requestId, {
+      behavior: 'allow',
+      updatedInput: { ...p.request.input, answers }
+    })
+  }
+
+  private skipQuestion(requestId: string): void {
+    const p = this.pending.get(requestId)
+    if (!p) return
+    this.push({
+      kind: 'permission',
+      ts: Date.now(),
+      toolName: p.request.toolName,
+      decision: 'deny',
+      by: 'skipped'
+    })
+    this.settle(requestId, {
+      behavior: 'deny',
+      message:
+        'The Owner skipped this question. Choose the most sensible option yourself, say which ' +
+        'one you chose, and continue.'
+    })
+  }
+
   respond(requestId: string, decision: PermissionDecision, ruleSaved?: string): void {
     const p = this.pending.get(requestId)
     if (!p) return
+    if (p.request.toolName === 'AskUserQuestion') {
+      // Allow or Always from a generic control means "go with the suggestions"; Deny skips.
+      if (decision === 'deny') return this.skipQuestion(requestId)
+      return this.answer(requestId, suggestedAnswers(p.request.input), 'went with the suggestions')
+    }
     this.push({
       kind: 'permission',
       ts: Date.now(),
@@ -699,6 +759,15 @@ export class AgentSession {
   ): Promise<PermissionResult> {
     const allow: PermissionResult = { behavior: 'allow', updatedInput: input }
     if (toolName.startsWith(`${CREW_TOOLS}__`)) return Promise.resolve(allow)
+    // A question for the Owner: no rule can answer it; while they're away, the agent decides.
+    if (toolName === 'AskUserQuestion') {
+      if (this.hooks?.away()) {
+        const asker = this.subagentFor(agentID)?.[1].info.name ?? this.info.name
+        this.awayDeny(toolName, input, asker)
+        return Promise.resolve({ behavior: 'deny', message: AWAY_QUESTION_MESSAGE })
+      }
+      return this.requestPermission(toolName, input, signal, suggestions, agentID)
+    }
     const key = summarizeToolInput(input)
     const grant = this.grants.findIndex((g) => g.toolName === toolName && g.key === key)
     if (grant >= 0) {
@@ -751,10 +820,11 @@ export class AgentSession {
         toolName,
         input,
         // "Always allow" can always save a standing rule, even without SDK suggestions.
-        canAlwaysAllow: true,
+        canAlwaysAllow: toolName !== 'AskUserQuestion',
         agentId: asker?.id ?? this.info.id,
         agentName: asker?.name ?? this.info.name,
-        suggestedRule: suggestRule(toolName, input, this.config.workdir)
+        suggestedRule:
+          toolName === 'AskUserQuestion' ? null : suggestRule(toolName, input, this.config.workdir)
       }
       this.pending.set(request.id, { request, suggestions, resolve, askerKey: found?.[0] })
       signal.addEventListener('abort', () =>
@@ -763,13 +833,15 @@ export class AgentSession {
       // Later requests queue behind the one on screen (`permission`); `requests` lists them all.
       this.emitPermissions()
       const tool = { name: toolName, summary: summarizeToolInput(input) }
+      const activity =
+        toolName === 'AskUserQuestion' ? 'Has a question for you' : `Needs approval: ${toolName}`
       if (found) {
         this.updateSub(found[0], {
           status: 'waiting_approval',
           tool,
-          activity: `Needs approval: ${toolName}`
+          activity
         })
-      } else this.setStatus('waiting_approval', `Needs approval: ${toolName}`, tool)
+      } else this.setStatus('waiting_approval', activity, tool)
     })
   }
 

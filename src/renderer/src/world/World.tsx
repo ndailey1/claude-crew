@@ -7,7 +7,8 @@ import {
   type BoardConflict,
   type Briefing,
   type OfficeLayout,
-  type PermissionDecision
+  type PermissionDecision,
+  type PermissionRequest
 } from '../../../shared/types'
 import { activityOf, describe, inputOf, type Described } from '../components/describe'
 import { GameOverlay } from '../games/GameOverlay'
@@ -15,6 +16,7 @@ import type { GameResult } from '../games/common'
 import { OWNER_ID, WorldEngine, type View, type WorldAction } from './engine'
 import { GAME_NAMES, type Dir, type GameId, type RoomId } from './office'
 import { BuildEditor } from './BuildEditor'
+import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
 
@@ -67,8 +69,12 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
       const d = said(agent, action)
       return d.housekeeping ? '' : `${name} is ${firstLine(d.doing, 80)}`
     }
-    case 'approval':
-      return `${name} wants to ${firstLine(said(agent, action).ask, 80)}! Allow it?`
+    case 'approval': {
+      const ask = said(agent, action).ask
+      return action.tool === 'AskUserQuestion'
+        ? `${name} has a question for you: ${firstLine(ask.replace(/^ask you a question:?\s*/, ''), 100)}`
+        : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
+    }
     case 'done':
       return `${name} finished the task!`
     case 'failed':
@@ -294,7 +300,11 @@ interface Props {
   view: View
   onView: (view: View) => void
   approvalId: string | null
+  // The request behind approvalId; a one-question, pick-one question shows its options as the
+  // map's menu instead of YES/NO.
+  askingRequest?: PermissionRequest | null
   onDecide: (decision: PermissionDecision) => void
+  onAnswer?: (answers: Record<string, string>) => void
   briefing: Briefing | null
   notice: BoardConflict | null
   palette: Palette
@@ -314,7 +324,9 @@ export function World({
   view,
   onView,
   approvalId,
+  askingRequest = null,
   onDecide,
+  onAnswer,
   briefing,
   notice,
   palette,
@@ -485,6 +497,25 @@ export function World({
     }
 
     const request = owner.permission
+    if (request && request.agentId === agent.id && request.toolName === 'AskUserQuestion') {
+      const asked = questionsOf(request)
+      const q = asked.length === 1 && !asked[0].multiSelect ? asked[0] : null
+      if (q)
+        return say(`${name}: ${firstLine(q.question, 120)}`, () =>
+          setDialog({
+            kind: 'menu',
+            text: 'Your call:',
+            choices: q.options.slice(0, 4).map((o) => ({
+              label: o.label.toUpperCase(),
+              run: () => {
+                void window.api.answer(owner.agent.id, request.id, { [q.question]: o.label })
+                say(`${name}: Got it, boss!`, close)
+              }
+            }))
+          })
+        )
+      return say(`${name}: I have a question for you. Could you answer it in Comms?`, close)
+    }
     if (request && request.agentId === agent.id) {
       const ask = `${name}: May I ${firstLine(describe(request.toolName, request.input, agent.workdir).ask, 120)}?`
       return say(ask, () =>
@@ -761,6 +792,10 @@ export function World({
   }
 
   const watchInvite = !playing && !game && !touring && !approvalId && invite
+  // A single pick-one question is answered from the map's menu; anything richer, in Comms.
+  const asked = askingRequest?.toolName === 'AskUserQuestion' ? questionsOf(askingRequest) : []
+  const mapQuestion =
+    asked.length === 1 && !asked[0].multiSelect && asked[0].options.length <= 4 ? asked[0] : null
   return (
     <section className="panel cam-panel">
       <header className="panel-head">
@@ -806,11 +841,19 @@ export function World({
                 setHovering(false)
               }}
             />
-            {!playing && !game && !touring && approvalId && (
+            {!playing && !game && !touring && approvalId && !mapQuestion && (
               <ChoiceMenu
                 key={approvalId}
                 options={['YES', 'NO']}
                 onPick={(i) => onDecide(i === 0 ? 'allow' : 'deny')}
+                onCancel={() => onDecide('deny')}
+              />
+            )}
+            {!playing && !game && !touring && approvalId && mapQuestion && (
+              <ChoiceMenu
+                key={approvalId}
+                options={mapQuestion.options.map((o) => o.label.toUpperCase())}
+                onPick={(i) => onAnswer?.({ [mapQuestion.question]: mapQuestion.options[i].label })}
                 onCancel={() => onDecide('deny')}
               />
             )}

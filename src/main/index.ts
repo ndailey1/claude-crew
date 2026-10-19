@@ -115,9 +115,18 @@ function createWindow(): void {
 
 function registerIpc(): void {
   handle('crew:snapshot', () => crew.snapshot())
-  handle('crew:run', (_, id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec) =>
-    crew.run(id, prompt, effort, handoff)
+  handle(
+    'crew:run',
+    (_, id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec, model?: string) =>
+      crew.run(id, prompt, effort, handoff, model)
   )
+  handle('crew:answer', (_, id: string, requestId: string, answers: unknown) => {
+    const clean: Record<string, string> = {}
+    if (answers && typeof answers === 'object')
+      for (const [q, a] of Object.entries(answers as Record<string, unknown>).slice(0, 4))
+        if (typeof a === 'string') clean[q.slice(0, 500)] = a.slice(0, 2000)
+    crew.answer(id, requestId, clean)
+  })
   handle('crew:stop', (_, id: string) => crew.stop(id))
   handle('crew:reset', (_, id: string) => crew.reset(id))
   handle(

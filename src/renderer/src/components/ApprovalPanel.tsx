@@ -3,6 +3,7 @@ import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
 import { describe } from './describe'
 import { AlwaysAllow } from './RuleOffer'
+import { QuestionPanel } from './QuestionPanel'
 
 function Preview({ request }: { request: PermissionRequest }): React.JSX.Element {
   const input = request.input
@@ -37,6 +38,8 @@ interface Props {
   request: PermissionRequest
   workdir: string
   onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
+  // For a question (AskUserQuestion): the Owner's picks, question text → chosen label(s).
+  onAnswer?: (answers: Record<string, string>) => void
   // The CEO's line about the request (see ceo.ts), with the palette to draw its face.
   framing?: string | null
   palette?: Palette
@@ -46,9 +49,20 @@ export function ApprovalPanel({
   request,
   workdir,
   onDecide,
+  onAnswer,
   framing,
   palette
 }: Props): React.JSX.Element {
+  if (request.toolName === 'AskUserQuestion')
+    return (
+      <QuestionPanel
+        request={request}
+        onAnswer={onAnswer ?? (() => onDecide('allow'))}
+        onSkip={() => onDecide('deny')}
+        framing={framing}
+        palette={palette}
+      />
+    )
   return (
     <div className="approval" role="alertdialog" aria-label="Approval required">
       {framing && palette && (

@@ -38,11 +38,17 @@ export class Alerts {
           if (this.shown.get(id) === event.request.id) return this.badge()
           this.shown.set(id, event.request.id)
           const input = event.request.input
-          const detail = String(input.command ?? input.file_path ?? input.url ?? '')
+          const question = event.request.toolName === 'AskUserQuestion'
+          const first = Array.isArray(input.questions)
+            ? (input.questions as { question?: unknown }[])[0]?.question
+            : undefined
+          const detail = question
+            ? String(first ?? '')
+            : String(input.command ?? input.file_path ?? input.url ?? '')
           if (!this.away())
             this.notify(
-              `${event.request.agentName} needs your approval`,
-              clip(`${event.request.toolName}${detail ? `: ${detail}` : ''}`),
+              `${event.request.agentName} ${question ? 'has a question for you' : 'needs your approval'}`,
+              clip(question ? detail : `${event.request.toolName}${detail ? `: ${detail}` : ''}`),
               id
             )
         } else {

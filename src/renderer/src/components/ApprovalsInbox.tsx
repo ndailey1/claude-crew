@@ -4,6 +4,7 @@ import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { ceoFraming } from './ceo'
 import { describe } from './describe'
+import { questionsOf } from './questions'
 import { Popover } from './Popover'
 
 // Under the description: what it would write or run, if there is more to see.
@@ -43,7 +44,7 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
           {count === 0
             ? 'No approvals'
             : count === 1
-              ? `${pending[0].permission!.agentName} needs approval`
+              ? `${pending[0].permission!.agentName} ${pending[0].permission!.toolName === 'AskUserQuestion' ? 'has a question' : 'needs approval'}`
               : 'approvals waiting'}
         </button>
       )}
@@ -59,7 +60,8 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
           {pending.map((snap) => {
             const { agent, permission } = snap
             const request = permission!
-            const line = preview(request)
+            const question = request.toolName === 'AskUserQuestion'
+            const line = question ? (questionsOf(request)[0]?.question ?? null) : preview(request)
             const said = describe(request.toolName, request.input, agent.workdir)
             return (
               <li key={request.id} className="inbox-item">
@@ -77,7 +79,7 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                     >
                       {request.agentName}
                     </button>{' '}
-                    wants to {said.ask}
+                    {question ? 'has a question for you' : `wants to ${said.ask}`}
                   </div>
                   {line && (
                     <div className="inbox-preview mono" title={line}>
@@ -85,23 +87,39 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                     </div>
                   )}
                   <div className="inbox-actions">
-                    <button
-                      className="primary"
-                      onClick={() => respond(agent.id, request.id, 'allow')}
-                    >
-                      Allow
-                    </button>
-                    {request.canAlwaysAllow && (
-                      <button onClick={() => respond(agent.id, request.id, 'always')}>
-                        Always allow
-                      </button>
+                    {question ? (
+                      <>
+                        <button className="primary" onClick={() => onOpen(agent.id)}>
+                          Answer
+                        </button>
+                        <button
+                          onClick={() => respond(agent.id, request.id, 'deny')}
+                          title="They'll pick the most sensible option themselves"
+                        >
+                          Skip
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="primary"
+                          onClick={() => respond(agent.id, request.id, 'allow')}
+                        >
+                          Allow
+                        </button>
+                        {request.canAlwaysAllow && (
+                          <button onClick={() => respond(agent.id, request.id, 'always')}>
+                            Always allow
+                          </button>
+                        )}
+                        <button
+                          className="danger"
+                          onClick={() => respond(agent.id, request.id, 'deny')}
+                        >
+                          Deny
+                        </button>
+                      </>
                     )}
-                    <button
-                      className="danger"
-                      onClick={() => respond(agent.id, request.id, 'deny')}
-                    >
-                      Deny
-                    </button>
                   </div>
                 </div>
               </li>
