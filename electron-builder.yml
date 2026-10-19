@@ -3,6 +3,11 @@ productName: Claude Crew
 directories:
   buildResources: build
 files:
+  # Build outputs, whatever folder they go to, never belong inside the app.
+  - '!dist{,/**/*}'
+  - '!dist-release{,/**/*}'
+  - '!sandbox{,/**/*}'
+  - '!.claude{,/**/*}'
   - '!**/.vscode/*'
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'

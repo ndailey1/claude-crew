@@ -381,8 +381,13 @@ async function live(): Promise<void> {
   )
   check(
     "The CEO's note names the finished delegation",
+    // Woken CEO: the note rides in its prompt and the feed shows "X reported back"; if the wake
+    // failed, the note is a board line instead.
     (ceoAfter?.log ?? []).some(
-      (e) => e.kind === 'board' && /finished the task you delegated/.test(e.text)
+      (e) =>
+        'text' in e &&
+        typeof e.text === 'string' &&
+        /reported back|finished the task you delegated/.test(e.text)
     )
   )
   const spend = (await snap()).agents.map(
