@@ -1,9 +1,17 @@
-import type { AgentSnapshot, AwayState, DemoAnswers, DemoInfo, Effort } from '../../../shared/types'
-import type { View } from '../world/engine'
-import { FAILURES, demoTask, type DemoWatch, type Failure } from './demo'
+import {
+  CEO_ID,
+  type AgentSnapshot,
+  type AwayState,
+  type DemoAnswers,
+  type DemoInfo,
+  type Effort
+} from '../../../shared/types'
+import { OWNER_ID, type View } from '../world/engine'
+import { FAILURES, ownerRequest, type DemoWatch, type Failure } from './demo'
 
-// The guided tour, as data. Each step says what the CEO says, what to highlight, where the
-// camera goes and, for hands-on steps, what the user has to do before the tour moves on.
+// The guided tour, as data. The CEO (an AI teammate) shows the Owner (the user) around: each
+// step says what the CEO says, what to highlight, where the camera goes and, for hands-on steps,
+// what the user has to do before the tour moves on.
 
 export type Tab = 'comms' | 'config' | 'briefing' | 'board'
 
@@ -12,7 +20,7 @@ export interface TourHost {
   select: (id: string) => void
   setTab: (tab: Tab) => void
   setView: (view: View) => void
-  // Walks the CEO to a room (null = back to their desk).
+  // Walks the CEO to a room (null = back to its desk).
   guide: (room: string | null) => void
   setDraft: (agentId: string, text: string) => void
   setEffort: (agentId: string, effort: Effort | '') => void
@@ -26,14 +34,14 @@ export interface TourCtx {
   demoAgent: AgentSnapshot | null
   answers: DemoAnswers | null
   failure: Failure | null
-  // A teammate who isn't the demo's, to show Comms with.
+  // A manager who isn't the demo's, to show Comms with.
   sample: AgentSnapshot | null
-  // The teammate the user is asked to click in the roster step.
+  // The manager the user is asked to click in the roster step.
   pick: AgentSnapshot | null
 }
 
-// { room }: the CEO walks there and the camera follows them. { follow }: the camera follows
-// that teammate. { map }: the whole office.
+// { room }: the CEO walks there and the camera follows it. { follow }: the camera follows
+// that character (a teammate, or the Owner). { map }: the whole office.
 export type Camera = { room: string } | { follow: string } | { map: true }
 
 // A menu entry: a step id, or a command the tour runs (see Tour.tsx).
@@ -91,6 +99,10 @@ const configAgent = (c: TourCtx): AgentSnapshot | null => c.demoAgent ?? c.sampl
 // Once the demo task is over: the website, or what went wrong.
 const ending = (w: DemoWatch): string | null =>
   w.outcome ? (w.outcome === 'ok' ? 'demo-result' : 'demo-failed') : null
+const showCeo = (host: TourHost): void => {
+  host.setTab('comms')
+  host.select(CEO_ID)
+}
 
 export const STEPS: Step[] = [
   // ---- The basics ----
@@ -99,10 +111,11 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'Welcome',
     say: () =>
-      "Welcome to Claude Crew! See the little boss with the crown on the map? That's you: " +
-      "the CEO. I'll show you around.\n" +
-      'Your crew are AI teammates. Each one is powered by Claude and does real work on your ' +
-      'computer, like writing files, while you stay in charge.',
+      "Welcome to Claude Crew! I'm your CEO, the one with the crown. I run the crew for you; " +
+      "you're the Owner, so you stay in charge. The character tagged YOU is you.\n" +
+      'The crew are AI teammates. Each one is powered by Claude and does real work on your ' +
+      'computer, like writing files. You tell me what you need, I hand the work out, and I ' +
+      'report back.',
     target: () => ['.cam-screen'],
     camera: () => ({ room: 'ceo' }),
     choices: () => [
@@ -115,8 +128,9 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'The office',
     say: () =>
-      'This map is your office, and each room belongs to a team. When teammates work, they ' +
-      'walk to their desks. When they need your OK, they come to your office.',
+      'This map is our office. Each manager has a room, and this one is mine. When teammates ' +
+      'work, they walk to their desks. When they need your OK, they come and find you, ' +
+      'wherever you are.',
     target: () => ['.cam-screen'],
     camera: () => ({ map: true })
   },
@@ -126,17 +140,18 @@ export const STEPS: Step[] = [
     title: 'The camera',
     say: () =>
       'These buttons move the camera. Map shows the whole office. Follow jumps to whoever is ' +
-      'busy. Play as CEO lets you walk around with the arrow keys. Build lets you move the rooms.',
+      'busy. Walk the office lets you stroll around as yourself with the arrow keys. Build lets ' +
+      'you move the rooms.',
     target: () => ['.cam-panel .seg']
   },
   {
     id: 'roster',
     section: 'basics',
-    title: 'Your crew',
+    title: 'The crew',
     say: (c) =>
-      'This list is your crew. Managers lead a team, and some have staff who help them. ' +
-      'Under each name it says what they are up to: Idle means free, Working means busy, and ' +
-      'Needs you means they are waiting for your OK.' +
+      "This list is the crew. You're at the top, then me, then the managers; some have staff " +
+      'who help them. Under each name it says what they are up to: Idle means free, Working ' +
+      'means busy, and Needs you means they are waiting for your OK.' +
       (c.pick ? `\nTry it: click ${upper(c.pick.agent.name)} in the list.` : ''),
     target: (c) => [...row(c.pick?.agent.id), '.crew-list'],
     clickable: (c) => row(c.pick?.agent.id),
@@ -150,8 +165,9 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'Comms',
     say: () =>
-      'Clicking someone opens their Comms, on the right. It works like a chat: you give them ' +
-      'a task at the bottom, and everything they say and do shows up above it.',
+      'Clicking someone opens their Comms, on the right. It works like a chat: everything they ' +
+      'say and do shows up here. You can give any teammate a task directly from the box at the ' +
+      "bottom, and I'll be told so I stay in the loop.",
     target: () => ['.comms-panel'],
     enter: (c, host) => {
       host.setTab('comms')
@@ -160,11 +176,22 @@ export const STEPS: Step[] = [
     }
   },
   {
+    id: 'ceo-comms',
+    section: 'basics',
+    title: 'Your CEO',
+    say: () =>
+      "And this is my chat, the easy way to get things done. Tell me what you need and I'll " +
+      'hand it to the right teammates and report back here. I only route work and write short ' +
+      "reports, so I'm quick and cheap on purpose.",
+    target: () => ['.comms-panel'],
+    enter: (_, host) => showCeo(host)
+  },
+  {
     id: 'effort',
     section: 'basics',
     title: 'Effort',
     say: () =>
-      'Before you send a task you can pick an Effort. Low is quick and light; High thinks ' +
+      'Before you send anything you can pick an Effort. Low is quick and light; High thinks ' +
       'longer and more carefully. Default is fine most of the time.',
     target: () => ['.composer .effort-pick', '.composer']
   },
@@ -175,8 +202,8 @@ export const STEPS: Step[] = [
     section: 'demo',
     title: 'Your first project',
     say: () =>
-      "Now let's build something real together! We'll hire a Web Designer and ask them to " +
-      'make you a one-page website. It takes about a minute.',
+      "Now let's build something real together! Ask me for a one-page website and I'll have a " +
+      'Web Designer make it for you. It takes about a minute.',
     target: () => ['.cam-screen'],
     camera: designRoom,
     choices: () => [
@@ -199,9 +226,9 @@ export const STEPS: Step[] = [
     section: 'demo',
     title: 'Meet the Web Designer',
     say: (c) =>
-      `Meet your new ${designer(c)}! They work in a folder made just for this demo: ` +
-      'Claude Crew Demo, then my-first-site, in your home folder.\n' +
-      'They can only change files there, and they ask you first.',
+      `Meet the ${designer(c)}, who joins the crew for this. They work in a folder made just ` +
+      'for this demo: Claude Crew Demo, then my-first-site, in your home folder.\n' +
+      'They can only change files there, and they ask you before saving anything.',
     target: (c) => [...row(c.demo?.agentId), '.comms-agent'],
     camera: demoOffice,
     enter: (c, host) => {
@@ -212,31 +239,48 @@ export const STEPS: Step[] = [
   {
     id: 'demo-send',
     section: 'demo',
-    title: 'Give the task',
+    title: 'Ask the CEO',
     say: () =>
-      'I wrote the task for you in the chat box. Have a read, then click Send task. ' +
-      "That's how you hand out work.",
+      'I wrote your request to me in the chat box. Have a read, then click Send. ' +
+      "That's how you ask for anything: tell me, and I hand it out.",
     target: () => ['.composer button[type="submit"]', '.composer'],
     clickable: () => ['.composer'],
+    camera: () => ({ room: 'ceo' }),
     enter: (c, host) => {
-      host.setTab('comms')
-      if (!c.demo) return
-      host.select(c.demo.agentId)
-      if (c.answers) host.setDraft(c.demo.agentId, demoTask(c.answers))
-      host.setEffort(c.demo.agentId, 'low')
+      showCeo(host)
+      if (c.answers) host.setDraft(CEO_ID, ownerRequest(c.answers))
+      host.setEffort(CEO_ID, 'low')
     },
-    waitFor: (_, w) => (w.started ? 'demo-working' : null),
-    hint: () => 'Click Send task'
+    waitFor: (_, w) => (w.sent ? 'demo-delegating' : null),
+    hint: () => 'Click Send'
+  },
+  {
+    id: 'demo-delegating',
+    section: 'demo',
+    title: 'Handing it over',
+    say: (c) =>
+      `Got it! I'm reading your request and handing it to the ${designer(c)}. Watch my chat: ` +
+      'you can see me pass the task on.',
+    target: () => ['.comms-panel .feed'],
+    camera: () => ({ follow: CEO_ID }),
+    enter: (_, host) => showCeo(host),
+    waitFor: (_, w) => (w.started ? 'demo-working' : w.ceoDone ? ending(w) : null),
+    hint: (c) =>
+      c.demoAgent?.agent.queued ? `Waiting for ${designer(c)} to be free…` : 'Handing over…'
   },
   {
     id: 'demo-working',
     section: 'demo',
     title: 'Watch them work',
     say: (c) =>
-      `${designer(c)} is on it! The map follows them to their desk, and the chat on the ` +
+      `The ${designer(c)} is on it! The map follows them to their desk, and their chat on the ` +
       'right shows each step.',
     target: () => ['.cam-screen', '.comms-panel .feed'],
     camera: (c) => (c.demo ? { follow: c.demo.agentId } : null),
+    enter: (c, host) => {
+      host.setTab('comms')
+      if (c.demo) host.select(c.demo.agentId)
+    },
     waitFor: (_, w) => (w.pending ? 'demo-approve' : ending(w)),
     afterRead: true,
     hint: () => 'Working…'
@@ -246,12 +290,16 @@ export const STEPS: Step[] = [
     section: 'demo',
     title: 'Your approval',
     say: (c) =>
-      `${designer(c)} wants to create index.html, so they ran to your office to ` +
-      'ask. Teammates ask before they change files or run commands.\n' +
+      `The ${designer(c)} wants to create index.html, so they came to ask you. Even on jobs I ` +
+      'hand out, teammates ask YOU before they change files or run commands.\n' +
       'Click Allow to say yes, just this once.',
     target: () => ['.approval'],
     clickable: () => ['.approval'],
-    camera: () => ({ room: 'ceo' }),
+    camera: () => ({ follow: OWNER_ID }),
+    enter: (c, host) => {
+      host.setTab('comms')
+      if (c.demo) host.select(c.demo.agentId)
+    },
     waitFor: (_, w) => (w.pending ? null : (ending(w) ?? 'demo-finishing')),
     hint: () => 'Click Allow'
   },
@@ -259,7 +307,9 @@ export const STEPS: Step[] = [
     id: 'demo-finishing',
     section: 'demo',
     title: 'Almost done',
-    say: () => 'Allowed! Now they save the file and wrap up. It only takes a few seconds.',
+    say: () =>
+      "Allowed! They're saving the file and wrapping up. Then they report back to me, and I " +
+      'tell you.',
     target: () => ['.comms-panel .feed'],
     camera: (c) => (c.demo ? { follow: c.demo.agentId } : null),
     waitFor: (_, w) => (w.pending ? 'demo-approve' : ending(w)),
@@ -270,10 +320,12 @@ export const STEPS: Step[] = [
     section: 'demo',
     title: 'Your website',
     say: (c) =>
-      `Ta-da! ${c.answers?.name ? `${c.answers.name}'s` : 'Your'} website is ready. It's a real ` +
-      'file on your computer, so it opens like any web page.',
+      `Ta-da! The ${designer(c)} has finished and reported back; my note on it lands in my ` +
+      `chat. ${c.answers?.name ? `${c.answers.name}'s` : 'Your'} website is a real file on your ` +
+      'computer, so it opens like any web page.',
     target: () => ['.comms-panel .feed'],
-    camera: demoOffice,
+    camera: () => ({ room: 'ceo' }),
+    enter: (_, host) => showCeo(host),
     choices: () => [
       { label: 'Open my website', action: '@open-site' },
       { label: 'Show the folder', action: '@reveal-site' },
@@ -341,7 +393,8 @@ export const STEPS: Step[] = [
     enter: (c, host) => {
       if (!c.demo || c.failure?.before) return
       host.setTab('comms')
-      host.select(c.demo.agentId)
+      // Show whose turn went wrong: the CEO's own, or the Web Designer's.
+      host.select(c.failure?.stage === 'designer' ? c.demo.agentId : CEO_ID)
     },
     choices: (c) => [
       ...(c.failure?.reason === 'signin' ? [{ label: 'Sign in', action: '@signin' }] : []),
@@ -357,9 +410,9 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Approvals',
     say: () =>
-      'Anything waiting for your OK also shows up here at the top. Allow means yes, just ' +
-      "this once. Always allow means yes, and don't ask again for the same thing. Deny means " +
-      "no, and they'll try another way.\n" +
+      'Anything waiting for your OK also shows up here at the top, with my note on what the ' +
+      'teammate is doing it for. Allow means yes, just this once. Always allow means yes, and ' +
+      "don't ask again for the same thing. Deny means no, and they'll try another way.\n" +
       'Asking first keeps you safe: no files change and no commands run unless you say so, ' +
       'or a rule you saved does. Your saved rules live in Config.',
     target: () => ['.inbox-chip'],
@@ -372,7 +425,7 @@ export const STEPS: Step[] = [
     say: () =>
       "Config holds each teammate's settings: their name and job, the instructions they " +
       'always follow, and which Claude model they use. Faster models are cheaper; smarter ' +
-      'ones handle harder jobs.',
+      'ones handle harder jobs. I have a Config too, so you can change how I run things.',
     target: () => ['.config-scroll'],
     enter: (c, host) => {
       const who = configAgent(c)
@@ -412,8 +465,9 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Briefing',
     say: () =>
-      'Briefing calls everyone to a quick meeting in the Briefing room. Each teammate says ' +
-      "what they did and what's next. Start one whenever you want an update.",
+      'Briefing calls everyone to a quick meeting in the Briefing room. Each manager says ' +
+      "what they did and what's next, then I sum it up for you. Start one whenever you want " +
+      'an update.',
     target: () => ['.comms-panel'],
     camera: () => ({ room: 'briefing' }),
     enter: (_, host) => host.setTab('briefing')
@@ -435,9 +489,9 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Away mode',
     say: () =>
-      'Stepping out? Switch on Away. Your crew keeps working: anything a saved rule covers ' +
+      'Stepping out? Switch on Away. The crew keeps working: anything a saved rule covers ' +
       'still goes ahead, and everything else is safely turned down instead of waiting for you.\n' +
-      "Back again? Switch it off: a 'While you were away' summary shows what happened.",
+      "Back again? Switch it off and I'll sum up what happened while you were out.",
     target: () => ['.away-chip'],
     camera: () => ({ room: 'lobby' }),
     enter: (c, host) => {
@@ -462,10 +516,13 @@ export const STEPS: Step[] = [
     say: (c) =>
       "That's the tour! You can take it again any time from Settings, up here.\n" +
       'Things to try next: ' +
-      (c.demoAgent ? `ask ${designer(c)} for a hobbies section, ` : 'give someone a small task, ') +
-      'start a Briefing, or press P to walk around.',
+      (c.demoAgent
+        ? `ask me for a hobbies section on your website, `
+        : 'ask me for something small, ') +
+      'start a Briefing, or press P to walk the office.',
     target: () => ['button[aria-label="Settings"]'],
     camera: () => ({ room: 'ceo' }),
+    enter: (_, host) => showCeo(host),
     choices: (c) =>
       c.demoAgent
         ? [
@@ -487,6 +544,8 @@ export function resumeStep(saved: string | null, c: TourCtx, siteExists: boolean
   if (!c.demoAgent || ['demo-intro', 'demo-form', 'demo-failed'].includes(step.id))
     return 'demo-intro'
   if (c.demoAgent.agent.running) return 'demo-working'
+  // The CEO is still handing the request over: keep watching rather than sending it again.
+  if (c.crew.find((a) => a.agent.id === CEO_ID)?.agent.running) return 'demo-delegating'
   if (siteExists && !['demo-hired', 'demo-send'].includes(step.id)) return 'demo-result'
   return 'demo-send'
 }

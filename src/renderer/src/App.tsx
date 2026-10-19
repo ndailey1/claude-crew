@@ -20,7 +20,13 @@ import { useTour } from './tour/useTour'
 import type { TourHost } from './tour/steps'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
-import type { Effort, PermissionDecision, RateLimit, RuleSuggestion } from '../../shared/types'
+import {
+  CEO_ID,
+  type Effort,
+  type PermissionDecision,
+  type RateLimit,
+  type RuleSuggestion
+} from '../../shared/types'
 
 const PALETTE_KEY = 'crew.palette'
 const VIEW_KEY = 'crew.view'
@@ -197,7 +203,13 @@ function App(): React.JSX.Element {
     }),
     []
   )
-  const selectedId = selected && state.byId[selected] ? selected : (state.order[0] ?? null)
+  // Nothing picked yet: Comms opens on the CEO, the crew's single point of contact.
+  const selectedId =
+    selected && state.byId[selected]
+      ? selected
+      : state.byId[CEO_ID]
+        ? CEO_ID
+        : (state.order[0] ?? null)
   const current = selectedId ? state.byId[selectedId] : null
 
   // Staff sit at their desks; while delegated to, their live subagent state replaces the placeholder.
@@ -285,7 +297,7 @@ function App(): React.JSX.Element {
           </div>
           <CrewPicker
             crews={state.crews}
-            managers={crew.length}
+            managers={crew.filter((a) => a.agent.id !== CEO_ID).length}
             working={crew.filter((a) => a.agent.running).length}
           />
         </div>
@@ -369,11 +381,12 @@ function App(): React.JSX.Element {
           agents={crew}
           selectedId={selectedId}
           palette={palette}
+          away={state.away}
           onSelect={(id, followId) => focus(id, followId)}
           onAdd={() => setAdding(true)}
           onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
-          onCeo={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
+          onWalk={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
         />
         <World
           key={state.crews.active}
@@ -425,13 +438,11 @@ function App(): React.JSX.Element {
             setEfforts={setEfforts}
           />
         ) : (
-          <aside className="panel comms-panel empty">
-            No teammates yet. Click + Agent to hire one.
-          </aside>
+          <aside className="panel comms-panel empty">No crew loaded yet.</aside>
         )}
       </main>
 
-      <AwayDigest away={state.away} />
+      <AwayDigest away={state.away} palette={palette} />
       {tour.running && tour.saved && (
         <Tour
           crew={crew}

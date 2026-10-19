@@ -151,7 +151,7 @@ const sheet = async (name: string, from: 'world' | 'view'): Promise<void> => {
     const src = view ? w.view.canvas : w.world.canvas
     const z = view ? w.cam.z : 1
     const k = view ? 3 : 5
-    const rank = (c) => (c.id === '__ceo' ? 0 : c.info.kind === 'manager' ? 1 : 2)
+    const rank = (c) => (c.id === '__owner' ? 0 : c.id === 'ceo' ? 1 : c.info.kind === 'manager' ? 2 : 3)
     const chars = [...w.chars.values()].sort((a, b) => rank(a) - rank(b))
     const cw = Math.round(44 * z), ch = Math.round(46 * z), per = 7
     const out = document.createElement('canvas')

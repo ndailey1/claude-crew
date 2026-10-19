@@ -1,4 +1,4 @@
-import type { AgentInfo, LookId } from '../../../shared/types'
+import { CEO_ID, type AgentInfo, type LookId } from '../../../shared/types'
 import type { Palette } from './palette'
 
 // Legend: . transparent, 0-3 palette shades (light→dark), a accent, A darker accent, s skin,
@@ -46,6 +46,37 @@ const CEO: Head = {
     '...3aaaaaaaa3...',
     '..3aaaaaaaaa3...',
     '.3333333333333..',
+    ...PROFILE
+  ]
+}
+
+// The Owner (the player): a short bob with a headband in their colour.
+const OWNER: Head = {
+  front: [
+    '................',
+    '.....333333.....',
+    '....3hhhhhh3....',
+    '...3hhhhhhhh3...',
+    '...3aaaa0aaa3...',
+    '...3hhhhhhhh3...',
+    ...FACE
+  ],
+  back: [
+    '................',
+    '.....333333.....',
+    '....3hhhhhh3....',
+    '...3hhhhhhhh3...',
+    '...3aaaaaaaa3...',
+    '...3hhhhhhhh3...',
+    ...NAPE
+  ],
+  side: [
+    '................',
+    '.....333333.....',
+    '....3hhhhhh3....',
+    '...3hhhhhhhh3...',
+    '...3aaaaaaaa3...',
+    '...3shhhhhhh3...',
     ...PROFILE
   ]
 }
@@ -496,11 +527,12 @@ const LOOK_HEADS: Record<LookId, Head> = {
   }
 }
 
-export type Look = LookId | 'staff' | 'ceo'
+export type Look = LookId | 'staff' | 'ceo' | 'owner'
 
-// Managers wear their own look; staff and contractors share the plain one.
-export const lookOf = (agent: { kind: AgentInfo['kind']; look?: LookId }): Look =>
-  agent.kind === 'manager' && agent.look ? agent.look : 'staff'
+// Managers wear their own look; the CEO always wears the cap and crown; staff and contractors
+// share the plain one.
+export const lookOf = (agent: { id: string; kind: AgentInfo['kind']; look?: LookId }): Look =>
+  agent.id === CEO_ID ? 'ceo' : agent.kind === 'manager' && agent.look ? agent.look : 'staff'
 
 // Front and back views alternate two steps with the legs swapped; side views use one step,
 // mirrored for walking right.
@@ -531,7 +563,7 @@ const figure = (head: Head): Record<Pose, Grid> => ({
 
 // Every character pose, by look.
 export const FIGURES = Object.fromEntries(
-  Object.entries({ ...LOOK_HEADS, staff: STAFF, ceo: CEO }).map(([look, head]) => [
+  Object.entries({ ...LOOK_HEADS, staff: STAFF, ceo: CEO, owner: OWNER }).map(([look, head]) => [
     look,
     figure(head)
   ])

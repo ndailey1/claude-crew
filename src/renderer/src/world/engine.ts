@@ -1,4 +1,4 @@
-import type { AgentInfo, OfficeLayout, RoomSpec } from '../../../shared/types'
+import { CEO_ID, type AgentInfo, type OfficeLayout, type RoomSpec } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
 import { drawText, textWidth } from './font'
 import { bake, EMOTES, FIGURES, lookOf, SPRITES, type Emote } from './sprites'
@@ -12,7 +12,8 @@ import {
   type Slot
 } from './office'
 
-export const CEO_ID = '__ceo'
+// The Owner: the user's own character, the one the arrow keys walk. Not an agent.
+export const OWNER_ID = '__owner'
 
 export type ActionKind =
   | 'idle'
@@ -100,7 +101,7 @@ interface Camera {
 const WALK_SPEED = 6.5
 const RUN_SPEED = 10
 const SPRINT_SPEED = 14
-const CEO_SPEED = 7.5
+const OWNER_SPEED = 7.5
 const RUN_AFTER_TILES = 5
 const THINK_DEBOUNCE_MS = 1500
 const STATION_DWELL_MS = 1000
@@ -158,18 +159,18 @@ function facingDir(fromX: number, fromY: number, toX: number, toY: number): Dir 
   return toY > fromY ? 'down' : 'up'
 }
 
-const CEO_INFO: AgentInfo = {
-  id: CEO_ID,
-  name: 'CEO',
-  role: 'Chief Executive Officer',
+const OWNER_INFO: AgentInfo = {
+  id: OWNER_ID,
+  name: 'You',
+  role: 'Owner',
   workdir: '',
   model: null,
   sessionId: null,
   status: 'idle',
   running: false,
   tool: null,
-  activity: 'Overseeing the crew',
-  team: 'engineering',
+  activity: 'In the office',
+  team: 'product',
   parentId: null,
   accent: -1,
   queued: 0,
@@ -183,7 +184,7 @@ export class WorldEngine {
   private selected: string | null = null
   private hovered: string | null = null
   private chars = new Map<string, Character>()
-  private ceo: Character
+  private owner: Character
   private palette: Palette = PALETTES[0]
   private mode: View = { mode: 'map' }
   private cam: Camera = { cx: 0, cy: 0, z: 1 }
@@ -213,7 +214,8 @@ export class WorldEngine {
   private wakeUntil = 0
   private roomDim = new Map<RoomId, number>()
   private dimAt = 0
-  // Guided tour: the CEO walks to this room instead of their desk (see guideTo).
+  // Guided tour: the CEO walks to this room instead of its desk when it has nothing to do
+  // (see guideTo).
   private guideRoom: RoomId | null = null
   private guideSpot: Slot | null = null
   private lawnFor: { pal: Palette; pattern: CanvasPattern } | null = null
@@ -229,10 +231,15 @@ export class WorldEngine {
     this.layoutShape = layoutShape(layout)
     this.office = new Office(layout)
     this.sizeWorld()
-    const home = this.office.slots('ceo', 'home')[0]
-    this.ceo = this.makeCharacter(CEO_INFO, home.x, home.y, performance.now())
-    this.ceo.slot = home
-    this.chars.set(CEO_ID, this.ceo)
+    const home = this.ownerHome()
+    this.owner = this.makeCharacter(OWNER_INFO, home.x, home.y, performance.now())
+    this.owner.slot = home
+    this.chars.set(OWNER_ID, this.owner)
+  }
+
+  // The Owner's desk in the CEO office (older hand-made layouts fall back to the CEO's).
+  private ownerHome(): Slot {
+    return this.office.slots('ceo', 'owner')[0] ?? this.office.slots('ceo', 'home')[0]
   }
 
   get canvas(): HTMLCanvasElement {
@@ -345,8 +352,8 @@ export class WorldEngine {
     for (const c of this.chars.values()) {
       Object.assign(c, { path: [], progress: 0, slot: null, arrived: true, dwellUntil: 0 })
       c.action = { ...c.action, key: '' }
-      if (c === this.ceo) {
-        const home = this.office.slots('ceo', 'home')[0]
+      if (c === this.owner) {
+        const home = this.ownerHome()
         Object.assign(c, { x: home.x, y: home.y, nx: home.x, ny: home.y, slot: home })
       } else if (!this.office.isWalkable(c.x, c.y)) {
         const [x, y] = free[next++ % free.length]
@@ -359,11 +366,12 @@ export class WorldEngine {
     if (this.guideRoom) this.guideTo(this.guideRoom)
   }
 
-  // Guided tour: sends the CEO to the open floor nearest the middle of a room, or home (null).
-  // Ignored while playing, where the arrow keys move the CEO.
+  // Guided tour: sends the CEO to the open floor nearest the middle of a room, or back to its
+  // desk (null), whenever it has no work of its own; a working CEO keeps to its desk.
   guideTo(room: RoomId | null): void {
     this.guideRoom = room
     const r = room ? this.office.room(room)?.spec : undefined
+    const ceo = this.chars.get(CEO_ID)
     let spot: Slot | null = null
     if (r) {
       const cx = r.x + r.w / 2
@@ -371,16 +379,20 @@ export class WorldEngine {
       let best = Infinity
       for (const [x, y] of this.office.floorTiles(r.id)) {
         const d = Math.abs(x + 0.5 - cx) + Math.abs(y + 0.5 - cy)
-        if (d < best && !this.occupied(x, y, this.ceo)) {
+        if (d < best && !this.occupied(x, y, ceo)) {
           best = d
           spot = { x, y, dir: 'down', tag: '' }
         }
       }
     }
     this.guideSpot = spot
-    this.ceo.slot = spot ?? this.office.slots('ceo', 'home')[0]
-    this.ceo.path = []
+    if (ceo && OFF_DUTY.includes(ceo.action.kind)) this.goTo(ceo, this.ceoSpot(ceo))
     this.wake()
+  }
+
+  // Where the CEO stands when it isn't out on an errand: the tour's spot, else its desk.
+  private ceoSpot(c: Character): Slot {
+    return this.guideSpot ?? this.pickSlot(c, this.office.slots('ceo', 'home'))
   }
 
   press(dir: Dir): void {
@@ -403,14 +415,14 @@ export class WorldEngine {
     return this.chars.get(id)?.invite ?? null
   }
 
-  // What the CEO is facing right now (play mode only).
+  // What the Owner is facing right now (play mode only).
   facing(): Facing {
-    if (!this.playing || this.moving(this.ceo)) return null
-    const [dx, dy] = DELTA[this.ceo.dir]
-    const tx = this.ceo.x + dx
-    const ty = this.ceo.y + dy
+    if (!this.playing || this.moving(this.owner)) return null
+    const [dx, dy] = DELTA[this.owner.dir]
+    const tx = this.owner.x + dx
+    const ty = this.owner.y + dy
     for (const c of this.chars.values()) {
-      if (c === this.ceo || c.leaving) continue
+      if (c === this.owner || c.leaving) continue
       if ((c.x === tx && c.y === ty) || (c.nx === tx && c.ny === ty))
         return { kind: 'agent', info: c.info }
     }
@@ -500,7 +512,7 @@ export class WorldEngine {
 
   sync(agents: AgentInfo[]): void {
     const now = performance.now()
-    const seen = new Set<string>([CEO_ID])
+    const seen = new Set<string>([OWNER_ID])
     agents.forEach((info) => {
       seen.add(info.id)
       const existing = this.chars.get(info.id)
@@ -568,8 +580,9 @@ export class WorldEngine {
   }
 
   // Managers work in their private office; their staff and contractors work there too.
-  // Without an office, the team's commons room is used.
+  // Without an office, the team's commons room is used. The CEO has the CEO office.
   private workRoom(info: AgentInfo): RoomId {
+    if (info.id === CEO_ID) return 'ceo'
     const owner = info.kind === 'manager' ? info.id : (info.parentId ?? info.id)
     return this.office.officeOf(owner)?.spec.id ?? info.team
   }
@@ -589,7 +602,8 @@ export class WorldEngine {
     let deskIndex = 0
     while (taken.has(deskIndex)) deskIndex++
     let start: { x: number; y: number }
-    if (info.kind === 'staff') {
+    if (info.id === CEO_ID) start = this.office.slots('ceo', 'home')[0]
+    else if (info.kind === 'staff') {
       const probe = { info, deskIndex } as Character
       start = this.deskSlot(probe) ?? this.office.slots(this.workRoom(info), 'think')[0]
     } else if (info.parentId) start = this.office.slots('lobby', 'entrance')[0]
@@ -601,7 +615,7 @@ export class WorldEngine {
     const c = this.makeCharacter(info, start.x, start.y, now)
     c.deskIndex = deskIndex
     this.chars.set(info.id, c)
-    if (info.kind === 'staff') c.dir = 'up'
+    if (info.kind === 'staff' || info.id === CEO_ID) c.dir = 'up'
     else if (info.parentId) {
       c.dir = 'up'
       c.dwellUntil = now + ARRIVE_PAUSE_MS
@@ -703,7 +717,7 @@ export class WorldEngine {
     c.slot = slot
     c.path = path
     c.arrived = false
-    // Urgent errands (asking the CEO for approval) are a sprint; long trips are a run.
+    // Urgent errands (asking the Owner for approval) are a sprint; long trips are a run.
     c.speed =
       speed ??
       (c.action.kind === 'approval'
@@ -713,9 +727,9 @@ export class WorldEngine {
           : WALK_SPEED)
   }
 
-  // Free tile next to the CEO, closest to the agent, facing the CEO.
-  private besideCeo(c: Character): Slot | null {
-    const { nx: cx, ny: cy } = this.ceo
+  // Free tile next to the Owner, closest to the agent, facing the Owner.
+  private besideOwner(c: Character): Slot | null {
+    const { nx: cx, ny: cy } = this.owner
     let best: Slot | null = null
     let bestDist = Infinity
     for (const [dx, dy] of Object.values(DELTA)) {
@@ -761,15 +775,25 @@ export class WorldEngine {
     const o = this.office
     const room = this.workRoom(c.info)
     const staff = c.info.kind === 'staff'
+    const ceo = c.info.id === CEO_ID
     let slot: Slot | null = null
     if (staff && action.kind !== 'approval') {
       slot = this.deskSlot(c) ?? this.pickSlot(c, o.slots(room, 'think'))
+    } else if (ceo && action.kind !== 'approval' && action.kind !== 'meeting') {
+      // The CEO runs the crew from its desk, and goes back to it (or where the tour wants it)
+      // between tasks instead of hanging out.
+      slot = this.ceoSpot(c)
+      if (action.kind === 'done' || action.kind === 'failed') {
+        c.emote = action.kind === 'done' ? '♪' : '?'
+        c.emoteUntil = now + 2500
+      }
     } else if (action.kind === 'tool') {
       slot = this.pickSlot(c, o.slots(room, stationForTool(action.tool!)))
     } else if (action.kind === 'think') {
       slot = this.pickSlot(c, o.slots(room, 'think'))
     } else if (action.kind === 'approval') {
-      slot = (this.playing && this.besideCeo(c)) || this.pickSlot(c, o.slots('ceo', 'approval'))
+      // Approvals are the Owner's: find them wherever they are, else wait by their desk.
+      slot = this.besideOwner(c) ?? this.pickSlot(c, o.slots('ceo', 'approval'))
     } else if (action.kind === 'meeting') {
       slot = this.pickSlot(c, o.slots('briefing', 'meeting'))
     } else if (action.kind === 'game') {
@@ -824,10 +848,10 @@ export class WorldEngine {
   }
 
   private update(dt: number, now: number): void {
-    this.updateCeo(dt, now)
+    this.updateOwner(dt, now)
     this.maybeInvite(now)
     for (const c of [...this.chars.values()]) {
-      if (c === this.ceo) continue
+      if (c === this.owner) continue
 
       if (c.invite && now > c.inviteUntil) {
         c.invite = null
@@ -845,17 +869,18 @@ export class WorldEngine {
         }
       }
 
-      if (c.action.kind === 'approval' && this.playing && now > c.retargetAt) {
+      // Someone waiting for an approval follows the Owner around the office.
+      if (c.action.kind === 'approval' && now > c.retargetAt) {
         c.retargetAt = now + 400
-        const next = this.besideCeo(c)
-        const adjacent = Math.abs(c.nx - this.ceo.nx) + Math.abs(c.ny - this.ceo.ny) === 1
+        const next = this.besideOwner(c)
+        const adjacent = Math.abs(c.nx - this.owner.nx) + Math.abs(c.ny - this.owner.ny) === 1
         if (!adjacent && next && (next.x !== c.slot?.x || next.y !== c.slot?.y)) this.goTo(c, next)
       }
 
       this.advance(c, dt, c.speed)
 
       if (c.id === this.talking) {
-        if (!this.moving(c)) c.dir = facingDir(c.x, c.y, this.ceo.x, this.ceo.y)
+        if (!this.moving(c)) c.dir = facingDir(c.x, c.y, this.owner.x, this.owner.y)
         continue
       }
 
@@ -870,9 +895,7 @@ export class WorldEngine {
         }
         c.dwellUntil = Math.max(c.dwellUntil, now + STATION_DWELL_MS)
         if (c.action.kind === 'think') c.emote = '…'
-        if (c.action.kind === 'approval' && this.playing) {
-          c.dir = facingDir(c.x, c.y, this.ceo.x, this.ceo.y)
-        }
+        if (c.action.kind === 'approval') c.dir = facingDir(c.x, c.y, this.owner.x, this.owner.y)
         if (OFF_DUTY.includes(c.action.kind)) c.funUntil = now + 6000 + Math.random() * 8000
       }
 
@@ -880,7 +903,12 @@ export class WorldEngine {
         c.emote = c.arrived && c.id === this.briefing.speakingId ? '…' : null
       }
 
-      if (!c.leaving && c.info.kind !== 'staff' && OFF_DUTY.includes(c.action.kind))
+      if (
+        !c.leaving &&
+        c.info.kind !== 'staff' &&
+        c.info.id !== CEO_ID &&
+        OFF_DUTY.includes(c.action.kind)
+      )
         this.hangOut(c, now)
       if (c.emote && c.emoteUntil && now > c.emoteUntil) {
         c.emote = null
@@ -889,9 +917,11 @@ export class WorldEngine {
     }
   }
 
-  private updateCeo(dt: number, now: number): void {
-    const c = this.ceo
-    this.advance(c, dt, this.playing ? CEO_SPEED : RUN_SPEED)
+  // The Owner walks where the arrow keys say while playing, and goes back to their desk when
+  // the player leaves.
+  private updateOwner(dt: number, now: number): void {
+    const c = this.owner
+    this.advance(c, dt, this.playing ? OWNER_SPEED : RUN_SPEED)
     if (this.moving(c)) return
     if (this.playing) {
       c.path = []
@@ -907,7 +937,7 @@ export class WorldEngine {
       }
       return
     }
-    const home = this.guideSpot ?? this.office.slots('ceo', 'home')[0]
+    const home = this.ownerHome()
     if (c.path.length) this.stepPath(c, now)
     else if (c.x !== home.x || c.y !== home.y) c.path = this.findPath(c, home.x, home.y)
     else c.dir = home.dir
@@ -918,7 +948,8 @@ export class WorldEngine {
     this.nextInviteAt = now + INVITE_EVERY_MS * (0.75 + Math.random() * 0.5)
     const crew = [...this.chars.values()].filter(
       (c) =>
-        c !== this.ceo &&
+        c !== this.owner &&
+        c.info.id !== CEO_ID &&
         !c.leaving &&
         c.info.kind === 'manager' &&
         c.info.status !== 'waiting_approval' &&
@@ -961,13 +992,13 @@ export class WorldEngine {
   private focusRoom(): RoomId {
     let best: Character | undefined
     for (const c of this.chars.values()) {
-      if (c === this.ceo) continue
+      if (c === this.owner) continue
       const busy = !OFF_DUTY.includes(c.action.kind)
       const bestBusy = best && !OFF_DUTY.includes(best.action.kind)
       if (!best || (busy && !bestBusy) || (busy === bestBusy && c.statusSince > best.statusSince))
         best = c
     }
-    return this.roomOf(best ?? this.ceo) ?? 'hangout'
+    return this.roomOf(best ?? this.owner) ?? 'hangout'
   }
 
   // Zoom (device pixels per world pixel) that fits a world rect, times a margin, snapped to
@@ -1015,13 +1046,13 @@ export class WorldEngine {
   }
 
   // Where the map looks when the whole building doesn't fit: the middle of the rooms people
-  // are busy in (or headed to), else the CEO.
+  // are busy in (or headed to), else the Owner.
   private mapFocus(): { x: number; y: number } {
     let x = 0
     let y = 0
     let n = 0
     for (const c of this.chars.values()) {
-      if (c === this.ceo || OFF_DUTY.includes(c.action.kind)) continue
+      if (c === this.owner || OFF_DUTY.includes(c.action.kind)) continue
       const room = this.office.room(this.roomOf(c) ?? '')?.spec
       if (!room) continue
       x += (room.x + room.w / 2) * TILE
@@ -1029,7 +1060,7 @@ export class WorldEngine {
       n++
     }
     if (n) return { x: x / n, y: y / n }
-    const { px, py } = this.spot(this.ceo)
+    const { px, py } = this.spot(this.owner)
     return { x: px + 8, y: py + 8 }
   }
 
@@ -1098,10 +1129,10 @@ export class WorldEngine {
             )
           )
         )
-        const { px, py } = this.spot(this.ceo)
+        const { px, py } = this.spot(this.owner)
         return {
           cam: this.clamp({ cx: px + 8, cy: py + 8, z: this.scaled(base) }),
-          room: o.roomAt(this.ceo.nx, this.ceo.ny)?.spec.id ?? null
+          room: o.roomAt(this.owner.nx, this.owner.ny)?.spec.id ?? null
         }
       }
     }
@@ -1356,16 +1387,16 @@ export class WorldEngine {
 
   // Characters back to front, each followed by its name tag, so whoever stands in front
   // covers the tags behind them. Tags are placed nearest-first and skipped where they'd
-  // overlap one already placed; the CEO's and the selected or hovered character's always
-  // show. The map overview only names people who are doing something; everyone else gets a
-  // marker in their team's colour, a diamond for managers and a dot for their staff.
-  // Managers' tags are in their own colour, so leads stand out from staff.
+  // overlap one already placed; the Owner's ("YOU"), the CEO's and the selected or hovered
+  // character's always show. The map overview only names people who are doing something;
+  // everyone else gets a marker in their team's colour, a diamond for managers and a dot for
+  // their staff. Managers' tags are in their own colour, so leads stand out from staff.
   private drawCrowd(sorted: Character[], now: number): void {
     const ctx = this.world
     const pal = this.palette
     const map = this.mode.mode === 'map'
     const pinned = (c: Character): boolean =>
-      c === this.ceo || c.id === this.selected || c.id === this.hovered
+      c === this.owner || c.id === CEO_ID || c.id === this.selected || c.id === this.hovered
     const nearest = [...sorted].reverse()
     const tags = new Map<Character, { x: number; y: number; w: number }>()
     const dots = new Set<Character>()
@@ -1384,19 +1415,31 @@ export class WorldEngine {
       } else tags.set(c, tag)
     }
 
-    for (const c of sorted) {
-      this.drawCharacter(c, now)
+    // The Owner's tag is drawn after everyone, so "YOU" shows even with a teammate beside them.
+    const drawTag = (c: Character): void => {
       const tag = tags.get(c)
       if (tag) {
-        const isCeo = c === this.ceo
+        const isCeo = c.id === CEO_ID
+        const isOwner = c === this.owner
         const focused = c.id === this.selected || c.id === this.hovered
-        const lead = !isCeo && !focused && c.info.kind === 'manager'
-        const fill = isCeo ? pal.boss : focused ? pal.brand : lead ? this.colorOf(c) : pal.shades[3]
+        const lead = !isCeo && !isOwner && !focused && c.info.kind === 'manager'
+        const fill = isCeo
+          ? pal.boss
+          : isOwner || focused
+            ? pal.brand
+            : lead
+              ? this.colorOf(c)
+              : pal.shades[3]
         ctx.fillStyle = fill
         ctx.fillRect(tag.x, tag.y, tag.w, 9)
         const dark = isCeo || (lead && isLight(fill))
         drawText(ctx, c.name.toUpperCase(), tag.x + 2, tag.y + 2, pal.shades[dark ? 3 : 0])
-      } else if (dots.has(c)) {
+      }
+    }
+    for (const c of sorted) {
+      this.drawCharacter(c, now)
+      if (c !== this.owner) drawTag(c)
+      if (dots.has(c)) {
         const { px, py } = this.spot(c)
         if (c.info.kind === 'manager')
           ctx.drawImage(bake('lead', SPRITES.lead, pal, this.colorOf(c)), px + 5, py + 17)
@@ -1409,6 +1452,7 @@ export class WorldEngine {
         }
       }
     }
+    drawTag(this.owner)
 
     const selected = this.selected ? this.chars.get(this.selected) : undefined
     if (selected) {
@@ -1432,9 +1476,10 @@ export class WorldEngine {
     const pal = this.palette
     const { px, py } = this.position(c, now)
     const stepping = this.moving(c) && c.progress > 0.2 && c.progress < 0.8
-    const isCeo = c === this.ceo
-    const accent = isCeo ? pal.ceo : this.colorOf(c)
-    const look = isCeo ? 'ceo' : lookOf(c.info)
+    const isCeo = c.id === CEO_ID
+    const isOwner = c === this.owner
+    const accent = isCeo ? pal.ceo : isOwner ? pal.owner : this.colorOf(c)
+    const look = isOwner ? 'owner' : lookOf(c.info)
     const poses = FIGURES[look]
 
     let sprite: HTMLCanvasElement

@@ -7,24 +7,23 @@ interface Props {
   look: Look
   palette: Palette
   size?: number
-  color?: string
-  crown?: boolean
 }
 
-export function Avatar({
-  accent,
-  look,
-  palette,
-  size = 32,
-  color,
-  crown
-}: Props): React.JSX.Element {
+// A character's face. The CEO's look always comes with the crown and the CEO colour, and the
+// Owner's with the Owner colour, so callers only pass lookOf(agent).
+export function Avatar({ accent, look, palette, size = 32 }: Props): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!
     ctx.clearRect(0, 0, 16, 16)
-    const fill = color ?? palette.accents[accent % palette.accents.length]
+    const crown = look === 'ceo'
+    const fill =
+      look === 'ceo'
+        ? palette.ceo
+        : look === 'owner'
+          ? palette.owner
+          : palette.accents[accent % palette.accents.length]
     ctx.drawImage(bake(`${look}:down`, FIGURES[look].down, palette, fill), 0, crown ? 1 : 0)
     if (crown) {
       ctx.fillStyle = palette.boss
@@ -33,7 +32,7 @@ export function Avatar({
       ctx.fillRect(7, 0, 2, 1)
       ctx.fillRect(10, 0, 1, 1)
     }
-  }, [accent, look, palette, color, crown])
+  }, [accent, look, palette])
 
   return (
     <canvas

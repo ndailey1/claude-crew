@@ -37,8 +37,8 @@ export function TourMenu({
         )}
       </div>
       <p className="popover-empty">
-        A short walk around the app with a hands-on demo: you build a one-page website with a Web
-        Designer.
+        A short walk around the app with your CEO, and a hands-on demo: you ask the CEO for a
+        one-page website and a Web Designer builds it.
       </p>
     </>
   )

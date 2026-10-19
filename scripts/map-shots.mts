@@ -173,7 +173,7 @@ for (let i = 0; i < 60; i++) {
 }
 console.log('follow cuts in 6s of flapping:', cuts)
 
-await seg('Play as CEO')
+await seg('Walk the office')
 await page.waitForTimeout(1500)
 await shot('3-play')
 // The composer may hold focus; walking keys only reach the map when nothing else does.
@@ -184,14 +184,14 @@ const walk = async (key: string, ms: number): Promise<void> => {
   await page.waitForTimeout(ms)
   await page.keyboard.up(key)
 }
-await walk('ArrowRight', 700)
-await walk('ArrowDown', 900)
-await walk('ArrowLeft', 2000)
+await walk('d', 700)
+await walk('s', 900)
+await walk('a', 2000)
 await page.waitForTimeout(800)
 await shot('4-play-edge')
-await page.keyboard.down('ArrowRight')
+await page.keyboard.down('d')
 await burst('4-play-walk', 6, 100)
-await page.keyboard.up('ArrowRight')
+await page.keyboard.up('d')
 await page.keyboard.press('p')
 await page.waitForTimeout(500)
 

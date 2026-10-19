@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  CEO_ID,
   TEAMS,
   type AgentInfo,
   type AgentSnapshot,
@@ -11,7 +12,7 @@ import {
 import { activityOf, describe, inputOf, type Described } from '../components/describe'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
-import { CEO_ID, WorldEngine, type View, type WorldAction } from './engine'
+import { OWNER_ID, WorldEngine, type View, type WorldAction } from './engine'
 import { GAME_NAMES, type Dir, type GameId, type RoomId } from './office'
 import { BuildEditor } from './BuildEditor'
 import { paginate } from './text'
@@ -19,6 +20,7 @@ import type { Palette } from './palette'
 
 const TEXTBOX_SPACE = 80
 const TEXTBOX_MAX_W = 760
+// The arrow keys or W A S D walk; while a menu is open the arrows move its cursor instead.
 const MOVE_KEYS: Record<string, Dir> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -27,8 +29,13 @@ const MOVE_KEYS: Record<string, Dir> = {
   w: 'up',
   s: 'down',
   a: 'left',
-  d: 'right'
+  d: 'right',
+  W: 'up',
+  S: 'down',
+  A: 'left',
+  D: 'right'
 }
+// Talk, use, pick: Enter or Space (Z too, for Game Boy hands).
 const OK_KEYS = ['z', 'Enter', ' ']
 const BACK_KEYS = ['x', 'Escape']
 const ALL_GAMES: GameId[] = ['pong', 'pool', 'tetris', 'asteroids']
@@ -103,18 +110,22 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      // Only keys aimed at the map count: a focused button, select or field elsewhere keeps its own keys.
-      const t = e.target
+      if (e.repeat) return
+      // A text field or dropdown keeps its own keys; otherwise the menu takes the arrows and
+      // Enter/Space from anywhere, so an answer never depends on where the last click landed
+      // (a focused button elsewhere is not pressed: the menu is what is on screen).
+      const t = e.target instanceof HTMLElement ? e.target : null
       if (
-        e.repeat ||
-        (t instanceof HTMLElement && t !== document.body && !t.closest('.cam-screen'))
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLSelectElement ||
+        t?.isContentEditable
       )
         return
-      if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return
-      if (e.key === 'ArrowUp' || e.key === 'w') {
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault()
         setCursor((c) => (c + options.length - 1) % options.length)
-      } else if (e.key === 'ArrowDown' || e.key === 's') {
+      } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
         e.preventDefault()
         setCursor((c) => (c + 1) % options.length)
       } else if (OK_KEYS.includes(e.key)) {
@@ -288,7 +299,7 @@ interface Props {
   notice: BoardConflict | null
   palette: Palette
   onCyclePalette: () => void
-  // Guided tour: the room the CEO walks to (null = their desk). While touring, the map's own
+  // Guided tour: the room the CEO walks to (null = its desk). While touring, the map's own
   // menus (game invites, YES/NO) stay away so the guide's menus are the only ones.
   guideRoom?: RoomId | null
   touring?: boolean
@@ -401,9 +412,11 @@ export function World({
     engineRef.current?.guideTo(guideRoom)
   }, [guideRoom])
 
-  // Briefing: tell the engine who attends and who is speaking.
+  // Briefing: tell the engine who attends and who is speaking (the CEO sums up last).
   const briefingActive = !!briefing && !briefing.finishedAt
-  const speaker = briefing?.updates.find((u) => u.status === 'speaking')
+  const speaker =
+    briefing?.updates.find((u) => u.status === 'speaking') ??
+    (briefing?.headline?.status === 'speaking' ? briefing.headline : undefined)
   useEffect(() => {
     engineRef.current?.setBriefing(briefingActive, speaker?.agentId ?? null)
   }, [briefingActive, speaker?.agentId])
@@ -462,6 +475,7 @@ export function World({
     const name = agent.name.toUpperCase()
     const owner = crewRef.current.find((s) => s.agent.id === (agent.parentId ?? agent.id))
     if (!owner) return close()
+    const ceo = agent.id === CEO_ID
 
     if (agent.parentId) {
       return say(
@@ -502,11 +516,13 @@ export function World({
       kind: 'menu',
       text: invited
         ? `${name}: Boss! Up for a game of ${GAME_NAMES[invited].toUpperCase()}?`
-        : `${name}: Hey boss! What do you need?`,
+        : ceo
+          ? `${name}: Hello! What can the crew do for you?`
+          : `${name}: Hey boss! What do you need?`,
       choices: [
         { label: 'Status?', run: () => say(`${name}: ${statusReport(owner)}`, close) },
         {
-          label: 'Request...',
+          label: ceo ? 'Ask for...' : 'Request...',
           run: () => setDialog({ kind: 'request', agentId: agent.id, name })
         },
         invited
@@ -576,7 +592,8 @@ export function World({
     interactRef.current = interact
   })
 
-  // Keyboard: P toggles play mode; in play mode arrows walk and Z/Enter interacts.
+  // Keyboard: P toggles walking the office; while walking, the arrows (or W A S D) move and
+  // Enter, Space or Z talks to whoever is in front of you or uses what is there.
   useEffect(() => {
     const typing = (e: KeyboardEvent): boolean =>
       e.target instanceof HTMLTextAreaElement ||
@@ -710,7 +727,7 @@ export function World({
     if (!engine || playing || building) return
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
-    if (hit?.id === CEO_ID) return onView({ mode: 'play' })
+    if (hit?.id === OWNER_ID) return onView({ mode: 'play' })
     if (hit) return onSelect(hit.parentId ?? hit.id, hit.id)
     if (view.mode !== 'map') return onView({ mode: 'map' })
     const target = engine.roomAtPoint(fx, fy)
@@ -720,7 +737,7 @@ export function World({
   const [s0, s1, s2, s3] = palette.shades
   const working = agents.filter((a) => a.running).length
 
-  // Conversations only exist while playing as the CEO.
+  // Conversations only exist while walking the office as the Owner.
   const talk = playing ? dialog : null
   let boxText = ticker.text
   // The ▼ only blinks when there's more to read.
@@ -752,11 +769,11 @@ export function World({
           {view.mode === 'follow'
             ? ' · follow'
             : view.mode === 'agent'
-              ? ` · following ${view.id === CEO_ID ? 'the CEO' : (agents.find((a) => a.id === view.id)?.name ?? '')}`
+              ? ` · following ${view.id === OWNER_ID ? 'you' : (agents.find((a) => a.id === view.id)?.name ?? '')}`
               : view.mode === 'free'
                 ? ' · free camera'
                 : playing
-                  ? ' · playing as CEO'
+                  ? ' · walking the office'
                   : ''}
         </span>
         <span className={`live ${working ? 'on' : ''}`}>
@@ -816,7 +833,9 @@ export function World({
               />
             )}
             {playing && !talk && !game && (
-              <div className="play-hint">Arrows walk · Z talk/use · X back · P exit</div>
+              <div className="play-hint">
+                Arrows walk · Enter or Space talk/use · X back · P exit
+              </div>
             )}
             {building && engine && (
               <BuildEditor engine={engine} layout={layout} onDone={() => onView({ mode: 'map' })} />
@@ -895,7 +914,7 @@ export function World({
             Follow
           </button>
           <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
-            Play as CEO
+            Walk the office
           </button>
           <button className={building ? 'on' : ''} onClick={() => onView({ mode: 'build' })}>
             Build
@@ -903,8 +922,8 @@ export function World({
         </div>
         <span className="hint">
           {playing
-            ? 'Walk up to anyone and press Z'
-            : 'Scroll to zoom · drag to pan · click a room · P to play'}
+            ? 'Walk up to anyone and press Enter'
+            : 'Scroll to zoom · drag to pan · click a room · P to walk'}
         </span>
         <button onClick={onCyclePalette} title="Change palette">
           Palette · {palette.name}

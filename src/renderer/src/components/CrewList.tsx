@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentSnapshot } from '../../../shared/types'
+import { CEO_ID, type AgentInfo, type AgentSnapshot, type AwayState } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
@@ -25,7 +25,7 @@ function Row({
   return (
     <button
       data-agent={agent.id}
-      className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''}`}
+      className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''} ${agent.id === CEO_ID ? 'ceo-row' : ''}`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       title={`${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
@@ -36,7 +36,12 @@ function Row({
         <span className="crew-status">
           <span className="dot" />
           {STATUS_LABEL[agent.status]}
-          {!sub && <span className="crew-team"> · {agent.team}</span>}
+          {!sub && (
+            <span className="crew-team">
+              {' '}
+              · {agent.id === CEO_ID ? 'runs the crew' : agent.team}
+            </span>
+          )}
         </span>
         {agent.status !== 'idle' && activity && <span className="crew-activity">{activity}</span>}
       </span>
@@ -54,23 +59,27 @@ interface Props {
   agents: AgentSnapshot[]
   selectedId: string | null
   palette: Palette
+  away: AwayState
   // A click selects; a double-click also points the camera at that character.
   onSelect: (id: string, followId?: string) => void
   onAdd: () => void
   onImport: () => void
+  // Whether the Owner is walking the office, and the switch for it.
   playing: boolean
-  onCeo: () => void
+  onWalk: () => void
 }
 
+// The roster: you (the Owner) first, then the CEO, then the managers with their staff.
 export function CrewList({
   agents,
   selectedId,
   palette,
+  away,
   onSelect,
   onAdd,
   onImport,
   playing,
-  onCeo
+  onWalk
 }: Props): React.JSX.Element {
   const working = agents.filter((a) => a.agent.running).length
   return (
@@ -88,17 +97,21 @@ export function CrewList({
       </header>
       <div className="crew-list">
         <button
-          className={`crew-row ceo-row ${playing ? 'on' : ''}`}
-          onClick={onCeo}
+          className={`crew-row owner-row ${playing ? 'on' : ''}`}
+          onClick={onWalk}
           aria-pressed={playing}
-          title={playing ? 'Stop playing as the CEO' : 'Play as the CEO (P)'}
+          title={
+            playing
+              ? 'Stop walking the office'
+              : 'Walk the office as yourself with the arrow keys (P)'
+          }
         >
-          <Avatar accent={0} look="ceo" color={palette.ceo} crown palette={palette} size={32} />
+          <Avatar accent={0} look="owner" palette={palette} size={32} />
           <span className="crew-meta">
-            <span className="crew-name">CEO · You</span>
+            <span className="crew-name">You · Owner</span>
             <span className="crew-status">
               <span className="dot" />
-              {playing ? 'On the floor' : 'Overseeing'}
+              {playing ? 'Walking the office' : away.on ? 'Away' : 'In the office'}
             </span>
           </span>
         </button>

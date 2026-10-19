@@ -47,10 +47,30 @@ export function BriefingPanel({ briefing, palette, tabs }: Props): React.JSX.Ele
       <div className="feed">
         {!briefing && (
           <p className="hint">
-            Everyone gathers in the Briefing room and reports what they did, what&apos;s in progress
-            and what they need from you. Idle agents write their own update; busy ones report their
-            current task.
+            Everyone gathers in the Briefing room. Each manager reports what they did, what&apos;s
+            in progress and what they need from you; then your CEO sums it all up. Busy managers
+            report their current task.
           </p>
+        )}
+        {briefing?.headline && (
+          <div className={`briefing-update headline ${briefing.headline.status}`}>
+            <div className="briefing-who">
+              <Avatar accent={0} look="ceo" palette={palette} size={28} />
+              <span className="crew-name">{briefing.headline.name}</span>
+              <span className="briefing-status">
+                {briefing.headline.status === 'done'
+                  ? 'Summary for you'
+                  : briefing.headline.status === 'speaking'
+                    ? 'Summing up…'
+                    : 'Listening'}
+              </span>
+            </div>
+            {briefing.headline.text && (
+              <div className="prose">
+                <Markdown remarkPlugins={[remarkGfm]}>{briefing.headline.text}</Markdown>
+              </div>
+            )}
+          </div>
         )}
         {briefing?.updates.map((u) => (
           <div key={u.agentId} className={`briefing-update ${u.status}`}>

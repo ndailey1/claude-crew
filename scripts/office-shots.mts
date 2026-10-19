@@ -1,5 +1,5 @@
 // Screenshots of the office floor plan: Map view at 1440×900 and 2560×1440 with the default
-// five managers and with nine managers and their staff, plus Follow, Play as CEO walking
+// five managers and with nine managers and their staff, plus Follow, walking the office as the Owner
 // through doors, and Build mode. Also checks that every station and desk can be walked to
 // from the lobby, and prints the map zoom (world pixels → CSS pixels) for each size.
 // Runs against a throwaway userData, with the window moved off-screen; no agent tasks run:
@@ -205,9 +205,9 @@ await page.click('.seg button:text-is("Follow")')
 await page.waitForTimeout(3000)
 await capture('follow')
 
-// Play as CEO: walk out of the CEO office along a real path to the hangout and on to an
+// Walk the office: the Owner walks out of the CEO office along a real path to the hangout and on to an
 // office, through doors, holding the arrow keys like a player would.
-await page.click('.seg button:text-is("Play as CEO")')
+await page.click('.seg button:text-is("Walk the office")')
 await page.waitForTimeout(1500)
 // Walks the CEO up to `steps` tiles toward the middle of a room with arrow-key events (one
 // key press per tile, released as soon as the step starts), routing around anyone standing
@@ -238,18 +238,18 @@ const walk = (room: string, steps: number): Promise<number> =>
       return path.slice(1)
     }
     for (let n = 0; n < ${steps}; n++) {
-      const c = w.ceo
+      const c = w.owner
       const path = route(c)
       if (!path.length) return c.x === gx && c.y === gy ? 0 : -1
       const [nx, ny] = path[0]
-      const k = nx > c.x ? 'ArrowRight' : nx < c.x ? 'ArrowLeft' : ny > c.y ? 'ArrowDown' : 'ArrowUp'
+      const k = nx > c.x ? 'd' : nx < c.x ? 'a' : ny > c.y ? 's' : 'w'
       key('keydown', k)
       let t = 0
       while ((c.nx !== nx || c.ny !== ny) && t++ < 60) await frame()
       key('keyup', k)
       while ((c.x !== c.nx || c.y !== c.ny) && t++ < 120) await frame()
     }
-    return route(w.ceo).length
+    return route(w.owner).length
   })()`)
 await walk('hangout', 6)
 await capture('play-1')

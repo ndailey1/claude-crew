@@ -18,6 +18,8 @@ export type ToolIcon =
   | 'claim'
   | 'release'
   | 'board'
+  | 'crew'
+  | 'delegate'
   | 'tool'
 
 export interface Described {
@@ -32,7 +34,7 @@ export interface Described {
 
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
-function firstLine(text: string, max = 120): string {
+export function firstLine(text: string, max = 120): string {
   const line =
     text
       .split('\n')
@@ -166,6 +168,13 @@ export function describe(
       const to = str('name') || 'a teammate'
       const text = firstLine(str('text'), 300)
       return said('message', ['message', 'messaging', 'messaged'], text ? `${to}: ${text}` : to)
+    }
+    case 'mcp__crew__list_crew':
+      return said('crew', ['check', 'checking', 'checked'], "who's free on the crew")
+    case 'mcp__crew__delegate': {
+      const to = str('manager') || 'a manager'
+      const job = firstLine(str('task'), 120)
+      return said('delegate', ['hand', 'handing', 'handed'], `${to} a task${job ? `: ${job}` : ''}`)
     }
   }
   // Anything else by its own name: "mcp__github__create_issue" is "create issue (github)".

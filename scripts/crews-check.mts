@@ -1,5 +1,6 @@
 // Saved crews, end to end and without any Claude calls (repo analysis is stubbed with a fixed
-// proposal): an old single-crew userData upgrades in place; importing project A and then
+// proposal): an old single-crew userData upgrades in place (and gets its CEO agent, with the
+// rest of its roster untouched); importing project A and then
 // project B as new crews keeps each crew's roster, staff, settings, sessions, layout and board;
 // switching back finds them as they were, after a restart too; ids stay unique across crews;
 // removing a saved crew keeps its worktrees (and clean-up finds them); a switch cut short by a
@@ -211,8 +212,11 @@ const shot = (page: Page, name: string): Promise<unknown> =>
   page.screenshot({ path: join(shots, `${name}.png`) })
 const pickerName = async (page: Page): Promise<string> =>
   (await page.locator('.crew-switch-name').textContent()) ?? ''
+// The managers and staff, without the Owner's and the CEO's rows.
 const rosterNames = (page: Page): Promise<string[]> =>
-  page.locator('.crew-row:not(.ceo-row) .crew-name').allTextContents()
+  page.locator('.crew-row:not(.ceo-row):not(.owner-row) .crew-name').allTextContents()
+// A stored roster without the CEO the app adds to every crew.
+const withoutCeo = (roster: { id: string }[]): unknown[] => roster.filter((a) => a.id !== 'ceo')
 
 async function importRepo(app: ElectronApplication, page: Page, repo: string): Promise<void> {
   await app.evaluate((_, repo) => {
@@ -338,7 +342,17 @@ check(
 )
 check('upgrade: named "My crew"', index1.crews[0].name === 'My crew')
 check('upgrade: picker shows it', (await pickerName(page)) === 'My crew')
-check('upgrade: roster file untouched', same(readJson(join(userData, 'crew.json')), oldCrew))
+const upgraded = readJson(join(userData, 'crew.json'))
+check('upgrade: roster file keeps the old agents', same(withoutCeo(upgraded), oldCrew), upgraded)
+check(
+  'upgrade: a CEO agent is added first',
+  upgraded[0]?.id === 'ceo' && upgraded[0]?.model === 'sonnet' && upgraded.length === 3,
+  upgraded[0]
+)
+check(
+  "upgrade: legacy queued task counts as the Owner's",
+  agentOf(await snap(page), 'Eng')?.agent.queued === 1
+)
 check(
   'upgrade: files stay in place',
   same(
@@ -359,7 +373,7 @@ await page.keyboard.press('Escape')
 
 // ---- 2. Import project A as a new crew ----
 await importRepo(app, page, alpha)
-const alphaRoot = (await snap(page)).agents[0]?.settings.repo
+const alphaRoot = agentOf(await snap(page), 'Ada')?.settings.repo
 const index2 = readJson(join(userData, 'crews.json'))
 const alphaId: string = index2.active
 check('new crew A: active', alphaId !== oldId && index2.crews.length === 2, index2)
@@ -371,8 +385,13 @@ check(
 )
 check(
   'new crew A: old crew saved',
-  same(readJson(join(userData, 'crews', oldId, 'crew.json')), oldCrew) &&
+  same(withoutCeo(readJson(join(userData, 'crews', oldId, 'crew.json'))), oldCrew) &&
     readJson(join(userData, 'crews', oldId, 'sessions.json')).engineer.sessionId === 'sess-old'
+)
+check(
+  'new crew A: has its own CEO',
+  agentOf(await snap(page), 'CEO')?.agent.id === 'ceo' &&
+    (await page.locator('.crew-row.ceo-row').count()) === 1
 )
 check(
   'new crew A: worktrees',
@@ -423,7 +442,7 @@ check(
   'new crew B: ids unique across crews',
   same(
     betaSnap.agents.map((a) => a.agent.id),
-    ['ada-2', 'cy']
+    ['ceo', 'ada-2', 'cy']
   ),
   betaSnap.agents.map((a) => a.agent.id)
 )

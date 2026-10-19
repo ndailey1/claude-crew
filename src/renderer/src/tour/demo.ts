@@ -13,15 +13,16 @@ export const COLOURS: { name: string; css: string }[] = [
   { name: 'pink', css: '#e85b9b' }
 ]
 
-// The fixed task, filled in with the user's answers. The user reads it and presses Send.
-export function demoTask(a: DemoAnswers): string {
+// The Owner's fixed request to the CEO, filled in with the user's answers. The user reads it
+// and presses Send; the CEO hands it to the Web Designer.
+export function ownerRequest(a: DemoAnswers): string {
   const bio = a.bio.trim()
   const end = /[.!?]$/.test(bio) ? '' : '.'
   return [
-    `Make a one-page personal website for ${a.name} and save it as index.html in your folder.`,
+    `Please have the Web Designer make a one-page personal website for ${a.name} and save it as index.html in their folder.`,
     bio
-      ? `Show "${a.name}" as a big heading, then this short bio: "${bio}${end}"`
-      : `Show "${a.name}" as a big heading, then a friendly one-line welcome.`,
+      ? `It should show "${a.name}" as a big heading, then this short bio: "${bio}${end}"`
+      : `It should show "${a.name}" as a big heading, then a friendly one-line welcome.`,
     `Use ${a.colour} as the main colour, and keep it simple, friendly and easy to read on a phone or a laptop.`
   ].join(' ')
 }
@@ -29,10 +30,18 @@ export function demoTask(a: DemoAnswers): string {
 export const commitMessage = (a: DemoAnswers | null): string =>
   a?.name ? `Add ${a.name}'s first website` : 'Add my first website'
 
-// What the tour knows about the demo task while it runs.
+// What the tour knows about the demo while it runs: the Owner's request to the CEO, the task
+// the CEO handed to the Web Designer, and how it ended.
 export interface DemoWatch {
+  // The CEO has taken the Owner's request.
+  sent: boolean
+  // The CEO's turn is over (whether or not it delegated).
+  ceoDone: boolean
+  // The CEO handed the task over (it may still be queued behind the Designer's other work).
+  delegated: boolean
+  // The Web Designer has started the delegated task.
   started: boolean
-  // Waiting for the CEO's approval.
+  // Waiting for the Owner's approval.
   pending: boolean
   // Set once the task ended and the result was checked.
   outcome: 'ok' | FailReason | null
@@ -53,14 +62,17 @@ export type FailReason =
   | 'denied'
   | 'away'
   | 'stopped'
+  | 'nodelegate'
   | 'nosite'
   | 'other'
 
 export interface Failure {
   reason: FailReason
   detail?: string
-  // Went wrong before the task was sent (sign-in check, setting up the folder).
+  // Went wrong before the request was sent (sign-in check, setting up the folder).
   before?: boolean
+  // Whose turn went wrong: the CEO's own, or the Web Designer's.
+  stage?: 'ceo' | 'designer'
 }
 
 const firstLine = (s = ''): string =>
@@ -95,8 +107,8 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
     'Your Claude plan has reached its usage limit for now, so the job was stopped.\n' +
     'Wait a little while, then click Try again.',
   budget: () =>
-    'The Web Designer used up the small budget I gave them before finishing. Click Try ' +
-    'again for a fresh start.',
+    'The small budget set for this job ran out before it was finished. Click Try again for a ' +
+    'fresh start.',
   denied: () =>
     "You said no, so the file wasn't saved. That's the safety switch working!\n" +
     'Click Try again and choose Allow this time.',
@@ -104,6 +116,9 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
     'Away mode is on, so the request was turned down automatically while nobody was ' +
     'watching. Switch Away off at the top, then click Try again.',
   stopped: () => 'The job was stopped before it finished. Click Try again to start over.',
+  nodelegate: () =>
+    "Hmm, I didn't manage to hand that to the Web Designer. AI teammates sometimes misread a " +
+    "request; click Try again and I'll have another go.",
   nosite: () =>
     "The Web Designer finished, but the website file isn't there. AI teammates sometimes " +
     'misread a task; click Try again to give it another go.',
@@ -113,11 +128,13 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
 }
 
 // Why a finished demo task didn't produce the website. `entries` are the log entries from the
-// task on; `fresh` says whether index.html was written during this task.
+// task on; `fresh` says whether index.html was written during this task. For the CEO's own
+// turn ('ceo'), the question is only whether it ended well without handing the work over.
 export function classify(
   entries: LogEntry[],
   fresh: boolean,
-  rateLimit: RateLimit | null
+  rateLimit: RateLimit | null,
+  stage: 'ceo' | 'designer' = 'designer'
 ): 'ok' | Failure {
   const result = [...entries]
     .reverse()
@@ -132,25 +149,26 @@ export function classify(
     (e): e is Extract<LogEntry, { kind: 'permission' }> =>
       e.kind === 'permission' && e.decision === 'deny'
   )
-  if (GIT_BASH.test(said)) return { reason: 'git' }
+  if (GIT_BASH.test(said)) return { reason: 'git', stage }
   if (/not logged in|\/login|invalid api key|authenticat|oauth token/i.test(said))
-    return { reason: 'signin' }
-  if (denials.some((d) => d.by === 'CEO away')) return { reason: 'away' }
-  if (denials.length) return { reason: 'denied' }
+    return { reason: 'signin', stage }
+  if (denials.some((d) => d.by === 'Owner away')) return { reason: 'away', stage }
+  if (denials.length) return { reason: 'denied', stage }
   if (entries.some((e) => e.kind === 'error' && e.text === 'Task stopped'))
-    return { reason: 'stopped' }
+    return { reason: 'stopped', stage }
   if (result && !result.result.ok && /^Stopped: reached/.test(result.result.text))
-    return { reason: 'budget' }
+    return { reason: 'budget', stage }
   if (rateLimit?.status === 'rejected' || /usage limit|rate limit|limit reached|quota/i.test(said))
-    return { reason: 'limit' }
+    return { reason: 'limit', stage }
   if (
     /network|ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|socket|connection|offline/i.test(said)
   )
-    return { reason: 'network' }
-  if (result?.result.ok) return { reason: 'nosite' }
+    return { reason: 'network', stage }
+  if (result?.result.ok) return { reason: stage === 'ceo' ? 'nodelegate' : 'nosite', stage }
   const error = [...entries].reverse().find((e) => e.kind === 'error')
   return {
     reason: 'other',
-    detail: error?.kind === 'error' ? error.text : result ? result.result.text : undefined
+    detail: error?.kind === 'error' ? error.text : result ? result.result.text : undefined,
+    stage
   }
 }

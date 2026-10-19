@@ -242,7 +242,7 @@ check(
 )
 check(
   'unmatched request denied while away',
-  recent.some((e) => e.kind === 'permission' && e.decision === 'deny' && e.by === 'CEO away')
+  recent.some((e) => e.kind === 'permission' && e.decision === 'deny' && e.by === 'Owner away')
 )
 check('task still finished', lastResult(ops.log)?.result.ok === true)
 await select('Ops')
@@ -268,7 +268,7 @@ check('Approve now marks it queued', true)
 await page.click('.digest-modal button:has-text("Got it")')
 await settle(['ops'])
 ops = await agentOf('ops')
-const approvedTask = ops.log.findLastIndex((e) => e.kind === 'task' && e.from?.startsWith('CEO'))
+const approvedTask = ops.log.findLastIndex((e) => e.kind === 'task' && e.from?.startsWith('Owner'))
 check('approved step re-queued as a task', approvedTask >= 0)
 check(
   'the approved action ran without asking again',
