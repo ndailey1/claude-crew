@@ -14,7 +14,10 @@ if (!root) throw new Error('Set WALK_TMP to a scratch folder; refusing to use th
 const userData = join(root, 'userData')
 const shots = join(root, 'shots')
 const repo = join(root, 'tiny-site')
-rmSync(userData, { recursive: true, force: true })
+// WALK_FROM=briefing or WALK_FROM=remove resumes a stopped run on its saved crew (earlier steps
+// are skipped).
+const from = process.env.WALK_FROM ?? 'start'
+if (from === 'start') rmSync(userData, { recursive: true, force: true })
 rmSync(repo, { recursive: true, force: true })
 mkdirSync(shots, { recursive: true })
 const mainJs = resolve('out/main/index.js')
@@ -91,154 +94,181 @@ const send = async (text: string): Promise<void> => {
 }
 
 await launch()
-await beat('first-screen')
-
-// 1. A real job through the CEO: needs a question (which style?) and an approval (writing a file).
-await page.click('.crew-row[data-agent="ceo"]')
-await beat('ceo-comms-empty')
-await send(
-  'Please have the Engineer write a short poem about our office into a file called poem.txt. Before they start, they should ask me whether I want a haiku or a limerick.'
-)
-await beat('ceo-asked')
-await waitFor(
-  'CEO to hand the job out',
-  async () =>
-    (await agentOf('engineer')).agent.running || (await agentOf('engineer')).agent.queued
-      ? true
-      : null,
-  120_000
-)
-await beat('ceo-delegating')
-const pending = await waitFor(
-  'a question or approval from the Engineer',
-  async () => (await agentOf('engineer')).permission,
-  240_000
-)
-if (pending) {
-  await page.click('.inbox-chip')
-  await beat(`inbox-${pending.toolName === 'AskUserQuestion' ? 'question' : 'approval'}`)
-  await page.keyboard.press('Escape')
-  await page.click('.crew-row[data-agent="engineer"]')
-  await beat(`engineer-${pending.toolName === 'AskUserQuestion' ? 'question' : 'approval'}-card`)
-  if (pending.toolName === 'AskUserQuestion') {
-    const option = page.locator('.question-option').first()
-    if (await option.count()) await option.click()
-    else await page.evaluate((id) => window.api.respond('engineer', id, 'allow'), pending.id)
-    const approval = await waitFor(
-      'the approval to write the file',
-      async () => {
-        const p = (await agentOf('engineer')).permission
-        return p && p.toolName !== 'AskUserQuestion' ? p : null
-      },
-      180_000
-    )
-    if (approval) {
-      await beat('engineer-approval-card')
-      await page.click('.approval button:has-text("Allow")')
-    }
-  } else {
-    await page.click('.approval button:has-text("Allow")')
+// A digest left from an earlier run comes back on launch; clear it before anything else.
+async function clearDigest(): Promise<void> {
+  if (!(await page.locator('.modal-backdrop').count())) return
+  await page.evaluate(() => window.api.dismissDigest()).catch(() => undefined)
+  await page
+    .waitForSelector('.modal-backdrop', { state: 'detached', timeout: 10_000 })
+    .catch(() => undefined)
+  if (await page.locator('.modal-backdrop').count()) {
+    note('      a box is still open on launch; pressing Escape and clicking outside it')
+    await page.keyboard.press('Escape')
+    await page.mouse.click(5, 450)
   }
 }
-await idle('engineer')
-await page.click('.crew-row[data-agent="ceo"]')
-await waitFor(
-  'the CEO to report back',
-  async () => {
-    const log = (await agentOf('ceo')).log
-    return log.filter((e) => e.kind === 'result').length >= 2 ? true : null
-  },
-  240_000
-)
-await idle('ceo')
-await beat('ceo-reported')
-await page.click('.crew-row[data-agent="engineer"]')
-await beat('engineer-feed-done')
+if (from !== 'start') await beat('relaunch-with-digest')
+await clearDigest()
+if (from === 'start') {
+  await beat('first-screen')
 
-// 2. Away mode: a job while away is held, then the digest explains.
-await page.click('.away-chip, .away-toggle, [class*="away"] button, [class*="away"] input')
-await page.waitForTimeout(500)
-await beat('away-on')
-await page.click('.crew-row[data-agent="ceo"]')
-await send("Have Ops create a file called notes.txt containing today's date.")
-await waitFor(
-  'Ops to be denied or finish while away',
-  async () => {
-    const a = await agentOf('ops')
-    const denied = a.log.some((e) => e.kind === 'permission' && e.decision === 'deny')
-    return denied || (!a.agent.running && a.log.some((e) => e.kind === 'result')) ? true : null
-  },
-  240_000
-)
-await idle('ops')
-await idle('ceo')
-await beat('away-while-away')
-await page.evaluate(() => window.api.setAway(false))
-await page.waitForTimeout(800)
-await beat('away-digest')
-const approveNow = page.locator('button:has-text("Approve now")').first()
-if (await approveNow.count()) {
-  await approveNow.click()
+  // 1. A real job through the CEO: needs a question (which style?) and an approval (writing a file).
+  await page.click('.crew-row[data-agent="ceo"]')
+  await beat('ceo-comms-empty')
+  await send(
+    'Please have the Engineer write a short poem about our office into a file called poem.txt. Before they start, they should ask me whether I want a haiku or a limerick.'
+  )
+  await beat('ceo-asked')
+  await waitFor(
+    'CEO to hand the job out',
+    async () =>
+      (await agentOf('engineer')).agent.running || (await agentOf('engineer')).agent.queued
+        ? true
+        : null,
+    120_000
+  )
+  await beat('ceo-delegating')
+  const pending = await waitFor(
+    'a question or approval from the Engineer',
+    async () => (await agentOf('engineer')).permission,
+    240_000
+  )
+  if (pending) {
+    await page.click('.inbox-chip')
+    await beat(`inbox-${pending.toolName === 'AskUserQuestion' ? 'question' : 'approval'}`)
+    await page.keyboard.press('Escape')
+    await page.click('.crew-row[data-agent="engineer"]')
+    await beat(`engineer-${pending.toolName === 'AskUserQuestion' ? 'question' : 'approval'}-card`)
+    if (pending.toolName === 'AskUserQuestion') {
+      const option = page.locator('.question-option').first()
+      if (await option.count()) await option.click()
+      else await page.evaluate((id) => window.api.respond('engineer', id, 'allow'), pending.id)
+      const approval = await waitFor(
+        'the approval to write the file',
+        async () => {
+          const p = (await agentOf('engineer')).permission
+          return p && p.toolName !== 'AskUserQuestion' ? p : null
+        },
+        180_000
+      )
+      if (approval) {
+        await beat('engineer-approval-card')
+        await page.click('.approval button:has-text("Allow")')
+      }
+    } else {
+      await page.click('.approval button:has-text("Allow")')
+    }
+  }
+  await idle('engineer')
+  await page.click('.crew-row[data-agent="ceo"]')
+  await waitFor(
+    'the CEO to report back',
+    async () => {
+      const log = (await agentOf('ceo')).log
+      return log.filter((e) => e.kind === 'result').length >= 2 ? true : null
+    },
+    240_000
+  )
+  await idle('ceo')
+  await beat('ceo-reported')
+  await page.click('.crew-row[data-agent="engineer"]')
+  await beat('engineer-feed-done')
+
+  // 2. Away mode: a job while away is held, then the digest explains.
+  await page.click('.away-chip, .away-toggle, [class*="away"] button, [class*="away"] input')
+  await page.waitForTimeout(500)
+  await beat('away-on')
+  await page.click('.crew-row[data-agent="ceo"]')
+  await send("Have Ops create a file called notes.txt containing today's date.")
+  await waitFor(
+    'Ops to be denied or finish while away',
+    async () => {
+      const a = await agentOf('ops')
+      const denied = a.log.some((e) => e.kind === 'permission' && e.decision === 'deny')
+      return denied || (!a.agent.running && a.log.some((e) => e.kind === 'result')) ? true : null
+    },
+    240_000
+  )
   await idle('ops')
-  await beat('away-approved-now')
-}
-await page.keyboard.press('Escape')
-
-// 3. Briefing.
-await page.click('.tabs button:has-text("Briefing")')
-await beat('briefing-empty')
-await page.click('button:has-text("Start briefing")')
-await waitFor(
-  'briefing to finish',
-  async () => {
-    const b = (await snap()).briefing
-    return b && b.finishedAt ? true : null
-  },
-  300_000
-)
-await beat('briefing-done')
-
-// 4. A second crew from a throwaway repo (a tiny site), then switch back.
-mkdirSync(repo, { recursive: true })
-writeFileSync(join(repo, 'README.md'), '# Tiny site\n\nA one-page site for the bake sale.\n')
-writeFileSync(
-  join(repo, 'index.html'),
-  '<!doctype html><title>Bake sale</title><h1>Bake sale</h1>\n'
-)
-writeFileSync(join(repo, 'style.css'), 'body { font-family: sans-serif }\n')
-for (const args of [
-  ['init', '-q'],
-  ['add', '-A'],
-  ['-c', 'user.name=Walk', '-c', 'user.email=walk@example.com', 'commit', '-qm', 'Start']
-])
-  execFileSync('git', ['-C', repo, ...args])
-const firstCrew = (await snap()).crews.active
-await page.click('.crew-panel button:has-text("Import")')
-await beat('import-dialog')
-await page.keyboard.press('Escape')
-const proposal = await page
-  .evaluate((r) => window.api.analyzeRepo(r), repo)
-  .catch((err) => {
-    note(`      analyzeRepo failed: ${String(err).slice(0, 160)}`)
-    return null
-  })
-if (proposal) {
-  await page.evaluate(({ proposal, r }) => window.api.importOrg(proposal, r, 'new'), {
-    proposal,
-    r: repo
-  })
-  await page.waitForTimeout(1500)
-  await beat('second-crew')
-  await page
-    .click('.crew-pick, .crew-menu, .brand + button, [aria-label*="crew" i]')
-    .catch(() => undefined)
-  await beat('crew-menu')
+  await idle('ceo')
+  await beat('away-while-away')
+  await page.evaluate(() => window.api.setAway(false))
+  await page.waitForTimeout(800)
+  await beat('away-digest')
+  const approveNow = page.locator('button:has-text("Approve now")').first()
+  if (await approveNow.count()) {
+    await approveNow.click()
+    await idle('ops')
+    await beat('away-approved-now')
+  }
+  // Escape only closes the digest once focus is inside it (a finding); use its button.
   await page.keyboard.press('Escape')
-  await page.evaluate((id) => window.api.crews.switch(id), firstCrew)
-  await page.waitForSelector('.comms-agent')
-  await page.waitForTimeout(1200)
-  await beat('switched-back')
-}
+  const gotIt = page.locator('.modal-backdrop button:has-text("Got it")')
+  if (await gotIt.count()) {
+    note('      finding: Escape did not close the "While you were away" box; clicking Got it')
+    await gotIt.click()
+  }
+} // from === 'start'
+
+if (from !== 'remove') {
+  // 3. Briefing.
+  await clearDigest()
+  await page.click('.tabs button:has-text("Briefing")')
+  await beat('briefing-empty')
+  await page.click('button:has-text("Start briefing")')
+  await waitFor(
+    'briefing to finish',
+    async () => {
+      const b = (await snap()).briefing
+      return b && b.finishedAt ? true : null
+    },
+    300_000
+  )
+  await beat('briefing-done')
+
+  // 4. A second crew from a throwaway repo (a tiny site), then switch back.
+  mkdirSync(repo, { recursive: true })
+  writeFileSync(join(repo, 'README.md'), '# Tiny site\n\nA one-page site for the bake sale.\n')
+  writeFileSync(
+    join(repo, 'index.html'),
+    '<!doctype html><title>Bake sale</title><h1>Bake sale</h1>\n'
+  )
+  writeFileSync(join(repo, 'style.css'), 'body { font-family: sans-serif }\n')
+  for (const args of [
+    ['init', '-q'],
+    ['add', '-A'],
+    ['-c', 'user.name=Walk', '-c', 'user.email=walk@example.com', 'commit', '-qm', 'Start']
+  ])
+    execFileSync('git', ['-C', repo, ...args])
+  const firstCrew = (await snap()).crews.active
+  await page.click('.crew-panel button:has-text("Import")')
+  await beat('import-dialog')
+  await page.keyboard.press('Escape')
+  const proposal = await page
+    .evaluate((r) => window.api.analyzeRepo(r), repo)
+    .catch((err) => {
+      note(`      analyzeRepo failed: ${String(err).slice(0, 160)}`)
+      return null
+    })
+  if (proposal) {
+    await page.evaluate(({ proposal, r }) => window.api.importOrg(proposal, r, 'new'), {
+      proposal,
+      r: repo
+    })
+    await page.waitForTimeout(1500)
+    await beat('second-crew')
+    await page
+      .click('.crew-pick, .crew-menu, .brand + button, [aria-label*="crew" i]')
+      .catch(() => undefined)
+    await beat('crew-menu')
+    await page.keyboard.press('Escape')
+    await page.evaluate((id) => window.api.crews.switch(id), firstCrew)
+    await page.waitForSelector('.crew-row[data-agent="designer"]', { timeout: 120_000 })
+    await page.waitForTimeout(1200)
+    await page.click('.tabs button:has-text("Comms")')
+    await beat('switched-back')
+  }
+} // from !== 'remove'
 
 // 5. Remove a teammate.
 await page.click('.crew-row[data-agent="designer"]')
