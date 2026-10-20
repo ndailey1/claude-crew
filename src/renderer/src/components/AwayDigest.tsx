@@ -3,6 +3,7 @@ import type { AwayItem, AwayState } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
 import { clock, errorText } from './fmt'
+import { useEscape } from './useEscape'
 
 // Top-bar switch. While away: rules still allow, everything else is denied, work keeps going.
 export function AwayToggle({ away }: { away: AwayState }): React.JSX.Element {
@@ -69,10 +70,12 @@ export function AwayDigest({
 }): React.JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
   const digest = away.digest
+  const close = (): void => void window.api.dismissDigest()
+  // Escape closes the box from wherever the focus is, not only from inside it.
+  useEscape(close, !!digest && !away.on)
   if (!digest || away.on) return null
   const of = (kind: AwayItem['kind']): AwayItem[] => digest.items.filter((i) => i.kind === kind)
   const minutes = Math.max(1, Math.round((digest.until - digest.since) / 60000))
-  const close = (): void => void window.api.dismissDigest()
   const approve = (id: string): void => {
     setError(null)
     window.api.approveDenied(id).catch((err) => setError(errorText(err)))
@@ -83,7 +86,8 @@ export function AwayDigest({
         className="modal panel digest-modal"
         role="dialog"
         aria-label="While you were away"
-        onKeyDown={(e) => e.key === 'Escape' && close()}
+        // Keys typed here never reach the map's keyboard shortcuts.
+        onKeyDown={(e) => e.stopPropagation()}
       >
         <header className="panel-head">
           <span>While you were away</span>

@@ -132,14 +132,16 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      // Leaving works from any button too (none of them owns Escape), not from a field or
-      // from something open over the app.
-      if (typingIn(e.target) || overlayOpen()) return
-      if (e.key === 'Escape' || e.key === 'x') {
+      // Escape leaves from anywhere (it types nothing, so a field loses nothing) unless a
+      // dialog or popover over the app has it; X and the keys that close the result never
+      // fire from a field.
+      if (overlayOpen()) return
+      const typing = typingIn(e.target)
+      if (e.key === 'Escape' || (e.key === 'x' && !typing)) {
         e.preventDefault()
         e.stopImmediatePropagation()
         onExit(result)
-      } else if (result && (e.key === 'Enter' || e.key === 'z' || e.key === ' ')) {
+      } else if (result && !typing && (e.key === 'Enter' || e.key === 'z' || e.key === ' ')) {
         e.preventDefault()
         e.stopImmediatePropagation()
         onExit(result)

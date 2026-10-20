@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CommandOutput, OrphanItem, ReviewInfo } from '../../../shared/types'
 import { errorText } from './fmt'
+import { useEscape } from './useEscape'
 
 const MAX_DIFF_LINES = 4000
 
@@ -291,7 +292,9 @@ export function ReviewPanel({
   initialMessage?: string
 }): React.JSX.Element {
   const [tab, setTab] = useState<'review' | 'cleanup'>(hasRepo ? 'review' : 'cleanup')
-  // The dialog holds the focus while open (so Escape reaches it), and gives it back after.
+  // Escape closes it from wherever the focus is; the dialog holds the focus while open (so
+  // keys typed go nowhere else) and gives it back after.
+  useEscape(onClose)
   const dialog = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
@@ -307,11 +310,8 @@ export function ReviewPanel({
         role="dialog"
         aria-label="Review and land"
         tabIndex={-1}
-        onKeyDown={(e) => {
-          // Keys typed here never reach the map's keyboard shortcuts.
-          e.stopPropagation()
-          if (e.key === 'Escape') onClose()
-        }}
+        // Keys typed here never reach the map's keyboard shortcuts.
+        onKeyDown={(e) => e.stopPropagation()}
       >
         <header className="panel-head">
           <span className="tabs">

@@ -1,9 +1,10 @@
 // Keys on the map, without any Claude calls: the arrows and W A S D walk the Owner; Enter and
 // Space talk to whoever is in front of you; a map menu answers keys only when the focus is on
 // the page or the map, never a focused button elsewhere (Enter on "Deny" denies, it never also
-// says YES), a popover (Escape closes it, it never also says NO), Build mode, or the composer
-// while a game is on; the request's line stays in the text box while its YES/NO is up; Escape
-// in the tour asks first and is the field's while typing. The pending request is faked through
+// says YES), a popover or the away box (Escape closes it, it never also says NO), Build mode, or
+// the composer while a game is on (Escape still leaves the game; X and the rest stay typed); the
+// request's line stays in the text box while its YES/NO is up; Escape in the tour asks first and
+// is the field's while typing. The pending request is faked through
 // the main process (no agent runs), and every decision the app sends is recorded there.
 // Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> npx tsx scripts/keys-check.mts
@@ -181,18 +182,23 @@ await page.waitForTimeout(300)
 check('Escape leaves the request form', !(await has('.gb-request')))
 await page.click('.tabs button:text-is("Comms")')
 
-// ---- A game: the composer keeps its keys, and there is a mouse way out ----
-await faceCeo()
-await page.waitForTimeout(400)
-await page.keyboard.press('Enter')
-await page.waitForTimeout(300)
-await page.keyboard.press('ArrowDown')
-await page.keyboard.press('ArrowDown')
-await page.waitForTimeout(150)
-await page.keyboard.press('Enter')
-await page.waitForTimeout(300)
-await page.keyboard.press('Enter')
-await page.waitForTimeout(500)
+// ---- A game: the composer keeps its keys, Escape leaves, and there is a mouse way out ----
+// Talk to the CEO, "Play a game", first game.
+const startGame = async (): Promise<void> => {
+  await blur()
+  await faceCeo()
+  await page.waitForTimeout(400)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.waitForTimeout(150)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(500)
+}
+await startGame()
 check('A game opens from the talk menu', await has('.game-overlay'))
 check('The game takes the focus', (await focused()) === 'div.game-overlay')
 await page.click('.composer textarea')
@@ -202,9 +208,15 @@ const draft = await page.inputValue('.composer textarea')
 check('Typing in the composer during a game keeps every character', draft === 'was dz x', draft)
 check('The game stays open while typing', await has('.game-overlay'))
 await page.keyboard.press('Escape')
-await page.waitForTimeout(300)
-check('Escape in the composer does not quit the game', await has('.game-overlay'))
+await page.waitForTimeout(400)
+check(
+  'Escape in the composer leaves the game and keeps the text',
+  !(await has('.game-overlay')) && (await page.inputValue('.composer textarea')) === 'was dz x',
+  await page.inputValue('.composer textarea')
+)
 await page.fill('.composer textarea', '')
+await startGame()
+check('A second game opens', await has('.game-overlay'))
 await page.click('.game-overlay .game-quit')
 await page.waitForTimeout(400)
 check('"Esc to leave" quits the game with the mouse', !(await has('.game-overlay')))
@@ -315,6 +327,47 @@ check(
   !(await has('.settings-pop')) && ds.length === 1,
   JSON.stringify(ds)
 )
+// A "While you were away" box over the app: Escape closes it from wherever the focus is, and
+// the request under it is untouched.
+await app.evaluate(({ BrowserWindow, ipcMain }) => {
+  const g = globalThis as unknown as { __dismissed: number }
+  g.__dismissed = 0
+  ipcMain.removeHandler('crew:dismissDigest')
+  ipcMain.handle('crew:dismissDigest', () => {
+    g.__dismissed++
+  })
+  const now = Date.now()
+  BrowserWindow.getAllWindows()[0].webContents.send('crew:event', {
+    type: 'away',
+    away: {
+      on: false,
+      since: null,
+      items: [],
+      digest: { since: now - 600_000, until: now, items: [], headline: null }
+    }
+  })
+})
+await page.waitForSelector('.digest-modal')
+await blur()
+await page.keyboard.press('Escape')
+await page.waitForTimeout(300)
+const dismissed = await app.evaluate(
+  () => (globalThis as unknown as { __dismissed: number }).__dismissed
+)
+ds = await decisions()
+check(
+  'Escape closes the away box from the page and decides nothing',
+  dismissed === 1 && ds.length === 1,
+  `dismissed ${dismissed}, ${JSON.stringify(ds)}`
+)
+await app.evaluate(({ BrowserWindow }) => {
+  BrowserWindow.getAllWindows()[0].webContents.send('crew:event', {
+    type: 'away',
+    away: { on: false, since: null, items: [], digest: null }
+  })
+})
+await page.waitForTimeout(300)
+check('The away box is gone', !(await has('.digest-modal')))
 // Enter on the Deny button in Comms.
 await page.click(`.crew-row[data-agent="${asker.id}"]`)
 await page.waitForSelector('.approval button.danger')
