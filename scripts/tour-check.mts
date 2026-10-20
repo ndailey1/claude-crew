@@ -492,10 +492,14 @@ async function fail(): Promise<void> {
   await read('approvals')
   await page.keyboard.press('z')
   await read('config')
+  // Escape asks first; Enter on the prompt's first choice leaves.
   await page.keyboard.press('Escape')
+  await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
+  check('Escape asks before leaving', (await current()) === 'config')
+  await page.keyboard.press('Enter')
   await page.waitForSelector('.tour-layer', { state: 'detached' })
   let t = tourFile()
-  check('Escape skips and remembers the step', t.done && t.step === 'config', JSON.stringify(t))
+  check('Leaving remembers the step', t.done && t.step === 'config', JSON.stringify(t))
 
   await page.click('button[aria-label="Settings"]')
   await page.click('.settings-pop button:text-is("Resume where I left off")')

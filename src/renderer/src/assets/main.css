@@ -543,6 +543,11 @@ textarea:focus {
     0 0 0 1px var(--border-hi),
     0 0 40px rgba(0, 0, 0, 0.6);
 }
+/* Focused while walking or playing, so the keys are the map's; no ring on the screen. */
+.cam-screen:focus,
+.game-overlay:focus {
+  outline: none;
+}
 .cam-canvas {
   display: block;
   image-rendering: pixelated;
@@ -1230,6 +1235,16 @@ textarea:focus {
   font: 8px var(--pixel);
   color: var(--accent);
   text-transform: uppercase;
+}
+/* The mouse's way out of a game. */
+.game-quit {
+  all: unset;
+  cursor: pointer;
+  color: var(--muted);
+  text-decoration: underline;
+}
+.game-quit:hover {
+  color: var(--text);
 }
 /* Sized in JS to whole device pixels per game pixel; the border sits outside that. */
 .game-canvas {
