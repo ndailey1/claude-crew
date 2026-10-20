@@ -3,9 +3,9 @@ import type { PermissionDecision, PermissionRequest, RuleSuggestion } from '../.
 import { describeRule } from '../../../shared/rules'
 
 const HINT: Record<string, string> = {
-  Bash: 'Command prefix',
-  Edit: 'Path glob in the workdir',
-  WebFetch: 'Domain'
+  Bash: 'Commands that start with…',
+  Edit: 'Files under… (empty = any file in their folder)',
+  WebFetch: 'Websites at…'
 }
 
 // "Always allow…" in the approval card: allow now and offer to save a standing rule.
@@ -32,7 +32,7 @@ export function AlwaysAllow({
         value={match}
         onChange={(e) => setMatch(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && onDecide('always', rule)}
-        placeholder={HINT[suggested.tool] ?? 'Input prefix (empty = any use)'}
+        placeholder={HINT[suggested.tool] ?? 'Allow when its input starts with… (empty = always)'}
       />
       <div className="approval-actions">
         <button className="primary" onClick={() => onDecide('always', rule)}>

@@ -226,8 +226,8 @@ async function importRepo(app: ElectronApplication, page: Page, repo: string): P
     ;(globalThis as { nextRepo?: string }).nextRepo = repo
   }, repo)
   await page.click('.head-actions button:has-text("Import")')
-  await page.click('.import-modal button:has-text("Choose repo")')
-  await page.click('.import-modal button:has-text("Analyze repo")')
+  await page.click('.import-modal button:has-text("Choose folder")')
+  await page.click('.import-modal button:has-text("Read the folder")')
   await page.waitForSelector('.import-card')
   await page.check('.import-mode label:has-text("Start a new crew") input')
   await shot(page, `import-${repo.split('/').pop()}`)

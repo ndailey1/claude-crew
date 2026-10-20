@@ -41,9 +41,10 @@ await page.click('.choice-grid button:has-text("Terse")')
 if (haiku) await page.selectOption('.config-card:has-text("Model") select', haiku)
 await page.check('.check-list label:has-text("Shell commands") input')
 await page.screenshot({ path: `${shots}/11-config-edit.png` })
-await page.click('.config-foot button:has-text("Save")')
-await page.waitForSelector('.config-foot .saved')
-console.log('[c2] save status:', await page.locator('.config-foot .saved').innerText())
+// Every card saves by itself: clicks at once, typed text a moment after typing stops.
+await page.waitForSelector('.config-card:has-text("Access") .config-status.saved')
+await page.waitForTimeout(1500)
+console.log('[c2] saved by itself')
 
 const userData = await app.evaluate(({ app }) => app.getPath('userData'))
 const stored = JSON.parse(readFileSync(join(userData, 'crew.json'), 'utf8')).find(

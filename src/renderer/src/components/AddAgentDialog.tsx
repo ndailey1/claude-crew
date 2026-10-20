@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { TEAMS, type TeamId } from '../../../shared/types'
+import { errorText } from './fmt'
 import { Modal } from './Modal'
 
 interface Props {
@@ -22,7 +23,7 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
       const id = await window.api.addAgent({ name, role, team, instructions })
       onCreated(id)
     } catch (err) {
-      setError((err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, ''))
+      setError(errorText(err))
       setPending(false)
     }
   }
@@ -74,12 +75,13 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
               rows={4}
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="What this agent is responsible for and how it should work"
+              placeholder="What this teammate is responsible for and how it should work"
             />
           </label>
           {error && <div className="composer-error">{error}</div>}
           <p className="hint">
-            It gets its own working folder; point it at a repo later in Config → Workspace.
+            It gets a folder of its own; you can connect it to a code folder later in Config →
+            Advanced.
           </p>
         </div>
         <footer className="panel-foot">

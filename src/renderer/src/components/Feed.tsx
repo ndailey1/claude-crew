@@ -3,7 +3,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { LogEntry } from '../../../shared/types'
 import { cap, describe, inputOf, type Described, type ToolIcon } from './describe'
-import { COST_HINT, usd } from './fmt'
+import { COST_HINT, work } from './fmt'
 import { toolName } from './status'
 
 type ToolUse = Extract<LogEntry, { kind: 'tool_use' }>
@@ -92,9 +92,11 @@ interface Props {
   details: boolean
   // What to say while there is nothing to show yet.
   empty?: string
+  // Requests waiting behind the current task; they only reach the log once they start.
+  queued?: number
 }
 
-export function Feed({ log, name, workdir, details, empty }: Props): React.JSX.Element {
+export function Feed({ log, name, workdir, details, empty, queued = 0 }: Props): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
   const atBottom = useRef(true)
@@ -109,7 +111,7 @@ export function Feed({ log, name, workdir, details, empty }: Props): React.JSX.E
     if (!atBottom.current) return
     endRef.current?.scrollIntoView({ behavior: first.current ? 'auto' : 'smooth', block: 'end' })
     first.current = false
-  }, [log.length])
+  }, [log.length, queued])
 
   if (log.length === 0) {
     return (
@@ -192,11 +194,12 @@ export function Feed({ log, name, workdir, details, empty }: Props): React.JSX.E
               <div key={i} className={`entry result ${e.result.ok ? 'ok' : 'fail'}`}>
                 <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
                 <span className="mono">
-                  {(e.result.durationMs / 1000).toFixed(1)}s · {e.result.turns} turns
+                  {(e.result.durationMs / 1000).toFixed(1)}s
+                  {details && ` · ${e.result.turns} turn${e.result.turns === 1 ? '' : 's'}`}
                   {e.result.usage && (
                     <>
                       {' · '}
-                      <span title={COST_HINT}>{usd(e.result.usage.costUsd)}</span>
+                      <span title={COST_HINT}>{work(e.result.usage.costUsd)}</span>
                     </>
                   )}
                 </span>
@@ -216,6 +219,12 @@ export function Feed({ log, name, workdir, details, empty }: Props): React.JSX.E
             )
         }
       })}
+      {queued > 0 && (
+        <div className="entry note queued">
+          Queued · {queued === 1 ? 'one request is' : `${queued} requests are`} waiting for{' '}
+          {name === 'CEO' ? 'the CEO' : name} to finish
+        </div>
+      )}
       <div ref={endRef} />
     </div>
   )

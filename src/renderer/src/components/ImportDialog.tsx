@@ -7,16 +7,23 @@ import {
   type ProposedManager,
   type TeamId
 } from '../../../shared/types'
+import { errorText as message } from './fmt'
 import { Modal } from './Modal'
 
 type Step = 'pick' | 'analyzing' | 'review' | 'creating'
 
-const message = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, '')
-
-// What to do next for the refusals the main process knows about.
-function nextStep(error: string): string | null {
-  if (/no commits yet/i.test(error)) return 'Make a first commit in the repo, then try again.'
+// The refusals the main process knows about, in plain words (the raw error is the tooltip).
+function plain(error: string): string | null {
+  if (/no commits yet/i.test(error))
+    return (
+      'This folder uses git, but nothing has been saved in it yet. Save a first checkpoint ' +
+      'there (in git terms: make a commit), then try again.'
+    )
+  if (/not inside a git repository/i.test(error))
+    return (
+      "That folder doesn't use git yet, so there's nothing for Import to read. Pick a folder " +
+      'that does (most code projects), or ask whoever set the project up.'
+    )
   return null
 }
 
@@ -76,7 +83,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
       p ? { ...p, managers: p.managers.map((m, j) => (j === i ? { ...m, ...patch } : m)) } : p
     )
 
-  const help = error ? nextStep(error) : null
+  const help = error ? plain(error) : null
 
   return (
     <Modal
@@ -93,9 +100,9 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
       <header className="panel-head">
         <span>Import project</span>
         <span className="muted">
-          {step === 'pick' && '1 · Choose a repo'}
-          {step === 'analyzing' && '2 · Analyzing'}
-          {(step === 'review' || step === 'creating') && '3 · Review the org'}
+          {step === 'pick' && '1 · Choose a folder'}
+          {step === 'analyzing' && '2 · Reading it'}
+          {(step === 'review' || step === 'creating') && '3 · Review the crew'}
         </span>
       </header>
 
@@ -103,17 +110,19 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
         {step === 'pick' && (
           <>
             <p>
-              Pick a git repository. Claude explores it read-only and proposes an org chart:
-              departments, managers who each own part of the codebase, and their staff. You can edit
-              everything before anyone is hired.
+              Pick a folder with code that already uses git (most projects do). Claude reads it
+              without changing anything and suggests a crew: departments, managers who each own part
+              of the code, and their staff. You can edit everything before anyone is hired.
             </p>
             <div className="row-actions">
-              <button onClick={() => void pick()}>{repo ? 'Change repo…' : 'Choose repo…'}</button>
+              <button onClick={() => void pick()}>
+                {repo ? 'Change folder…' : 'Choose folder…'}
+              </button>
               {repo && <span className="mono">{repo}</span>}
             </div>
             <p className="hint">
-              Uses one read-only analysis session. Every manager gets its own git worktree of this
-              repo on a crew/&lt;name&gt; branch.
+              Claude reads the folder once. Each manager then gets a working copy of it (in git
+              terms: a worktree on a crew/… branch), so they can&apos;t overwrite each other.
             </p>
           </>
         )}
@@ -122,7 +131,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
           <div className="import-progress">
             <div className="import-spinner" />
             <div>
-              <div>Studying {repo?.split('/').pop()}…</div>
+              <div>Reading {repo?.split('/').pop()}…</div>
               <div className="mono muted">{activity || 'Starting…'}</div>
             </div>
           </div>
@@ -195,7 +204,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
                         .filter(Boolean)
                     })
                   }}
-                  placeholder="Owned paths, comma separated"
+                  placeholder="Folders and files they own, comma separated"
                 />
                 <details>
                   <summary className="muted">Instructions</summary>
@@ -261,9 +270,8 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
       </div>
 
       {error && (
-        <div className="import-error" role="alert">
-          {error}
-          {help && <span className="hint">{help}</span>}
+        <div className="import-error" role="alert" title={error}>
+          {help ?? error}
         </div>
       )}
 
@@ -274,7 +282,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
               void window.api.cancelAnalysis()
             }}
           >
-            Cancel analysis
+            Stop reading
           </button>
         ) : (
           <button onClick={onClose} disabled={step === 'creating'}>
@@ -283,7 +291,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
         )}
         {step === 'pick' && (
           <button className="primary" disabled={!repo} onClick={() => void analyze()}>
-            Analyze repo
+            Read the folder
           </button>
         )}
         {(step === 'review' || step === 'creating') && proposal && (
@@ -293,7 +301,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
             onClick={() => void create()}
           >
             {step === 'creating'
-              ? 'Hiring & creating worktrees…'
+              ? 'Hiring and setting up their folders…'
               : `Hire ${proposal.managers.length} manager${proposal.managers.length === 1 ? '' : 's'}`}
           </button>
         )}

@@ -1,23 +1,22 @@
 import { useState } from 'react'
 import type { ApprovalRule } from '../../../shared/types'
 import { describeRule } from '../../../shared/rules'
+import type { SaveStatus } from './configDraft'
 import { errorText } from './fmt'
-
-const KINDS: { tool: string; label: string; placeholder: string }[] = [
-  { tool: 'Bash', label: 'Shell command', placeholder: 'Command prefix, e.g. npm test' },
-  { tool: 'Edit', label: 'Edit files', placeholder: 'Path glob in the workdir, e.g. src/**' },
-  { tool: 'WebFetch', label: 'Web fetch', placeholder: 'Domain, e.g. docs.python.org' },
-  { tool: 'WebSearch', label: 'Web search', placeholder: 'Leave empty for any search' },
-  { tool: '', label: 'Other tool…', placeholder: 'Input prefix (empty = any use)' }
-]
+import { RULE_KINDS as KINDS, ruleKind } from './rules'
 
 // Standing approvals for one agent, saved as soon as they change.
 export function ApprovalRules({
   agentId,
-  rules
+  rules,
+  mode = 'simple',
+  onStatus
 }: {
   agentId: string
   rules: ApprovalRule[]
+  // 'other': only the form for a tool that isn't one of the usual kinds.
+  mode?: 'simple' | 'other'
+  onStatus?: (status: SaveStatus) => void
 }): React.JSX.Element {
   const [kind, setKind] = useState(KINDS[0])
   const [otherTool, setOtherTool] = useState('')
@@ -28,18 +27,53 @@ export function ApprovalRules({
     setError(null)
     try {
       await window.api.setPolicy(agentId, { rules: next })
+      onStatus?.({ ok: true, text: 'Saved' })
       return true
     } catch (err) {
       setError(errorText(err))
+      onStatus?.({ ok: false, text: 'Not saved' })
       return false
     }
   }
 
   const add = async (): Promise<void> => {
-    const tool = kind.tool || otherTool.trim()
-    if (!tool) return setError('Name the tool, e.g. mcp__github__create_issue')
+    const tool = mode === 'other' ? otherTool.trim() : kind.tool
+    if (!tool) return setError("Type the tool's name first.")
     if (await save([...rules, { id: '', tool, match: match.trim() }])) setMatch('')
   }
+  const onEnter = (e: React.KeyboardEvent): void => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    void add()
+  }
+
+  if (mode === 'other')
+    return (
+      <div className="rules">
+        <div className="rule-add">
+          <input
+            value={otherTool}
+            onChange={(e) => setOtherTool(e.target.value)}
+            onKeyDown={onEnter}
+            placeholder="The tool's exact name"
+          />
+          <input
+            value={match}
+            onChange={(e) => setMatch(e.target.value)}
+            onKeyDown={onEnter}
+            placeholder="Allow when its input starts with… (empty = always)"
+          />
+          <button type="button" onClick={() => void add()}>
+            Add rule
+          </button>
+        </div>
+        {error && <div className="composer-error">{error}</div>}
+        <p className="hint">
+          For a tool that isn&apos;t one of the kinds above, such as one from a connected service.
+          The rule shows up in Approval rules like any other.
+        </p>
+      </div>
+    )
 
   return (
     <div className="rules">
@@ -48,8 +82,9 @@ export function ApprovalRules({
       )}
       {rules.map((r) => (
         <div key={r.id} className="rule-row">
-          <span className="mono rule-tool">{r.tool}</span>
-          <span className="rule-desc">{describeRule(r)}</span>
+          <span className="rule-desc" title={`${ruleKind(r.tool)} (${r.tool})`}>
+            {describeRule(r)}
+          </span>
           <button
             type="button"
             className="link"
@@ -69,21 +104,10 @@ export function ApprovalRules({
             <option key={k.label}>{k.label}</option>
           ))}
         </select>
-        {!kind.tool && (
-          <input
-            value={otherTool}
-            onChange={(e) => setOtherTool(e.target.value)}
-            placeholder="Tool name"
-          />
-        )}
         <input
           value={match}
           onChange={(e) => setMatch(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return
-            e.preventDefault()
-            void add()
-          }}
+          onKeyDown={onEnter}
           placeholder={kind.placeholder}
         />
         <button type="button" onClick={() => void add()}>
@@ -92,8 +116,8 @@ export function ApprovalRules({
       </div>
       {error && <div className="composer-error">{error}</div>}
       <p className="hint">
-        A command rule covers every part of a chained command (each part needs a rule) and never
-        commands that write files with &gt;. Rules also apply while you are away.
+        A rule for commands covers each part of a combined command separately, and never a command
+        that writes to a file with &gt;. Rules also apply while you&apos;re away.
       </p>
     </div>
   )

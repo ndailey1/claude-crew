@@ -21,6 +21,8 @@ interface Props {
   engine: WorldEngine
   layout: OfficeLayout
   onDone: () => void
+  // Whether the draft differs from the saved layout (so leaving Build mode can ask first).
+  onDirty?: (dirty: boolean) => void
 }
 
 const KIND_LABEL: Record<RoomSpec['kind'], string> = {
@@ -33,7 +35,7 @@ const KIND_LABEL: Record<RoomSpec['kind'], string> = {
   hall: 'Hall'
 }
 
-export function BuildEditor({ engine, layout, onDone }: Props): React.JSX.Element {
+export function BuildEditor({ engine, layout, onDone, onDirty }: Props): React.JSX.Element {
   const [draft, setDraft] = useState<OfficeLayout>(layout)
   const [selected, setSelected] = useState<string | null>(null)
   const [invalid, setInvalid] = useState<string | null>(null)
@@ -45,6 +47,11 @@ export function BuildEditor({ engine, layout, onDone }: Props): React.JSX.Elemen
   useEffect(() => {
     draftRef.current = draft
   }, [draft])
+
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
 
   useEffect(() => {
     engine.setBuild({ rooms: draft.rooms, selected, invalid: !!invalid })
@@ -224,10 +231,18 @@ export function BuildEditor({ engine, layout, onDone }: Props): React.JSX.Elemen
       <div className="build-actions">
         <button
           onClick={() => {
+            if (
+              (!layout.auto || dirty) &&
+              !confirm(
+                'Replace your hand-made layout with an automatic one? The office is then ' +
+                  'rearranged by itself whenever the crew changes.'
+              )
+            )
+              return
             void window.api.setLayout(null)
             onDone()
           }}
-          title="Rebuild the HQ from the roster and keep it in sync automatically"
+          title="Rebuild the office from the roster and keep it in sync automatically"
         >
           Auto-arrange
         </button>

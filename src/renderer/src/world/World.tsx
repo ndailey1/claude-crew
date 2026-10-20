@@ -11,6 +11,7 @@ import {
   type PermissionRequest
 } from '../../../shared/types'
 import { activityOf, describe, inputOf, type Described } from '../components/describe'
+import { errorText } from '../components/fmt'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
 import { OWNER_ID, WorldEngine, type View, type WorldAction } from './engine'
@@ -82,7 +83,7 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
     case 'done':
       return `${name} finished the task!`
     case 'failed':
-      return `${name} fainted! The task failed.`
+      return `${name} hit a problem. The task failed.`
     case 'arrive':
       return `${name} joined ${(TEAMS.find((t) => t.id === agent.team)?.name ?? agent.team).toUpperCase()}!`
     case 'leave':
@@ -402,6 +403,12 @@ export function World({
 
   // Build mode edits a draft; everywhere else the office shows the saved layout.
   const building = view.mode === 'build'
+  // Build mode with layout changes not yet saved: leaving asks first.
+  const buildDirty = useRef(false)
+  const leaveBuild = (): boolean =>
+    !building ||
+    !buildDirty.current ||
+    confirm('Leave Build mode? The layout changes you have not saved will be lost.')
   useEffect(() => {
     if (!building) engineRef.current?.setLayout(layout)
   }, [layout, building])
@@ -904,7 +911,12 @@ export function World({
               </div>
             )}
             {building && engine && (
-              <BuildEditor engine={engine} layout={layout} onDone={() => onView({ mode: 'map' })} />
+              <BuildEditor
+                engine={engine}
+                layout={layout}
+                onDone={() => onView({ mode: 'map' })}
+                onDirty={(d) => (buildDirty.current = d)}
+              />
             )}
             {game && (
               <GameOverlay
@@ -932,7 +944,7 @@ export function World({
                     close
                   )
                 } catch (err) {
-                  say(`${talk.name}: ${err instanceof Error ? err.message : String(err)}`, close)
+                  say(`${talk.name}: ${errorText(err)}`, close)
                 }
               }}
             >
@@ -967,6 +979,7 @@ export function World({
           <button
             className={view.mode === 'map' ? 'on' : ''}
             onClick={() => {
+              if (!leaveBuild()) return
               close()
               onView({ mode: 'map' })
             }}
@@ -975,11 +988,14 @@ export function World({
           </button>
           <button
             className={view.mode === 'follow' || view.mode === 'agent' ? 'on' : ''}
-            onClick={() => onView({ mode: 'follow' })}
+            onClick={() => leaveBuild() && onView({ mode: 'follow' })}
           >
             Follow
           </button>
-          <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
+          <button
+            className={playing ? 'on' : ''}
+            onClick={() => leaveBuild() && onView({ mode: 'play' })}
+          >
             Walk the office
           </button>
           <button className={building ? 'on' : ''} onClick={() => onView({ mode: 'build' })}>

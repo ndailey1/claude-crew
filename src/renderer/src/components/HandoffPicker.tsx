@@ -16,7 +16,7 @@ export function HandoffPicker({
   if (!others.length) return null
   return (
     <div className="handoff-pick">
-      <label title="When this task finishes successfully, its final summary goes to another agent as a new task">
+      <label title="When this task is done, its result goes to the teammate you pick here, as their next task">
         Then hand to
         <select
           value={value?.to ?? ''}

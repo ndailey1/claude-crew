@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import type { CrewList } from '../../../shared/types'
+import { errorText as message } from './fmt'
 import { Popover } from './Popover'
-
-const message = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, '')
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -49,6 +47,7 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
           }}
           aria-expanded={open}
           aria-haspopup="dialog"
+          aria-label="Switch crew"
           title={`${active?.name ?? 'Crew'}: switch, rename or remove saved crews`}
         >
           <span className="crew-switch-name">{active?.name ?? 'Crew'}</span>
@@ -132,9 +131,9 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
                             onClick={() => {
                               if (
                                 confirm(
-                                  `Remove the saved crew “${c.name}”? Its managers, sessions, ` +
-                                    'layout and board are deleted. Their worktrees stay on disk ' +
-                                    '(Review → Cleanup can remove them).'
+                                  `Remove the saved crew “${c.name}”? Its teammates, their chats, ` +
+                                    'the office layout and the board are deleted. Any folders ' +
+                                    'they worked in stay on your computer.'
                                 )
                               )
                                 void act(() => window.api.crews.remove(c.id))
@@ -157,7 +156,7 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
           )}
           <p className="hint">
             {working > 0
-              ? 'Switching needs every agent idle. '
+              ? 'Switching needs every teammate to be idle. '
               : 'Switching saves this crew and picks the other up where it left off. '}
             Import a project to start another crew.
           </p>
