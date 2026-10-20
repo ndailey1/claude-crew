@@ -2526,3 +2526,35 @@ textarea:focus {
   flex-shrink: 0;
   white-space: nowrap;
 }
+/* Review: a plain sentence on top, file names in the diff, a gap between changed parts. */
+.review-intro {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.review-diff-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.review-diff .d-name {
+  margin: 8px 0 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+  font: 600 11px var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.review-diff .d-name:first-child {
+  margin-top: 0;
+}
+.review-diff .d-sep {
+  height: 1px;
+  margin: 6px 0;
+  border-top: 1px dashed var(--border);
+}
+/* Room for "Default (Sonnet 5.5)" in the composer's Model picker. */
+.composer-actions .effort-pick select {
+  max-width: 190px;
+}

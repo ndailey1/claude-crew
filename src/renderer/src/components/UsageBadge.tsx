@@ -1,8 +1,8 @@
 import type { AgentInfo, AgentSnapshot, AgentUsage, BudgetCaps } from '../../../shared/types'
 import { COST_HINT, todayUsage, tokens, totalTokens, usd, work } from './fmt'
 
-// Today's work for the agent in Comms, with its last task and any limits. Tokens and turns
-// only show with the feed's details.
+// Today's work for the agent in Comms, with its last task. Tokens, turns and the limits (which
+// live in Config → Budget) only show with the feed's details.
 export function UsageBadge({
   usage,
   caps,
@@ -43,7 +43,9 @@ export function UsageBadge({
           <span style={{ width: `${pct}%` }} />
         </span>
       )}
-      {limits.length > 0 && <span className="usage-caps">Limits: {limits.join(' · ')}</span>}
+      {details && limits.length > 0 && (
+        <span className="usage-caps">Limits: {limits.join(' · ')}</span>
+      )}
     </div>
   )
 }

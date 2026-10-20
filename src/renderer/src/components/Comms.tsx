@@ -170,10 +170,13 @@ export function Comms({
 
       <div className="comms-meta">
         {ceo ? (
-          <span className="hint">
-            Ask for anything here. The CEO hands the work to the right teammates and reports back;
-            anything risky still comes to you for approval.
-          </span>
+          // The explanation is for the first visit; once there is a conversation it only repeats.
+          log.length === 0 && (
+            <span className="hint">
+              Ask for anything here. The CEO hands the work to the right teammates and reports back;
+              anything risky still comes to you for approval.
+            </span>
+          )
         ) : (
           <button
             className="link mono"

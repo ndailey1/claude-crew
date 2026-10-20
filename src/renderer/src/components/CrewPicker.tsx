@@ -47,6 +47,7 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
           }}
           aria-expanded={open}
           aria-haspopup="dialog"
+          aria-label="Switch crew"
           title={`${active?.name ?? 'Crew'}: switch, rename or remove saved crews`}
         >
           <span className="crew-switch-name">{active?.name ?? 'Crew'}</span>

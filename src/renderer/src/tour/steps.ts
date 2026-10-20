@@ -429,9 +429,10 @@ export const STEPS: Step[] = [
     id: 'approvals',
     section: 'more',
     title: 'Approvals',
-    say: () =>
-      'Anything waiting for your OK also shows up here at the top, with my note on what the ' +
-      'teammate is doing it for.\n' +
+    say: (c) =>
+      'Anything waiting for your OK shows up in this chip at the top; right now ' +
+      (c.crew.some((a) => a.permission) ? 'something is waiting' : 'it says No approvals') +
+      '. Each one comes with my note on what the teammate is doing it for.\n' +
       "Allow means yes, just this once. Always allow means yes, and don't ask again for the " +
       "same thing. Deny means no, and they'll try another way.\n" +
       'Asking first keeps you safe: no files change and no commands run unless you say so, ' +

@@ -14,6 +14,78 @@ function diffClass(line: string): string {
   return ''
 }
 
+// The file status git reports, in a word.
+function statusWord(status: string): string {
+  const c = status.replace('?', 'u')[0]
+  return c === 'u'
+    ? 'new'
+    : c === 'A'
+      ? 'added'
+      : c === 'M'
+        ? 'changed'
+        : c === 'D'
+          ? 'deleted'
+          : c === 'R'
+            ? 'renamed'
+            : status
+}
+
+// Git's own header lines, left out of the plain view.
+const HEADER =
+  /^(index |\+\+\+|---|new file|deleted file|old mode|new mode|similarity|rename|Binary files|\\ No newline)/
+
+// A diff as a newcomer can read it: each file under its own name, only the lines that
+// changed (with a little context), and no git headers. `raw` shows the diff as git prints it.
+function Diff({ lines, raw }: { lines: string[]; raw: boolean }): React.JSX.Element {
+  if (raw)
+    return (
+      <>
+        {lines.map((l, i) => (
+          <div key={i} className={diffClass(l)}>
+            {l || ' '}
+          </div>
+        ))}
+      </>
+    )
+  const out: React.JSX.Element[] = []
+  let last = ''
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    const file = /^diff --git a\/(.*) b\//.exec(l)
+    if (file) {
+      // The headers that follow say whether the file is new, deleted or changed.
+      let kind = 'changed'
+      for (let j = i + 1; j < lines.length && !lines[j].startsWith('@@'); j++) {
+        if (lines[j].startsWith('new file')) kind = 'new file'
+        else if (lines[j].startsWith('deleted file')) kind = 'deleted'
+        else if (lines[j].startsWith('Binary files')) kind = 'changed (not text)'
+        else if (lines[j].startsWith('rename')) kind = 'renamed'
+      }
+      out.push(
+        <div key={i} className="d-name">
+          {file[1]} · {kind}
+        </div>
+      )
+      last = 'name'
+      continue
+    }
+    if (HEADER.test(l)) continue
+    if (l.startsWith('@@')) {
+      // A gap between two changed parts of the same file.
+      if (last === 'line') out.push(<div key={i} className="d-sep" />)
+      last = 'sep'
+      continue
+    }
+    out.push(
+      <div key={i} className={diffClass(l)}>
+        {l || ' '}
+      </div>
+    )
+    last = 'line'
+  }
+  return <>{out}</>
+}
+
 function Output({
   out
 }: {
@@ -49,6 +121,7 @@ function ReviewTab({
   const [message, setMessage] = useState(initialMessage)
   const [pr, setPr] = useState<{ title: string; body: string } | null>(null)
   const [working, setWorking] = useState(false)
+  const [raw, setRaw] = useState(false)
 
   const refresh = useCallback(async (): Promise<void> => {
     onRefresh?.()
@@ -108,6 +181,13 @@ function ReviewTab({
             ↻
           </button>
         </div>
+      )}
+      {info && info.files.length > 0 && (
+        <p className="review-intro">
+          {uncommitted.length
+            ? `This is what ${agentName} changed and hasn't saved yet. Keep it? Save a checkpoint to keep this version; you can always go back to it.`
+            : `Everything ${agentName} changed is saved in checkpoints. Catch up with ${base} brings in the latest ${base}; Publish for review shares the work with others.`}
+        </p>
       )}
       {busy && (
         <p className="hint">
@@ -208,7 +288,7 @@ function ReviewTab({
                         : 'Changed'
                 }
               >
-                {f.status}
+                {statusWord(f.status)}
               </span>
               <span className="mono">{f.path}</span>
               <span className="hint">{f.committed ? 'in a checkpoint' : 'not saved yet'}</span>
@@ -218,16 +298,24 @@ function ReviewTab({
       )}
 
       {lines.length > 0 && (
-        <pre className="review-diff mono">
-          {lines.slice(0, MAX_DIFF_LINES).map((l, i) => (
-            <div key={i} className={diffClass(l)}>
-              {l || ' '}
-            </div>
-          ))}
-          {(lines.length > MAX_DIFF_LINES || info?.truncated) && (
-            <div className="hint">… the list stops here; open the folder to see the rest.</div>
-          )}
-        </pre>
+        <>
+          <div className="review-diff-head">
+            <span className="hint">
+              {raw
+                ? 'The exact diff, as git prints it.'
+                : 'Green lines are new; red lines were removed.'}
+            </span>
+            <button className="link" onClick={() => setRaw((r) => !r)}>
+              {raw ? 'Show it plainly' : 'Show the exact diff'}
+            </button>
+          </div>
+          <pre className="review-diff mono">
+            <Diff lines={lines.slice(0, MAX_DIFF_LINES)} raw={raw} />
+            {(lines.length > MAX_DIFF_LINES || info?.truncated) && (
+              <div className="hint">… the list stops here; open the folder to see the rest.</div>
+            )}
+          </pre>
+        </>
       )}
     </div>
   )

@@ -28,8 +28,9 @@ export function AwayToggle({ away }: { away: AwayState }): React.JSX.Element {
         <span className="chip-value">
           {away.since ? `since ${clock(away.since)}` : 'on'}
           {away.items.length
-            ? ` · ${away.items.length} event${away.items.length === 1 ? '' : 's'}`
+            ? ` · ${away.items.length} thing${away.items.length === 1 ? '' : 's'} happened`
             : ''}
+          {denied ? ` · ${denied} need${denied === 1 ? 's' : ''} you` : ''}
         </span>
       )}
     </button>

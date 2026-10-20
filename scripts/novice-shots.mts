@@ -1,8 +1,9 @@
 // Screenshots of the screens reworded for newcomers, at 1440×900 (2x): plan chip, away chip,
 // restart banner, Comms with costs and a queued request, approval card with its folded
 // command, question with a typed answer, Config cards (saved tick, limits check, Advanced),
-// Import and + Agent dialogs, the crew picker, the Board. Approvals, usage and log entries are
-// faked in the renderer only; away mode is switched on and off for real (no model calls).
+// Review on a throwaway code folder, Import and + Agent dialogs, the crew picker, the Board.
+// Approvals, usage and log entries are faked in the renderer only; away mode is switched on
+// and off for real and a teammate is hired and removed (no model calls).
 // Build mode's "leave without saving" and "auto-arrange" confirms are checked, not shown.
 // Run after `npx electron-vite build`:
 //   USERDATA=<scratch> SHOTS=<dir> npx tsx scripts/novice-shots.mts
@@ -94,16 +95,79 @@ await send({
 })
 await page.evaluate(() => window.api.setAway(true))
 await page.waitForSelector('.away-chip.on')
+// A few things happen while away (renderer only), so the chip has something to count.
+const awayNow = (await page.evaluate(() => window.api.snapshot())).away
+const at = Date.now()
+await send({
+  type: 'away',
+  away: {
+    ...awayNow,
+    items: [
+      {
+        kind: 'denied',
+        id: 'd1',
+        ts: at,
+        agentId: ops.agent.id,
+        agentName: ops.agent.name,
+        toolName: 'Write',
+        summary: `${ops.agent.workdir}/notes.txt`,
+        approved: false
+      },
+      {
+        kind: 'task',
+        id: 't1',
+        ts: at,
+        agentId: eng.agent.id,
+        agentName: eng.agent.name,
+        ok: true,
+        text: 'Added the health check.'
+      },
+      {
+        kind: 'task',
+        id: 't2',
+        ts: at,
+        agentId: des.agent.id,
+        agentName: des.agent.name,
+        ok: true,
+        text: 'Drafted the landing page.'
+      }
+    ]
+  }
+})
+await page.waitForTimeout(200)
 await shot('topbar-plan-and-away')
 check(
   'plan chip says used and resets',
   /% used · resets/.test(await page.locator('.chip.usage').innerText())
 )
-check('away chip says since', /since/.test(await page.locator('.away-chip').innerText()))
+check(
+  'away chip says since, things happened, needs you',
+  /since .* · 3 things happened · 1 needs you/.test(await page.locator('.away-chip').innerText()),
+  await page.locator('.away-chip').innerText()
+)
+await send({ type: 'away', away: awayNow })
 await page.evaluate(() => window.api.setAway(false))
 await page.waitForSelector('.digest-modal')
 await shot('away-digest-empty')
 await page.click('.digest-modal button:has-text("Got it")')
+
+// ---- The CEO's first-visit explanation goes once there is a conversation ----
+await select('CEO')
+check(
+  'CEO hint shows before the first message',
+  (await page.locator('.comms-meta .hint').count()) === 1
+)
+await send({
+  agentId: 'ceo',
+  type: 'log',
+  entry: { kind: 'task', ts: Date.now(), text: 'Have Engineer add a health check.' }
+})
+await page.waitForTimeout(100)
+check(
+  'CEO hint gone after the first message',
+  (await page.locator('.comms-meta .hint').count()) === 0
+)
+await shot('comms-ceo-after-first-message')
 
 // ---- Restart banner ----
 await send({
@@ -375,6 +439,56 @@ check(
 await page.click('.config-card-head:has-text("Model")')
 await shot('config-ceo-model')
 await tab('Comms')
+
+// ---- Review: a teammate connected to a throwaway code folder ----
+const { execFileSync } = await import('node:child_process')
+const { writeFileSync } = await import('node:fs')
+const repo = join(userData, '..', 'repo')
+mkdirSync(repo, { recursive: true })
+const git = (...args: string[]): string =>
+  execFileSync('git', ['-C', repo, ...args])
+    .toString()
+    .trim()
+writeFileSync(join(repo, 'README.md'), '# Throwaway\n\nline one\n')
+git('init', '-q', '-b', 'main')
+git('config', 'user.name', 'Crew Check')
+git('config', 'user.email', 'check@example.invalid')
+git('add', '.')
+git('commit', '-qm', 'init')
+const lander = await page.evaluate(() =>
+  window.api.addAgent({ name: 'Lander', role: 'Release', team: 'engineering', instructions: '' })
+)
+await page.evaluate(({ id, repo }) => window.api.updateAgent(id, { repo }), { id: lander, repo })
+const wt = (await page.evaluate(() => window.api.snapshot())).agents.find(
+  (a) => a.agent.id === lander
+)!.agent.workdir
+writeFileSync(join(wt, 'README.md'), '# Throwaway\n\nline one\nline two from Lander\n')
+writeFileSync(join(wt, 'hello.txt'), 'hello\n')
+await select('Lander')
+await page.click('.comms-actions button:has-text("Review")')
+await page.waitForSelector('.review-diff')
+await shot('review-plain')
+check('review has a plain intro', /Keep it\?/.test(await page.locator('.review-intro').innerText()))
+check(
+  'plain diff hides git headers',
+  !(await page.locator('.review-diff').innerText()).includes('diff --git')
+)
+check(
+  'file statuses are words',
+  /new|changed/.test(await page.locator('.review-file .review-status').first().innerText())
+)
+await page.click('.review-diff-head button:has-text("Show the exact diff")')
+check(
+  'raw diff on request',
+  (await page.locator('.review-diff').innerText()).includes('diff --git')
+)
+await shot('review-raw')
+check(
+  'no Cleanup tab without orphans',
+  !(await page.locator('.review-modal .tabs button:has-text("Cleanup")').count())
+)
+await page.keyboard.press('Escape')
+await page.evaluate((id) => window.api.removeAgent(id), lander)
 
 // ---- Dialogs and popovers ----
 await page.click('.head-actions button:has-text("Import")')
