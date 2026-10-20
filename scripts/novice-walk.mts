@@ -119,6 +119,23 @@ if (from === 'start') {
     'Please have the Engineer write a short poem about our office into a file called poem.txt. Before they start, they should ask me whether I want a haiku or a limerick.'
   )
   await beat('ceo-asked')
+  // The CEO may ask the Owner first (clickable choices): answer, then wait for the Engineer.
+  const ceoQuestion = await waitFor(
+    'the CEO to ask or delegate',
+    async () => {
+      const c = await agentOf('ceo')
+      if (c.permission?.toolName === 'AskUserQuestion') return c.permission
+      const e = await agentOf('engineer')
+      return e.agent.running || e.agent.queued ? ({ id: '' } as typeof c.permission) : null
+    },
+    120_000
+  )
+  if (ceoQuestion?.id) {
+    await beat('ceo-question')
+    const option = page.locator('.question-option').first()
+    if (await option.count()) await option.click()
+    else await page.evaluate((id) => window.api.respond('ceo', id, 'allow'), ceoQuestion.id)
+  }
   await waitFor(
     'CEO to hand the job out',
     async () =>
@@ -201,12 +218,13 @@ if (from === 'start') {
     await idle('ops')
     await beat('away-approved-now')
   }
-  // Escape only closes the digest once focus is inside it (a finding); use its button.
   await page.keyboard.press('Escape')
-  const gotIt = page.locator('.modal-backdrop button:has-text("Got it")')
-  if (await gotIt.count()) {
-    note('      finding: Escape did not close the "While you were away" box; clicking Got it')
-    await gotIt.click()
+  await page.waitForTimeout(400)
+  if (await page.locator('.modal-backdrop').count()) {
+    note(
+      '      note: Escape did not close the "While you were away" box (focus was in the composer)'
+    )
+    await clearDigest()
   }
 } // from === 'start'
 
