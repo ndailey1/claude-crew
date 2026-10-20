@@ -38,7 +38,7 @@ export function AlwaysAllow({
         <button className="primary" onClick={() => onDecide('always', rule)}>
           Allow &amp; save rule
         </button>
-        <button onClick={() => onDecide('always')}>Allow, don&apos;t save</button>
+        <button onClick={() => onDecide('allow')}>Allow, don&apos;t save</button>
         <button className="link" onClick={() => setOpen(false)}>
           Cancel
         </button>
