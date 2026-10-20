@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GAME_NAMES, type GameId } from '../world/office'
+import { mapHasKeys, overlayOpen, typingIn } from '../world/keys'
 import type { Palette } from '../world/palette'
 import { asteroids } from './asteroids'
 import { H, W, type GameColors, type GameFactory, type GameResult } from './common'
@@ -44,6 +45,12 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
   useEffect(() => {
     Object.assign(colors.current!, gameColors(palette))
   }, [palette])
+
+  // The game takes the keys from wherever the click landed (a menu, the footer); a click into
+  // the composer or a dialog takes them back (see mapHasKeys).
+  useEffect(() => {
+    overlayRef.current?.focus({ preventScroll: true })
+  }, [])
 
   // Scales the canvas by a whole number of device pixels per game pixel, so every game
   // pixel comes out the same size.
@@ -102,6 +109,12 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
     ]
     const handle = (down: boolean) => (e: KeyboardEvent) => {
       if (ended.current || !GAME_KEYS.includes(e.key)) return
+      // Keys typed elsewhere (the composer, a dialog) are not the game's. A release still
+      // counts, so a key held while the focus moved never stays down.
+      if (typingIn(e.target) || !mapHasKeys()) {
+        if (!down) instance.key(e.key, false)
+        return
+      }
       e.preventDefault()
       e.stopImmediatePropagation()
       instance.key(e.key, down)
@@ -119,6 +132,9 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      // Leaving works from any button too (none of them owns Escape), not from a field or
+      // from something open over the app.
+      if (typingIn(e.target) || overlayOpen()) return
       if (e.key === 'Escape' || e.key === 'x') {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -140,12 +156,15 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
       className="game-overlay"
       role="dialog"
       aria-label={`${GAME_NAMES[game]} with ${opponent}`}
+      tabIndex={-1}
     >
       <div className="game-head" style={{ width: size.width }}>
         <span>
           {GAME_NAMES[game]} · vs {opponent}
         </span>
-        <span className="muted">Esc to quit</span>
+        <button type="button" className="game-quit" onClick={() => onExit(result)}>
+          Esc to leave
+        </button>
       </div>
       <canvas ref={canvasRef} width={W} height={H} className="game-canvas" style={size} />
       {result && (

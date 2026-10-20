@@ -19,6 +19,7 @@ import { BuildEditor } from './BuildEditor'
 import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
+import { mapHasKeys, typingIn } from './keys'
 
 const TEXTBOX_SPACE = 80
 const TEXTBOX_MAX_W = 760
@@ -58,6 +59,13 @@ function firstLine(text: string, max = 140): string {
 const said = (agent: AgentInfo, action: WorldAction): Described =>
   describe(action.tool ?? '', inputOf(action.tool ?? '', action.summary ?? ''), agent.workdir)
 
+// A request as the text box puts it: "X wants to ...! Allow it?", or the question itself.
+function askLine(name: string, tool: string, ask: string): string {
+  return tool === 'AskUserQuestion'
+    ? `${name} has a question for you: ${firstLine(ask.replace(/^ask you a question:?\s*/, ''), 100)}`
+    : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
+}
+
 function dialogue(agent: AgentInfo, action: WorldAction): string {
   const name = agent.name.toUpperCase()
   switch (action.kind) {
@@ -69,12 +77,8 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
       const d = said(agent, action)
       return d.housekeeping ? '' : `${name} is ${firstLine(d.doing, 80)}`
     }
-    case 'approval': {
-      const ask = said(agent, action).ask
-      return action.tool === 'AskUserQuestion'
-        ? `${name} has a question for you: ${firstLine(ask.replace(/^ask you a question:?\s*/, ''), 100)}`
-        : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
-    }
+    case 'approval':
+      return askLine(name, action.tool ?? '', said(agent, action).ask)
     case 'done':
       return `${name} finished the task!`
     case 'failed':
@@ -117,17 +121,10 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.repeat) return
-      // A text field or dropdown keeps its own keys; otherwise the menu takes the arrows and
-      // Enter/Space from anywhere, so an answer never depends on where the last click landed
-      // (a focused button elsewhere is not pressed: the menu is what is on screen).
-      const t = e.target instanceof HTMLElement ? e.target : null
-      if (
-        t instanceof HTMLTextAreaElement ||
-        t instanceof HTMLInputElement ||
-        t instanceof HTMLSelectElement ||
-        t?.isContentEditable
-      )
-        return
+      // Only keys meant for the map: focus on the page itself or inside the map's screen, and
+      // nothing open over the app (see mapHasKeys). A focused button or field elsewhere keeps
+      // its own keys, so Enter on "Deny" in Comms or Escape in a popover never answers here.
+      if (typingIn(e.target) || !mapHasKeys()) return
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault()
         setCursor((c) => (c + options.length - 1) % options.length)
@@ -335,6 +332,7 @@ export function World({
   touring = false
 }: Props): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
+  const screenRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<WorldEngine | null>(null)
   const ticker = useTicker(selectedId)
@@ -419,6 +417,12 @@ export function World({
   useEffect(() => {
     engineRef.current?.setView(view)
   }, [view])
+
+  // Walking starts from wherever the click landed (the footer's button, the roster row); the
+  // keys then belong to the map, so its screen takes the focus.
+  useEffect(() => {
+    if (playing) screenRef.current?.focus({ preventScroll: true })
+  }, [playing])
 
   useEffect(() => {
     engineRef.current?.guideTo(guideRoom)
@@ -626,12 +630,9 @@ export function World({
   // Keyboard: P toggles walking the office; while walking, the arrows (or W A S D) move and
   // Enter, Space or Z talks to whoever is in front of you or uses what is there.
   useEffect(() => {
-    const typing = (e: KeyboardEvent): boolean =>
-      e.target instanceof HTMLTextAreaElement ||
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLSelectElement
     const onDown = (e: KeyboardEvent): void => {
-      if (typing(e) || game) return
+      // The same rule as the menus: the map's keys only with the focus on the page or the map.
+      if (typingIn(e.target) || game || !mapHasKeys()) return
       if (e.key === 'p' && !(playing && dialog) && !building) {
         close()
         onView(playing ? { mode: 'map' } : { mode: 'play' })
@@ -791,7 +792,24 @@ export function World({
     showMore = false
   }
 
-  const watchInvite = !playing && !game && !touring && !approvalId && invite
+  // The map's own menus (the crew's oldest request, a game invite) only while the office itself
+  // is on screen: not while walking, in a game, building, or on the tour.
+  const mapMenus = !playing && !game && !touring && !building
+  const approvalMenu = mapMenus ? approvalId : null
+  // While its YES/NO is up, the request's line stays in the box whatever else comes in, so the
+  // question on screen is always the one being answered.
+  if (approvalMenu && askingRequest) {
+    const workdir = agents.find((a) => a.id === askingRequest.agentId)?.workdir
+    const ask = describe(askingRequest.toolName, askingRequest.input, workdir).ask
+    const name = askingRequest.agentName.toUpperCase()
+    boxText = paginate(askLine(name, askingRequest.toolName, ask), perLine)[0]
+    showMore = false
+  }
+  // An invite from someone since removed from the crew is nothing to answer.
+  const watchInvite =
+    mapMenus && !approvalId && invite && agents.some((a) => a.id === invite.agent.id)
+      ? invite
+      : null
   // A single pick-one question is answered from the map's menu; anything richer, in Comms.
   const asked = askingRequest?.toolName === 'AskUserQuestion' ? questionsOf(askingRequest) : []
   const mapQuestion =
@@ -829,7 +847,12 @@ export function World({
             } as React.CSSProperties
           }
         >
-          <div className="cam-screen" style={{ width: size.width, height: size.height }}>
+          <div
+            className="cam-screen"
+            ref={screenRef}
+            tabIndex={-1}
+            style={{ width: size.width, height: size.height }}
+          >
             <canvas
               ref={canvasRef}
               className={`cam-canvas ${playing ? 'playing' : hovering ? 'pick' : view.mode === 'map' ? 'zoomable' : ''}`}
@@ -841,17 +864,17 @@ export function World({
                 setHovering(false)
               }}
             />
-            {!playing && !game && !touring && approvalId && !mapQuestion && (
+            {approvalMenu && !mapQuestion && (
               <ChoiceMenu
-                key={approvalId}
+                key={approvalMenu}
                 options={['YES', 'NO']}
                 onPick={(i) => onDecide(i === 0 ? 'allow' : 'deny')}
                 onCancel={() => onDecide('deny')}
               />
             )}
-            {!playing && !game && !touring && approvalId && mapQuestion && (
+            {approvalMenu && mapQuestion && (
               <ChoiceMenu
-                key={approvalId}
+                key={approvalMenu}
                 options={mapQuestion.options.map((o) => o.label.toUpperCase())}
                 onPick={(i) => onAnswer?.({ [mapQuestion.question]: mapQuestion.options[i].label })}
                 onCancel={() => onDecide('deny')}
@@ -859,12 +882,12 @@ export function World({
             )}
             {watchInvite && (
               <ChoiceMenu
-                key={`${invite.agent.id}:${invite.game}`}
+                key={`${watchInvite.agent.id}:${watchInvite.game}`}
                 options={['PLAY', 'LATER']}
                 onPick={(i) =>
                   i === 0
-                    ? startGame(invite.game, invite.agent)
-                    : engineRef.current?.clearInvite(invite.agent.id)
+                    ? startGame(watchInvite.game, watchInvite.agent)
+                    : engineRef.current?.clearInvite(watchInvite.agent.id)
                 }
               />
             )}
@@ -932,7 +955,7 @@ export function World({
               key={boxText}
               text={boxText}
               showMore={showMore}
-              fade={!talk}
+              fade={!talk && !approvalMenu}
               onClick={talk?.kind === 'pages' ? advancePages : undefined}
             />
           )}

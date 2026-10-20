@@ -41,7 +41,8 @@ const emulate = (width: number, height: number): Promise<unknown> =>
 await emulate(1440, 900)
 await page.waitForSelector('.cam-canvas')
 
-// A fresh crew starts the guided tour (shot once, with the default crew); Escape skips it.
+// A fresh crew starts the guided tour (shot once, with the default crew); Escape then Enter
+// (on the "Leave the tour?" prompt) skips it.
 const touring = await page
   .waitForSelector('.tour-layer', { timeout: 10_000 })
   .then(() => true)
@@ -53,6 +54,8 @@ if (touring) {
     .then(({ data }) => writeFileSync(join(shots, `${tag}-tour.png`), Buffer.from(data, 'base64')))
 }
 await page.keyboard.press('Escape')
+await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
+await page.keyboard.press('Enter')
 await page.waitForSelector('.tour-layer', { state: 'detached' })
 
 // Nine managers (the default five and four hires), two of them with staff.

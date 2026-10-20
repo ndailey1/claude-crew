@@ -201,7 +201,10 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
     .then(() => true)
     .catch(() => false)
   if (tour) {
+    // Escape asks first; Enter on the prompt leaves.
     await page.keyboard.press('Escape')
+    await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
+    await page.keyboard.press('Enter')
     await page.waitForSelector('.tour-layer', { state: 'detached' })
   }
   return { app, page }

@@ -17,7 +17,15 @@ import { paginate } from '../world/text'
 import { COLOURS, GIT_BASH, classify, commitMessage, type DemoWatch, type Failure } from './demo'
 import { contains, intersects, useRects, useViewport, type Rect } from './geometry'
 import { Spotlight } from './Spotlight'
-import { STEPS, resumeStep, stepIndex, type Step, type TourCtx, type TourHost } from './steps'
+import {
+  STEPS,
+  resumeStep,
+  stepIndex,
+  type Choice,
+  type Step,
+  type TourCtx,
+  type TourHost
+} from './steps'
 import './tour.css'
 
 // The guided tour: the CEO (an AI teammate) walks around the office and explains the app in
@@ -34,6 +42,12 @@ const TOUR_BOX_H = 110
 const OK_KEYS = ['z', 'Z', 'Enter', ' ']
 const MAIN_PATH = STEPS.filter((s) => !s.offPath)
 const NO_LOG: LogEntry[] = []
+// Escape asks before leaving: Enter (the first choice) leaves, Escape again stays.
+const LEAVE_TEXT = 'Leave the tour? You can pick it up again from Settings any time.'
+const LEAVE_CHOICES: Choice[] = [
+  { label: 'Leave the tour', action: '@skip' },
+  { label: 'Keep going', action: '@stay' }
+]
 
 interface Props {
   crew: AgentSnapshot[]
@@ -216,6 +230,8 @@ export function Tour({
   // A line the CEO says while the tour is busy (checking the account, hiring).
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  // Escape was pressed: the CEO asks whether to leave, in place of the step's own text.
+  const [leaving, setLeaving] = useState(false)
   // The demo task is the first one sent at or after this time.
   const [since, setSince] = useState(0)
   const [outcome, setOutcome] = useState<DemoWatch['outcome']>(null)
@@ -303,7 +319,7 @@ export function Tour({
   box = { ...box, h: TOUR_BOX_H }
 
   const perLine = Math.max(18, Math.floor((box.w - 44) / 12))
-  const text = step ? (busy ?? step.say(ctx)) : ''
+  const text = step ? (leaving ? LEAVE_TEXT : (busy ?? step.say(ctx))) : ''
   // Each paragraph starts on a fresh page.
   const pages = text.split('\n').flatMap((p) => pagesOf(p, perLine))
   const page = Math.min(cur?.page ?? 0, pages.length - 1)
@@ -312,9 +328,17 @@ export function Tour({
   const atEnd = page === pages.length - 1 && typed
   const waiting = !!step?.waitFor
   const canRead = !!step && !busy && (step.canRead ? step.canRead(ctx) : !waiting)
-  const choices = step && atEnd && !busy ? (step.choices?.(ctx) ?? []) : []
+  const choices =
+    step && atEnd ? (leaving ? LEAVE_CHOICES : busy ? [] : (step.choices?.(ctx) ?? [])) : []
   const at = cursor.key === pageKey ? Math.min(cursor.at, Math.max(0, choices.length - 1)) : 0
-  const hint = step && atEnd && !busy ? (step.hint?.(ctx) ?? null) : null
+  const hint =
+    step && atEnd
+      ? leaving
+        ? 'Enter = yes · Esc = no'
+        : busy
+          ? null
+          : (step.hint?.(ctx) ?? null)
+      : null
 
   const onTyped = useCallback(() => setTypedKey(pageKey), [pageKey])
 
@@ -460,6 +484,8 @@ export function Tour({
       case '@signin':
         window.api.signIn().catch((err) => setNote(errorText(err)))
         return
+      case '@stay':
+        return setLeaving(false)
       default:
         go(action)
     }
@@ -543,8 +569,8 @@ export function Tour({
     return () => clearInterval(timer)
   }, [stepId, demoId])
 
-  // Keys: Z/Enter/Space read on and pick, arrows move in a menu, Escape skips the tour, and P
-  // (play mode) waits until the tour is over. Captured before the map's own handlers.
+  // Keys: Z/Enter/Space read on and pick, arrows move in a menu, Escape asks to leave the tour,
+  // and P (play mode) waits until the tour is over. Captured before the map's own handlers.
   useEffect(() => {
     keyRef.current = (e: KeyboardEvent): void => {
       const t = e.target instanceof HTMLElement ? e.target : null
@@ -558,11 +584,14 @@ export function Tour({
         e.preventDefault()
         e.stopPropagation()
       }
+      // A field keeps its keys: Escape while typing in the form is the field's, not the tour's.
+      if (typing) return
       if (e.key === 'Escape') {
         stop()
-        return end(false)
+        // Not straight out: Escape asks first, and a second Escape answers no.
+        if (!e.repeat) setLeaving((l) => !l)
+        return
       }
-      if (typing) return
       if (e.key === 'p' || e.key === 'P') return e.stopPropagation()
       if (choices.length && ['ArrowUp', 'ArrowDown', 'w', 's'].includes(e.key)) {
         stop()
@@ -613,7 +642,7 @@ export function Tour({
       <Spotlight targets={found} clickable={open} />
       <div className="tour-speech" style={{ left: box.x, top: box.y, width: box.w }}>
         {step.form && !busy && (
-          <div className="tour-form-wrap">
+          <div className="tour-form-wrap" style={leaving ? { visibility: 'hidden' } : undefined}>
             <DemoForm
               initial={answers}
               onSubmit={(a) => {
@@ -631,7 +660,9 @@ export function Tour({
                 key={c.label}
                 role="menuitem"
                 className={i === at ? 'selected' : ''}
-                onMouseEnter={() => setCursor({ key: pageKey, at: i })}
+                // The leave prompt keeps Enter = yes: a pointer resting where the menu appears
+                // must not move its cursor (a click still picks either).
+                onMouseEnter={() => !leaving && setCursor({ key: pageKey, at: i })}
                 onClick={(e) => {
                   blur(e)
                   run(c.action)

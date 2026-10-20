@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CommandOutput, OrphanItem, ReviewInfo } from '../../../shared/types'
 import { errorText } from './fmt'
@@ -291,14 +291,27 @@ export function ReviewPanel({
   initialMessage?: string
 }): React.JSX.Element {
   const [tab, setTab] = useState<'review' | 'cleanup'>(hasRepo ? 'review' : 'cleanup')
+  // The dialog holds the focus while open (so Escape reaches it), and gives it back after.
+  const dialog = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    dialog.current?.focus()
+    return () => previous?.focus?.()
+  }, [])
   // A portal, so it can open from inside a form (Config) without its buttons submitting it.
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
+        ref={dialog}
         className="modal panel review-modal"
         role="dialog"
         aria-label="Review and land"
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          // Keys typed here never reach the map's keyboard shortcuts.
+          e.stopPropagation()
+          if (e.key === 'Escape') onClose()
+        }}
       >
         <header className="panel-head">
           <span className="tabs">
