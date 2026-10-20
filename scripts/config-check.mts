@@ -3,10 +3,16 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
+// Never the real crew: a throwaway data folder for this script (SCRIPT_TMP picks where).
+const scratch = resolve(process.env.SCRIPT_TMP ?? 'sandbox/.script-userData/config-check')
 const app = await electron.launch({
-  args: [resolve('out/main/index.js')],
+  args: [resolve('out/main/index.js'), `--user-data-dir=${scratch}`],
   env: { ...process.env, CREW_TOUR: 'off' }
 })
+if ((await app.evaluate(({ app }) => app.getPath('userData'))) !== scratch) {
+  await app.close()
+  throw new Error(`userData is not ${scratch}; refusing to touch the real crew`)
+}
 const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.comms-agent')

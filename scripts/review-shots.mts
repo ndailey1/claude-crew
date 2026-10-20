@@ -2,10 +2,20 @@ import { _electron as electron } from 'playwright'
 import { resolve } from 'node:path'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
+// Never the real crew: a throwaway data folder for this script (SCRIPT_TMP picks where).
+const scratch = resolve(process.env.SCRIPT_TMP ?? 'sandbox/.script-userData/review-shots')
 const app = await electron.launch({
   env: { ...process.env, CREW_TOUR: 'off' },
-  args: [resolve('out/main/index.js'), '--force-device-scale-factor=2']
+  args: [
+    resolve('out/main/index.js'),
+    '--force-device-scale-factor=2',
+    `--user-data-dir=${scratch}`
+  ]
 })
+if ((await app.evaluate(({ app }) => app.getPath('userData'))) !== scratch) {
+  await app.close()
+  throw new Error(`userData is not ${scratch}; refusing to touch the real crew`)
+}
 const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.cam-canvas')
