@@ -8,7 +8,8 @@ const SIGNED_OUT = /not logged in|\/login|invalid api key|authenticat|oauth toke
 // anywhere in the app. Checks at start, when a task fails for that reason, and whenever the
 // window comes back into focus while the notice is up (after signing in in the other window).
 export function SignInBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Element | null {
-  const [signedOut, setSignedOut] = useState(false)
+  const [problem, setProblem] = useState<'signin' | 'apikey' | null>(null)
+  const signedOut = problem !== null
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -16,7 +17,7 @@ export function SignInBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Ele
     (): Promise<void> =>
       window.api.tour
         .account()
-        .then((a) => setSignedOut(!a.ok && a.reason === 'signin'))
+        .then((a) => setProblem(!a.ok && a.reason !== 'start' ? a.reason : null))
         .catch(() => undefined),
     []
   )
@@ -54,9 +55,13 @@ export function SignInBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Ele
     <div className="setup-banner" role="alert">
       <span>
         {error ??
-          "You're not signed in to Claude, so your crew can't work yet. Click Sign in, press " +
-            'Return twice in the window that opens, approve it in your browser, then close that ' +
-            'window and come back here.'}
+          (problem === 'apikey'
+            ? 'Claude Crew runs on your Claude plan (Pro or Max) only, and this computer is set ' +
+              'up to bill Claude another way, so your crew is paused. Click Sign in and choose ' +
+              '"Claude account with subscription", then close that window and come back here.'
+            : "You're not signed in to Claude, so your crew can't work yet. Click Sign in, press " +
+              'Return twice in the window that opens, approve it in your browser, then close that ' +
+              'window and come back here.')}
       </span>
       <span className="setup-banner-actions">
         <button

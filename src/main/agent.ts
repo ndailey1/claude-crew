@@ -119,6 +119,8 @@ export interface TaskOutcome {
 // What the session needs from the crew around it.
 export interface SessionHooks {
   away(): boolean
+  // Why no task may start (not on a Claude plan), or null.
+  planBlock(): string | null
   // Something worth persisting changed.
   changed(): void
   taskEnded(task: QueuedTask, outcome: TaskOutcome): void
@@ -129,6 +131,7 @@ export interface SessionHooks {
 
 export const PAUSED_RESTART = 'Paused after the app restarted'
 const PAUSED_BUDGET = 'Daily budget reached'
+const PAUSED_PLAN = 'Not on a Claude plan'
 const LOG_KEEP = 300
 const AWAY_QUESTION_MESSAGE =
   'The Owner is away and cannot answer right now. Pick the most sensible option yourself, say ' +
@@ -388,6 +391,15 @@ export class AgentSession {
 
   async run(task: QueuedTask): Promise<void> {
     if (this.busy) throw new Error(`${this.info.name} is already working on a task`)
+    const blocked = this.hooks?.planBlock()
+    if (blocked) {
+      // Not on a Claude plan: keep the task and hold the queue until the Owner signs in.
+      this.queue.unshift(task)
+      this.update({ paused: PAUSED_PLAN, queued: this.queue.length, activity: PAUSED_PLAN })
+      this.push({ kind: 'error', ts: Date.now(), text: blocked })
+      this.hooks?.changed()
+      return
+    }
     this.usage = rollDay(this.usage)
     const caps = this.config.caps
     const dayLeft = caps.dayUsd !== null ? caps.dayUsd - this.usage.today.costUsd : null

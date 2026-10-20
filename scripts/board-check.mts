@@ -52,12 +52,19 @@ const deadline = Date.now() + 240_000
 while (Date.now() < deadline) {
   const snap = await page.evaluate(() => window.api.snapshot())
   for (const a of snap.agents)
-    if (a.permission) await page.evaluate((a) => window.api.respond(a.agent.id, a.permission!.id, 'allow'), a)
+    if (a.permission)
+      await page.evaluate((a) => window.api.respond(a.agent.id, a.permission!.id, 'allow'), a)
   if (!shot && (await page.locator('.approvals-chip:has-text("conflict")').count())) {
     await page.waitForTimeout(1500)
     await page.screenshot({ path: `${shots}/board-conflict.png` })
-    console.log('[chip]', (await page.locator('.approvals-chip:has-text("conflict")').innerText()).replace(/\s+/g, ' '))
-    console.log('[textbox]', (await page.locator('.gb-textbox').first().innerText()).replace(/\s+/g, ' '))
+    console.log(
+      '[chip]',
+      (await page.locator('.approvals-chip:has-text("conflict")').innerText()).replace(/\s+/g, ' ')
+    )
+    console.log(
+      '[textbox]',
+      (await page.locator('.gb-textbox').first().innerText()).replace(/\s+/g, ' ')
+    )
     shot = true
   }
   if (snap.agents.filter((a) => ids.includes(a.agent.id)).every((a) => !a.agent.running)) break
@@ -76,7 +83,10 @@ for (const a of snap.agents.filter((a) => ids.includes(a.agent.id))) {
     else if (e.kind === 'error') console.log(`  error: ${e.text}`)
   }
 }
-console.log('\nconflicts:', snap.board.conflicts.map((c) => c.text))
+console.log(
+  '\nconflicts:',
+  snap.board.conflicts.map((c) => c.text)
+)
 await page.click('.tabs button:has-text("Board")')
 await page.waitForTimeout(500)
 await page.screenshot({ path: `${shots}/board-tab.png` })

@@ -53,6 +53,7 @@ export const GIT_BASH = /git-bash|git bash|bash\.exe|CLAUDE_CODE_GIT_BASH_PATH/i
 
 export type FailReason =
   | 'signin'
+  | 'apikey'
   | 'git'
   | 'start'
   | 'setup'
@@ -90,6 +91,11 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
     'Click Sign in. In the window that opens, press Return twice to keep the suggested ' +
     'choices, then approve it in your web browser.\n' +
     'Close that window, come back here and click Try again.',
+  apikey: () =>
+    'Claude Crew runs on your Claude plan (Pro or Max) only, and this computer is set up to ' +
+    'bill Claude another way.\n' +
+    'Click Sign in and choose "Claude account with subscription". Then come back here and ' +
+    'click Try again.',
   git: () =>
     'Claude needs one more free program on Windows: Git for Windows.\n' +
     'Click Download Git, install it with the default options, then close and reopen Claude ' +

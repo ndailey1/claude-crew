@@ -16,13 +16,41 @@ function binaryPath(): string {
   )
 }
 
-// In a packaged app the SDK looks for that program inside app.asar, which is a single file and
-// can't be executed (spawn ENOTDIR), so point it at the unpacked copy. Spread into every query()'s
-// options; empty when running from source, where the SDK finds it itself.
-export function claudeBinary(): { pathToClaudeCodeExecutable?: string } {
-  if (!app.isPackaged) return {}
+// Claude Crew runs on the user's Claude plan only. These variables would make the Claude
+// program bill an API key or another provider instead, so they never reach it.
+const BILLING_VARS = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_BEDROCK_BASE_URL',
+  'ANTHROPIC_VERTEX_BASE_URL',
+  'ANTHROPIC_FOUNDRY_BASE_URL',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_SKIP_BEDROCK_AUTH',
+  'CLAUDE_CODE_SKIP_VERTEX_AUTH'
+]
+
+export function planOnlyEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env))
+    if (v !== undefined && !BILLING_VARS.includes(k)) env[k] = v
+  return env
+}
+
+// Options every query() spreads in: the plan-only environment above and, in a packaged app, the
+// unpacked Claude program (inside app.asar it can't be executed: spawn ENOTDIR). From source the
+// SDK finds the program itself.
+export function claudeBinary(): {
+  pathToClaudeCodeExecutable?: string
+  env: Record<string, string>
+} {
+  const env = planOnlyEnv()
+  if (!app.isPackaged) return { env }
   const path = binaryPath()
-  return existsSync(path) ? { pathToClaudeCodeExecutable: path } : {}
+  return existsSync(path) ? { pathToClaudeCodeExecutable: path, env } : { env }
 }
 
 // Opens a terminal window running the bundled Claude program, which walks the user through

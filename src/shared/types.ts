@@ -574,5 +574,8 @@ export interface TourState {
   demo: DemoInfo | null
 }
 
+// 'signin': nobody is signed in. 'apikey': signed in, but billing an API key, another provider
+// or a login without a Claude plan, which Claude Crew refuses to run on.
 export type AccountCheck =
-  { ok: true; plan: string | null } | { ok: false; reason: 'signin' | 'start'; detail?: string }
+  | { ok: true; plan: string | null }
+  | { ok: false; reason: 'signin' | 'apikey' | 'start'; detail?: string }

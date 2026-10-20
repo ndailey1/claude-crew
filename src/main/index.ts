@@ -6,17 +6,10 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
 import { openSignIn } from './claudeBinary'
+import { refreshPlan } from './plan'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
-import {
-  checkAccount,
-  loadTour,
-  openSite,
-  prepareDemoFolder,
-  revealSite,
-  saveTour,
-  siteStatus
-} from './tour'
+import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
 import type {
   AgentPolicy,
   AgentSettings,
@@ -216,7 +209,7 @@ function registerIpc(): void {
   // Guided tour and its demo project (see tour.ts)
   handle('tour:get', () => loadTour())
   handle('tour:save', (_, patch: Partial<TourState>) => saveTour(patch))
-  handle('tour:account', () => checkAccount())
+  handle('tour:account', () => refreshPlan())
   handle('tour:prepareDemo', async () => {
     const { dir, git } = await prepareDemoFolder()
     const agentId = crew.setupDemoAgent(dir, git, loadTour().demo?.agentId ?? null)
@@ -237,6 +230,9 @@ app.whenReady().then(() => {
   })
 
   crew = new Crew(send)
+  // Plan only: learn how this computer bills Claude before any task can start, and re-check.
+  void refreshPlan()
+  setInterval(() => void refreshPlan(), 15 * 60_000)
   alerts = new Alerts(
     () => mainWindow,
     crew.snapshot().agents,

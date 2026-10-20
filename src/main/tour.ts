@@ -122,8 +122,9 @@ export function revealSite(): void {
   else void shell.openPath(demoDir())
 }
 
-// Asks Claude Code who is signed in. Signed out looks like { tokenSource: 'none' } with no
-// email or API key; anything else (another provider, an API key) counts as signed in.
+// Asks Claude Code who is signed in. Only a Claude plan login counts (a Max login reports
+// { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } and no API-key source). Signed out
+// looks like no email, no plan and no key; an API key or another provider is refused outright.
 export async function checkAccount(): Promise<AccountCheck> {
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
   const abort = new AbortController()
@@ -139,14 +140,22 @@ export async function checkAccount(): Promise<AccountCheck> {
   try {
     const q = query({ prompt: silent, options: { abortController: abort, ...claudeBinary() } })
     const info = await q.accountInfo()
+    const provider = info.apiProvider ?? 'firstParty'
+    const keyed = !!info.apiKeySource && info.apiKeySource !== 'none'
+    if (provider === 'firstParty' && !keyed && info.subscriptionType)
+      return { ok: true, plan: info.subscriptionType }
     const signedOut =
-      info.tokenSource === 'none' &&
-      !info.apiKeySource &&
-      !info.email &&
-      (info.apiProvider ?? 'firstParty') === 'firstParty'
-    return signedOut
-      ? { ok: false, reason: 'signin' }
-      : { ok: true, plan: info.subscriptionType ?? null }
+      provider === 'firstParty' && !keyed && !info.email && (info.tokenSource ?? 'none') === 'none'
+    if (signedOut) return { ok: false, reason: 'signin' }
+    return {
+      ok: false,
+      reason: 'apikey',
+      detail: keyed
+        ? `an API key (${info.apiKeySource})`
+        : provider !== 'firstParty'
+          ? `another provider (${provider})`
+          : 'a login without a Claude plan'
+    }
   } catch (err) {
     return { ok: false, reason: 'start', detail: String(err instanceof Error ? err.message : err) }
   } finally {

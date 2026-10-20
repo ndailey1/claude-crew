@@ -25,6 +25,7 @@ import {
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
+import { PLAN_ONLY, planBlock, refreshPlan } from './plan'
 import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
   commitAll,
@@ -751,14 +752,16 @@ export class Crew {
 
   // A request from the Owner. To the CEO: a new request it can delegate for, at low effort
   // unless asked otherwise. To a manager directly: the CEO is told, so it stays in the loop.
-  run(
+  async run(
     id: string,
     prompt: string,
     effort?: Effort,
     handoff?: HandoffSpec | null,
     model?: string
-  ): number {
+  ): Promise<number> {
     if (!prompt.trim()) throw new Error('Empty request')
+    // Plan only: re-check once in case the Owner just signed in, then refuse.
+    if (planBlock() && !(await refreshPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
     if (model !== undefined && !/^[\w.:-]{1,64}$/.test(model)) throw new Error('Unknown model')
     if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
     let spec: HandoffSpec | null = null
@@ -1450,6 +1453,7 @@ export class Crew {
         this.board.forAgent(id),
         {
           away: () => this.runtime.away.on,
+          planBlock: () => planBlock(),
           changed: () => this.scheduleSave(),
           taskEnded: (task, outcome) => this.taskEnded(id, task, outcome),
           denied: (toolName, summary, agentName) =>

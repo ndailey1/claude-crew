@@ -452,16 +452,23 @@ async function fail(): Promise<void> {
   check('Signed out: the CEO explains', /not signed in/i.test(said), said)
   await shoot('fail-signed-out')
 
-  // A key Claude rejects: the sign-in check passes, the task itself fails.
+  // Back on the real login (API keys never reach Claude, so a bad key can't stand in for a
+  // failure any more); a model Claude doesn't have makes the CEO's own turn fail, free of
+  // charge, before anything is delegated.
   await app.evaluate(() => {
-    process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-not-a-real-key-for-tour-tests'
+    delete process.env.CLAUDE_CONFIG_DIR
   })
+  await page.evaluate(() =>
+    (
+      window as unknown as { api: { updateAgent: (id: string, patch: unknown) => Promise<void> } }
+    ).api.updateAgent('ceo', { model: 'claude-no-such-model' })
+  )
   await choose('Try again')
   await read('demo-send', 60_000)
   await page.click('.composer button[type="submit"]')
   await read('demo-delegating')
   await read('demo-failed', 120_000)
-  check("Task failure: the CEO explains its own turn's failure", /not signed in/i.test(said), said)
+  check("Task failure: the CEO explains its own turn's failure", /try again/i.test(said), said)
   const log = (await snap()).agents.find((a) => a.agent.id === 'ceo')?.log ?? []
   const result = log.find((e) => e.kind === 'result')
   check(
