@@ -197,7 +197,8 @@ export const STEPS: Step[] = [
     say: () =>
       "And this is my chat, the easy way to get things done. Tell me what you need and I'll " +
       'hand it to the right teammates and report back here.\n' +
-      "I only route work and write short reports, so I'm quick and cheap on purpose.",
+      'I only route work and write short reports, so my part of a job is quick and uses ' +
+      'very little of your Claude plan.',
     target: () => ['.comms-panel'],
     enter: (_, host) => showCeo(host)
   },
