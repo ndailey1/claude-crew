@@ -6,6 +6,7 @@ import { is } from '@electron-toolkit/utils'
 import { claudeBinary } from './claudeBinary'
 import {
   AgentSession,
+  PAUSED_RESTART,
   type AgentConfig,
   type QueuedTask,
   type StoredSession,
@@ -25,7 +26,7 @@ import {
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
-import { PLAN_ONLY, planBlock, refreshPlan } from './plan'
+import { LIMIT_REACHED, PLAN_ONLY, planBlock, planReady, refreshPlan } from './plan'
 import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
   commitAll,
@@ -43,12 +44,14 @@ import {
   TEAMS,
   EFFORTS,
   MAX_STAFF,
+  type AccountCheck,
   type AgentPolicy,
   type AgentSettings,
   type AwayDigest,
   type AwayItem,
   type AwayState,
   type BriefingUpdate,
+  type BudgetCaps,
   type CommandOutput,
   type HandoffEvent,
   type HandoffSpec,
@@ -70,6 +73,7 @@ import {
   type CrewSnapshot,
   type NewAgentInput,
   type PermissionDecision,
+  type RateLimit,
   type TeamId
 } from '../shared/types'
 
@@ -82,12 +86,15 @@ interface Runtime {
   away: AwayState
   handoffs: HandoffEvent[]
   repos: string[]
+  // The plan's usage limit is reached: every queue is held until then (see holdForLimit).
+  limit: { until: number | null; reason: string } | null
 }
 
 const emptyRuntime = (): Runtime => ({
   away: { on: false, since: null, items: [], digest: null },
   handoffs: [],
-  repos: []
+  repos: [],
+  limit: null
 })
 
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
@@ -101,9 +108,11 @@ const MAX_AWAY_ITEMS = 200
 const CEO_SAYS_WAIT_MS = 2 * 60 * 1000
 const SAVE_DELAY_MS = 1000
 const POLICY_KEYS = ['caps', 'rules', 'handoffs'] as const
+// What a manager may spend until the Owner sets its own limits in Config.
+const MANAGER_CAPS: BudgetCaps = { taskTurns: 40, taskUsd: 2, dayUsd: 10 }
 
 const policyOf = (a: StoredAgent): AgentPolicy => ({
-  caps: a.caps ?? EMPTY_CAPS,
+  caps: a.caps ?? (isCeo(a) ? EMPTY_CAPS : MANAGER_CAPS),
   rules: a.rules ?? [],
   handoffs: a.handoffs ?? []
 })
@@ -119,6 +128,19 @@ const firstLine = (text: string, max: number): string =>
       ?.trim() ?? '',
     max
   )
+// "3:15 PM", with the day when it isn't today.
+const timeText = (ms: number): string => {
+  const d = new Date(ms)
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${time} on ${d.toLocaleDateString([], { weekday: 'long' })}`
+}
+// What the CEO is told to do with a manager's report.
+const REPORT_PROMPT =
+  'That is the report above. Tell the Owner how it went in two to four plain sentences: what ' +
+  "got done and anything that needs their attention. If the Owner's request still needs more " +
+  "work, delegate the next step; otherwise don't start anything new."
 
 const SETTING_DEFAULTS = {
   purpose: '',
@@ -314,17 +336,28 @@ function persona(a: StoredAgent): string {
       `You are "${a.name}", the ${a.role} of a Claude Crew: a team of AI agents run from a desktop dashboard.`,
       'The Owner (the user) is your boss and you are their single point of contact. You do no ' +
         'hands-on work yourself (you have no file, shell or web tools): you run the crew.',
-      'When the Owner asks for something: use list_crew if you need to see who is free and what ' +
-        'they do; hand the work to the best manager with delegate, one call per manager, passing ' +
-        "the Owner's wording on faithfully (names, colours, file names, constraints) with any " +
-        'context they need; if the Owner names a teammate, delegate to that teammate. Then reply ' +
-        'to the Owner in two or three plain sentences saying who is doing what, and end your ' +
-        "turn. Don't wait or poll: the result reaches you in your notes and you are woken to report it.",
+      'Answer the Owner yourself when no work is needed: a greeting, thanks, small talk, or a ' +
+        'question about the crew (who does what, who is busy, what something cost; look with ' +
+        'list_crew or read_board). Never delegate those.',
+      'When the Owner asks for real work: use list_crew if you need to see who is free and what ' +
+        'they do; hand the work to the best manager with delegate, one call per manager and ' +
+        "never the same task twice, passing the Owner's wording on faithfully (names, colours, " +
+        'file names, constraints) with any context they need; if the Owner names a teammate, ' +
+        'delegate to that teammate. Then reply to the Owner in two or three plain sentences ' +
+        "saying who is doing what, and end your turn. Don't wait or poll: the result reaches " +
+        'you in your notes and you are woken to report it.',
+      'When you need the Owner to choose before work can start (this or that, which of these), ' +
+        'ask with the AskUserQuestion tool, which shows them clickable choices; never ask a ' +
+        'question in plain text and stop. Once they have picked, carry on with the work.',
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
-        'what got done, anything that needs their attention, and what it cost. Only delegate ' +
-        "again if the Owner's request still needs more work.",
-      'Keep every message short and free of jargon; the Owner may be new to AI tools. Never ' +
-        'claim to have done work yourself. Risky actions are approved by the Owner, not by you.',
+        'what got done and anything that needs their attention. Only delegate again if the ' +
+        "Owner's request still needs more work.",
+      "Work is done only when a manager's report says so: until a report arrives, say it is in " +
+        'progress, never that it is done. Keep every message short and free of jargon; the Owner ' +
+        'may be new to AI tools. Name files by their short name or say "in Ada\'s folder", never ' +
+        'a full path; never mention claims, branches, tool names or costs (the app shows what ' +
+        'things cost). Never claim to have done work yourself. Risky actions are approved by ' +
+        'the Owner, not by you.',
       a.purpose && `Your purpose: ${a.purpose}`,
       a.instructions,
       style
@@ -369,8 +402,8 @@ export class Crew {
   private frozen = false
   // The saved crews; the active one's files are the ones above (see crews.ts).
   private crews: CrewIndex
-  // Delegations made so far per request of the Owner's (see MAX_DELEGATIONS).
-  private delegations = new Map<string, number>()
+  // Lifts the hold for the plan's usage limit when it resets.
+  private limitTimer: NodeJS.Timeout | null = null
 
   constructor(private emit: (event: CrewEvent) => void) {
     this.crews = loadIndex()
@@ -382,7 +415,8 @@ export class Crew {
     this.sessions = new Map()
     this.runtime = emptyRuntime()
     this.briefing = null
-    this.delegations = new Map()
+    if (this.limitTimer) clearTimeout(this.limitTimer)
+    this.limitTimer = null
     this.board = new Board(
       join(app.getPath('userData'), 'board.json'),
       () =>
@@ -396,9 +430,9 @@ export class Crew {
       this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
-        wake: (id, task) => {
+        wake: (id, task, queue) => {
           const s = this.sessions.get(id)
-          if (!s || s.busy || s.paused) return false
+          if (!s || (!queue && (s.busy || s.paused))) return false
           // Every task of the CEO's belongs to a request, so delegations can be counted.
           const request = task.request ?? (isCeo({ id }) ? randomUUID() : undefined)
           s.enqueue({ ...task, request, source: 'dm' })
@@ -415,6 +449,14 @@ export class Crew {
     for (const a of this.agents) if (a.repo) this.knowRepo(a.repo)
     // Away mode means "keep working without me", so a restart doesn't hold the queues.
     if (this.runtime.away.on) for (const s of this.sessions.values()) s.resumeQueue()
+    // The CEO's queue holds the Owner's requests, reports and wake-ups, never risky work, so
+    // it goes on by itself (a report must reach the Owner even if they resume nobody else).
+    const ceo = this.sessions.get(CEO_ID)
+    if (ceo?.snapshot().agent.paused === PAUSED_RESTART) ceo.resumeQueue()
+    // A hold for the plan's limit outlives a restart until the limit resets.
+    const limit = this.runtime.limit
+    if (limit && limit.until !== null && limit.until > Date.now()) this.armLimit()
+    else if (limit) this.releaseLimit()
     try {
       if (existsSync(this.briefingFile)) {
         const stored = JSON.parse(readFileSync(this.briefingFile, 'utf8')) as Briefing
@@ -492,7 +534,10 @@ export class Crew {
   // In 'new' mode they form a new crew, which takes over once the current one is saved.
   // The roster only changes once every worktree exists, so a failure leaves the crew as it was.
   async importOrg(raw: OrgProposal, repo: string, mode: ImportMode): Promise<void> {
-    const proposal = cleanProposal(raw)
+    const proposal = cleanProposal(
+      raw,
+      (mode === 'new' ? [this.ceoAgent()] : this.agents).map((a) => a.name)
+    )
     if (!proposal.managers.length) throw new Error('The proposal has no managers')
     const root = await repoRoot(repo)
     if (!root) throw new Error('That folder is not inside a git repository')
@@ -586,6 +631,7 @@ export class Crew {
     next.staff = cleanStaff(next.staff)
     next.name = next.name.trim().slice(0, 12)
     if (!next.name) throw new Error('Agent needs a name')
+    this.assertUniqueName(next.name, id)
     if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
     if (!isLook(next.look)) throw new Error('Unknown look')
     if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
@@ -725,12 +771,20 @@ export class Crew {
     for (const s of this.sessions.values()) s.shutdown()
     try {
       this.crews = switchFiles(this.crews, id)
-    } finally {
-      // After a failed switch, crews.json says whose files are in place (see loadIndex).
-      if (this.crews.active !== id) this.crews = loadIndex()
+    } catch (err) {
+      // The files couldn't be swapped: whichever crew crews.json names (the previous one,
+      // put back by switchFiles) runs again, and the Owner sees why.
+      try {
+        this.crews = loadIndex()
+      } catch (bad) {
+        console.warn('Could not read crews.json after a failed switch', bad)
+      }
       this.open()
       this.emit({ type: 'switched', snapshot: this.snapshot() })
+      throw err
     }
+    this.open()
+    this.emit({ type: 'switched', snapshot: this.snapshot() })
   }
 
   private savedAgents(id: string): StoredAgent[] {
@@ -761,7 +815,7 @@ export class Crew {
   ): Promise<number> {
     if (!prompt.trim()) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
-    if (planBlock() && !(await refreshPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
+    if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
     if (model !== undefined && !/^[\w.:-]{1,64}$/.test(model)) throw new Error('Unknown model')
     if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
     let spec: HandoffSpec | null = null
@@ -849,28 +903,40 @@ export class Crew {
           .join(', ') || 'none'
       }.`
     }
-    // Every task of the CEO's counts delegations against its own request.
+    // Every task of the CEO's counts delegations against its own request (kept on the board,
+    // so a restart doesn't forget them).
     const running = this.session(from.id).runningTask
     if (running && !running.request) running.request = randomUUID()
     const request = running?.request ?? randomUUID()
-    const count = this.delegations.get(request) ?? 0
-    if (count >= MAX_DELEGATIONS)
+    const done = this.board.delegated(request)
+    const same = (t: string): string => t.replace(/\s+/g, ' ').trim().toLowerCase()
+    if (
+      done.some(
+        (d) => d.split('\n')[0] === target.id && same(d.slice(target.id.length + 1)) === same(task)
+      )
+    )
+      return (
+        `Not delegated again: ${target.name} already has that exact task from you for this ` +
+        'request. Tell the Owner it is in motion and end your turn.'
+      )
+    if (done.length >= MAX_DELEGATIONS)
       return (
         `Not delegated: you have already handed out ${MAX_DELEGATIONS} tasks for this request of ` +
         "the Owner's. Report to the Owner instead, and let them decide what's next."
       )
-    this.delegations.set(request, count + 1)
+    this.board.recordDelegation(request, target.id, task)
     const prompt = [task, context && `Context from the CEO: ${context}`]
       .filter(Boolean)
       .join('\n\n')
     const session = this.session(target.id)
     const pos = session.enqueue({ prompt, source: 'delegated', from: from.name, request })
-    const paused = session.paused ? session.snapshot().agent.paused : null
-    const where = pos
-      ? paused
-        ? `queued (position ${pos}); their queue is paused: ${paused.toLowerCase()}, so the Owner has to resume it`
-        : `queued behind their current work (position ${pos})`
-      : 'they have started'
+    // The queue may be on hold (budget, plan, after a restart): then nothing has started.
+    const paused = session.snapshot().agent.paused
+    const where = paused
+      ? `queued, paused: ${paused.toLowerCase()} (position ${pos || 1}); it starts once the Owner resumes their queue`
+      : pos
+        ? `queued behind their current work (position ${pos})`
+        : 'they have started'
     return (
       `Delegated to ${target.name}: ${where}. Their result reaches you in your notes when they ` +
       "finish and you'll be woken to report it. Tell the Owner what's in motion and end your turn."
@@ -915,11 +981,16 @@ export class Crew {
 
   // ---- Hand-offs ----
 
-  private taskEnded(id: string, task: QueuedTask, outcome: TaskOutcome): void {
+  private taskEnded(
+    id: string,
+    task: QueuedTask,
+    outcome: TaskOutcome,
+    dropped: QueuedTask[]
+  ): void {
     const source = this.agents.find((a) => a.id === id)
     if (!source) return
     const handed = this.handOff(source, task, outcome)
-    this.reportToCeo(source, task, outcome, handed)
+    this.reportToCeo(source, task, outcome, handed, dropped)
   }
 
   // Queues the hand-offs that follow a finished task (and the away-mode record of it);
@@ -981,11 +1052,13 @@ export class Crew {
           spec.instruction ||
             'Take it from here: review their result and continue the work in your area.'
         ].join('\n\n')
+        // A hand-off that follows a delegated task keeps its request, so it reports to the CEO.
         const pos = this.session(target.id).enqueue({
           prompt,
           source: 'handoff',
           from: `Hand-off from ${source.name}`,
-          chain: { id: chain, depth }
+          chain: { id: chain, depth },
+          request: task.request
         })
         event.note = pos ? `Queued (position ${pos})` : 'Started'
         handed.push(target.name)
@@ -1014,13 +1087,21 @@ export class Crew {
     return handed
   }
 
-  // A delegated task's result goes back to the CEO, which is woken to tell the Owner. A task
-  // the Owner gave a manager directly is only noted, for the CEO's next turn.
+  // Work the CEO is waiting on: what it delegated, and hand-offs that followed.
+  private forCeo(task: QueuedTask): boolean {
+    return task.source === 'delegated' || (task.source === 'handoff' && !!task.request)
+  }
+
+  // A delegated task's result (or that of a hand-off that followed one) goes back to the CEO,
+  // which is woken to tell the Owner, together with delegated work cancelled with it (Stop
+  // drops the queue). A task the Owner gave a manager directly is only noted, for the CEO's
+  // next turn.
   private reportToCeo(
     source: StoredAgent,
     task: QueuedTask,
     outcome: TaskOutcome,
-    handed: string[]
+    handed: string[],
+    dropped: QueuedTask[] = []
   ): void {
     if (isCeo(source) || !this.sessions.has(CEO_ID)) return
     const summary = clip(outcome.text.replace(/\s+/g, ' ').trim() || '(no summary)', 3000)
@@ -1028,30 +1109,129 @@ export class Crew {
     const passedOn = handed.length
       ? ` Their result was handed on to ${handed.join(' and ')} as a new task (a hand-off rule).`
       : ''
-    if (task.source === 'delegated') {
-      const cost = outcome.usage
-        ? ` (cost ${usd(outcome.usage.costUsd)}, ${outcome.usage.turns} turn${outcome.usage.turns === 1 ? '' : 's'})`
+    const cancelled = dropped.filter((t) => this.forCeo(t))
+    if (this.forCeo(task)) {
+      const what =
+        task.source === 'delegated'
+          ? 'the task you delegated'
+          : 'the hand-off that followed a task you delegated'
+      const also = cancelled.length
+        ? ` Cancelled with it, before starting: ${this.taskList(cancelled)}.`
         : ''
       this.board.deliver(
         CEO_ID,
-        `${source.name} ${result} the task you delegated${cost}: "${clip(task.prompt, 300)}". ` +
-          `Their summary: ${summary}${passedOn}`,
+        `${source.name} ${result} ${what}: "${clip(task.prompt, 300)}". ` +
+          `Their summary: ${summary}${passedOn}${also}`,
         {
-          prompt:
-            'That is the report above. Tell the Owner how it went in two to four plain ' +
-            'sentences: what got done, anything that needs their attention, and the cost from the ' +
-            "report. If the Owner's request still needs more work, delegate the next step; " +
-            "otherwise don't start anything new.",
+          prompt: REPORT_PROMPT,
           from: source.name,
-          display: `${source.name} reported back${outcome.ok ? '' : ' (failed)'}: ${clip(firstLine(outcome.text, 200) || task.prompt, 200)}`,
+          display:
+            `${source.name} reported back${outcome.ok ? '' : ' (failed)'}: ` +
+            clip(firstLine(outcome.text, 200) || task.prompt, 200) +
+            (cancelled.length ? ` · ${cancelled.length} queued task(s) cancelled` : ''),
           request: task.request
         }
       )
-    } else if (task.source === 'owner')
+      return
+    }
+    if (task.source === 'owner')
       this.board.deliver(
         CEO_ID,
         `${source.name} ${result} the Owner's direct request "${clip(task.prompt, 200)}": ${clip(summary, 400)}${passedOn}`
       )
+    if (cancelled.length) this.droppedTasks(source.id, cancelled, 'the agent was stopped')
+  }
+
+  private taskList(tasks: QueuedTask[]): string {
+    return tasks.map((t) => `"${clip(firstLine(t.prompt, 160), 160)}"`).join('; ')
+  }
+
+  // Delegated work thrown away from a queue without running (Stop, Clear queue, Reset,
+  // Remove): the CEO is told, so it never reports it as in motion or done.
+  private droppedTasks(id: string, tasks: QueuedTask[], why: string): void {
+    const source = this.agents.find((a) => a.id === id)
+    const mine = tasks.filter((t) => this.forCeo(t))
+    if (!source || !mine.length || !this.sessions.has(CEO_ID)) return
+    const one = mine.length === 1
+    this.board.deliver(
+      CEO_ID,
+      `${source.name}'s ${one ? 'task was' : `${mine.length} tasks were`} cancelled before ` +
+        `starting (${why}): ${this.taskList(mine)}. The Owner did this from the dashboard; the ` +
+        'work was not done.',
+      {
+        prompt:
+          'That is the note above. Tell the Owner in one or two plain sentences which work was ' +
+          'cancelled and offer to send it out again; start nothing unless they ask.',
+        from: source.name,
+        display: `${source.name}'s queued ${one ? 'task was' : 'tasks were'} cancelled (${why})`,
+        request: mine[0].request
+      }
+    )
+  }
+
+  // ---- The plan's usage limit ----
+
+  private rateLimit(id: string, info: RateLimit): void {
+    if (info.status === 'rejected') this.holdForLimit(id, info.resetsAt ?? null)
+    else this.releaseLimit()
+  }
+
+  // Claude refused a request because the plan's usage limit is reached: every queue is held
+  // until the limit resets (or Claude allows a request again), with one notification. Running
+  // tasks end on their own; the Owner can still resume a queue to try sooner.
+  private holdForLimit(id: string, resetsAt: number | null): void {
+    const until = resetsAt ? resetsAt * 1000 : null
+    const reason = until ? `${LIMIT_REACHED} until ${timeText(until)}` : LIMIT_REACHED
+    const fresh = !this.runtime.limit
+    this.runtime = { ...this.runtime, limit: { until, reason } }
+    this.saveRuntime()
+    for (const s of this.sessions.values()) s.hold(reason)
+    this.armLimit()
+    if (!fresh) return
+    const text = `${reason}. Nothing new starts until then; resume a queue to try sooner.`
+    this.sessions.get(id)?.notice(text)
+    this.emit({ agentId: id, type: 'budget_stop', text })
+    this.addAwayItem({
+      kind: 'budget',
+      id: randomUUID(),
+      ts: Date.now(),
+      agentId: id,
+      agentName: this.agents.find((a) => a.id === id)?.name ?? id,
+      text
+    })
+  }
+
+  private armLimit(): void {
+    if (this.limitTimer) clearTimeout(this.limitTimer)
+    this.limitTimer = null
+    const until = this.runtime.limit?.until
+    if (until === null || until === undefined) return
+    const wait = Math.min(Math.max(until - Date.now(), 0), 2 ** 31 - 1)
+    this.limitTimer = setTimeout(() => this.releaseLimit(), wait)
+  }
+
+  private releaseLimit(): void {
+    if (this.limitTimer) clearTimeout(this.limitTimer)
+    this.limitTimer = null
+    const limit = this.runtime.limit
+    if (!limit) return
+    this.runtime = { ...this.runtime, limit: null }
+    this.saveRuntime()
+    for (const s of this.sessions.values()) s.release(limit.reason)
+  }
+
+  // ---- Plan only ----
+
+  // Asks Claude how this computer is signed in (the sign-in notice and the periodic check
+  // call this); queues held for the plan go on once it is fine.
+  async checkPlan(): Promise<AccountCheck> {
+    const result = await refreshPlan()
+    if (!planBlock()) this.resumePlanPauses()
+    return result
+  }
+
+  resumePlanPauses(): void {
+    for (const s of this.sessions.values()) s.resumePlanPause()
   }
 
   // ---- Away mode ----
@@ -1244,6 +1424,12 @@ export class Crew {
         headline: briefing.headline && { ...briefing.headline }
       }
       this.emit({ type: 'briefing', briefing: this.briefing })
+      // Written at every step, so a briefing cut short by quitting keeps what it had.
+      try {
+        writeJson(this.briefingFile, this.briefing)
+      } catch (err) {
+        console.warn('Could not save the briefing', err)
+      }
     }
     publish()
     for (const update of briefing.updates) {
@@ -1276,7 +1462,6 @@ export class Crew {
     }
     briefing.finishedAt = Date.now()
     publish()
-    writeJson(this.briefingFile, this.briefing)
   }
 
   stop(id: string): void {
@@ -1299,8 +1484,15 @@ export class Crew {
     decision: PermissionDecision,
     rule?: RuleSuggestion | null
   ): void {
-    const saved = decision === 'always' && rule?.tool ? this.addRule(id, rule) : undefined
-    this.session(id).respond(requestId, decision, saved)
+    const session = this.session(id)
+    // Settled meanwhile (stopped, away mode, answered elsewhere): nothing to save or answer.
+    const request = session.request(requestId)
+    if (!request) return
+    // "Always" saves a standing rule the Owner can see in Config: the one they edited, else
+    // the one suggested for the request.
+    const chosen = decision === 'always' ? (rule?.tool ? rule : request.suggestedRule) : null
+    const saved = chosen?.tool ? this.addRule(id, chosen) : undefined
+    session.respond(requestId, decision, saved)
   }
 
   // A hand-picked folder replaces any worktree, so the agent no longer counts as on the repo.
@@ -1313,9 +1505,18 @@ export class Crew {
     this.emitRoster()
   }
 
+  // Delegation and messages find teammates by name, so no two may share one.
+  private assertUniqueName(name: string, exceptId?: string): void {
+    const key = name.trim().toLowerCase()
+    const other = this.agents.find((a) => a.id !== exceptId && a.name.trim().toLowerCase() === key)
+    if (other)
+      throw new Error(`There is already a teammate called ${other.name}; pick another name`)
+  }
+
   add(input: NewAgentInput): string {
     const name = input.name.trim().slice(0, 12)
     if (!name) throw new Error('Agent needs a name')
+    this.assertUniqueName(name)
     const base =
       name
         .toLowerCase()
@@ -1352,7 +1553,7 @@ export class Crew {
       throw new Error(`${existing.name} is still working; stop them first`)
     const id =
       existing?.id ??
-      (this.agents.some((a) => a.id === 'web-designer')
+      ([...this.agents, ...this.restingAgents()].some((a) => a.id === 'web-designer')
         ? `web-designer-${randomUUID().slice(0, 4)}`
         : 'web-designer')
     const agent: StoredAgent = {
@@ -1390,6 +1591,8 @@ export class Crew {
     if (isCeo({ id })) throw new Error("The CEO can't be removed; every crew has one")
     const session = this.session(id)
     if (session.busy) throw new Error('Stop the agent before removing it')
+    // Delegated work still queued is reported to the CEO as cancelled.
+    session.clearQueue('the agent was removed')
     this.sessions.delete(id)
     this.agents = this.agents.filter((a) => a.id !== id)
     for (const a of this.agents)
@@ -1433,8 +1636,8 @@ export class Crew {
       model: a.model,
       access: isCeo(a) ? 'default' : a.access,
       blockedTools: isCeo(a) ? [] : a.blockedTools,
-      // The CEO works through the crew tools alone.
-      tools: isCeo(a) ? [] : undefined,
+      // The CEO works through the crew tools alone, plus questions to the Owner.
+      tools: isCeo(a) ? ['AskUserQuestion'] : undefined,
       staff: isCeo(a) ? [] : a.staff,
       persona: persona(a),
       caps: policyOf(a).caps,
@@ -1454,8 +1657,10 @@ export class Crew {
         {
           away: () => this.runtime.away.on,
           planBlock: () => planBlock(),
+          planReady: () => planReady(),
           changed: () => this.scheduleSave(),
-          taskEnded: (task, outcome) => this.taskEnded(id, task, outcome),
+          taskEnded: (task, outcome, dropped) => this.taskEnded(id, task, outcome, dropped),
+          dropped: (tasks, why) => this.droppedTasks(id, tasks, why),
           denied: (toolName, summary, agentName) =>
             this.addAwayItem({
               kind: 'denied',
@@ -1475,7 +1680,8 @@ export class Crew {
               agentId: id,
               agentName: name(),
               text
-            })
+            }),
+          rateLimit: (info) => this.rateLimit(id, info)
         },
         restored
       )
@@ -1539,10 +1745,15 @@ export class Crew {
     try {
       if (!existsSync(this.runtimeFile)) return
       const stored = JSON.parse(readFileSync(this.runtimeFile, 'utf8')) as Partial<Runtime>
+      const limit = stored.limit
       this.runtime = {
         away: { ...this.runtime.away, ...stored.away },
         handoffs: Array.isArray(stored.handoffs) ? stored.handoffs : [],
-        repos: Array.isArray(stored.repos) ? stored.repos : []
+        repos: Array.isArray(stored.repos) ? stored.repos : [],
+        limit:
+          limit && typeof limit.reason === 'string'
+            ? { until: typeof limit.until === 'number' ? limit.until : null, reason: limit.reason }
+            : null
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

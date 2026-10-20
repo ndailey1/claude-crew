@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { claudeBinary } from './claudeBinary'
-import type {
-  AgentDefinition,
-  PermissionResult,
-  PermissionUpdate,
-  SDKMessage
-} from '@anthropic-ai/claude-agent-sdk'
+import type { AgentDefinition, PermissionResult, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type {
   AgentEvent,
   AgentInfo,
@@ -23,6 +18,7 @@ import type {
   LookId,
   PermissionDecision,
   PermissionRequest,
+  RateLimit,
   StaffMember,
   TaskResult,
   TeamId,
@@ -34,9 +30,11 @@ import { describeRule, emptyAgentUsage, matchRule, rollDay, addUsage, suggestRul
 
 interface PendingPermission {
   request: PermissionRequest
-  suggestions?: PermissionUpdate[]
   resolve: (result: PermissionResult) => void
   askerKey?: string
+  // The SDK's abort signal for the request and the listener answering it, removed on settle.
+  signal: AbortSignal
+  onAbort: () => void
 }
 
 export interface AgentConfig {
@@ -119,19 +117,30 @@ export interface TaskOutcome {
 // What the session needs from the crew around it.
 export interface SessionHooks {
   away(): boolean
-  // Why no task may start (not on a Claude plan), or null.
-  planBlock(): string | null
+  // Why no task may start (not on a Claude plan), null when it may; undefined while the first
+  // account check is still running.
+  planBlock(): string | null | undefined
+  // Resolves once the first account check is done.
+  planReady(): Promise<void>
   // Something worth persisting changed.
   changed(): void
-  taskEnded(task: QueuedTask, outcome: TaskOutcome): void
+  // `dropped`: tasks still queued behind the one that ended, thrown away with it (Stop).
+  taskEnded(task: QueuedTask, outcome: TaskOutcome, dropped: QueuedTask[]): void
+  // Queued tasks thrown away without running (the queue was cleared, the session reset or
+  // the agent removed).
+  dropped(tasks: QueuedTask[], why: string): void
   // A request denied because the Owner is away.
   denied(toolName: string, summary: string, agentName: string): void
   budgetStop(text: string): void
+  // The plan's usage limit was reached (status 'rejected') or is fine again.
+  rateLimit(info: RateLimit): void
 }
 
 export const PAUSED_RESTART = 'Paused after the app restarted'
 const PAUSED_BUDGET = 'Daily budget reached'
 const PAUSED_PLAN = 'Not on a Claude plan'
+// A spawn tool's placeholder result when its subagent carries on in the background.
+const BACKGROUNDED = /running in the background/i
 const LOG_KEEP = 300
 const AWAY_QUESTION_MESSAGE =
   'The Owner is away and cannot answer right now. Pick the most sensible option yourself, say ' +
@@ -231,7 +240,9 @@ export class AgentSession {
   private totals: SessionTotals | null = null
   private grants: { toolName: string; key: string }[] = []
   private shuttingDown = false
-  // Per run: whether the SDK session started, and how the task ended.
+  // Per run: whether the task got past the plan check and the SDK session started, and how
+  // the task ended.
+  private started = false
   private sawInit = false
   private outcome: TaskOutcome | null = null
   // The latest result that came while staff still worked in the background: the SDK sends
@@ -304,12 +315,14 @@ export class AgentSession {
       .map((e) =>
         e.kind === 'tool_result' && e.text.length > 1500 ? { ...e, text: e.text.slice(0, 1500) } : e
       )
+    // A task still waiting for the account check hasn't started: it goes back on the queue.
+    const waiting = this.busy && !this.started && this.current ? [this.current] : []
     return {
       sessionId: this.info.sessionId,
       model: this.info.model,
       log,
-      queue: this.queue,
-      current: this.busy ? this.current : null,
+      queue: [...waiting, ...this.queue],
+      current: this.busy && this.started ? this.current : null,
       paused: this.info.paused ?? null,
       usage: this.usage,
       totals: this.totals
@@ -351,6 +364,7 @@ export class AgentSession {
 
   resetSession(): void {
     if (this.busy) throw new Error('Cannot reset while a task is running')
+    const dropped = this.queue
     this.log = []
     this.queue = []
     this.totals = null
@@ -364,6 +378,7 @@ export class AgentSession {
       paused: null
     })
     this.hooks?.changed()
+    if (dropped.length) this.hooks?.dropped(dropped, 'the session was reset')
   }
 
   // Quitting: the running task and the queue are saved (see persist) and resumed on restart.
@@ -379,7 +394,8 @@ export class AgentSession {
     if (!this.busy) this.next()
   }
 
-  clearQueue(): void {
+  clearQueue(why = 'the queue was cleared'): void {
+    const dropped = this.queue
     this.queue = []
     this.update({
       queued: 0,
@@ -387,19 +403,37 @@ export class AgentSession {
       activity: this.busy ? this.info.activity : 'Queue cleared'
     })
     this.hooks?.changed()
+    if (dropped.length) this.hooks?.dropped(dropped, why)
+  }
+
+  // The account check turned out fine: a queue held for it goes on.
+  resumePlanPause(): void {
+    if (this.info.paused === PAUSED_PLAN) this.resumeQueue()
+  }
+
+  // Holds the queue for a crew-wide reason (the plan's usage limit), unless it is already
+  // paused; the running task goes on. release() with the same reason lets it go.
+  hold(reason: string): void {
+    if (this.info.paused) return
+    this.update({ paused: reason, activity: this.busy ? this.info.activity : reason })
+    this.hooks?.changed()
+  }
+
+  release(reason: string): void {
+    if (this.info.paused === reason) this.resumeQueue()
+  }
+
+  // A request still waiting on the Owner, or undefined once it is settled.
+  request(requestId: string): PermissionRequest | undefined {
+    return this.pending.get(requestId)?.request
   }
 
   async run(task: QueuedTask): Promise<void> {
     if (this.busy) throw new Error(`${this.info.name} is already working on a task`)
-    const blocked = this.hooks?.planBlock()
-    if (blocked) {
-      // Not on a Claude plan: keep the task and hold the queue until the Owner signs in.
-      this.queue.unshift(task)
-      this.update({ paused: PAUSED_PLAN, queued: this.queue.length, activity: PAUSED_PLAN })
-      this.push({ kind: 'error', ts: Date.now(), text: blocked })
-      this.hooks?.changed()
-      return
-    }
+    // Plan only: a computer known to bill Claude another way holds the queue right away;
+    // while the first account check is still running, the task waits for it below.
+    let blocked = this.hooks?.planBlock() ?? null
+    if (blocked) return this.holdForPlan(task, blocked)
     this.usage = rollDay(this.usage)
     const caps = this.config.caps
     const dayLeft = caps.dayUsd !== null ? caps.dayUsd - this.usage.today.costUsd : null
@@ -425,29 +459,43 @@ export class AgentSession {
 
     this.abort = new AbortController()
     this.current = task
+    this.started = false
     this.outcome = null
-    if (task.grant) this.grants.push(task.grant)
     this.update({ running: true, paused: null, queued: this.queue.length })
-    const shown = task.display ?? task.prompt
-    this.push({
-      kind: 'task',
-      ts: Date.now(),
-      text: task.resumed ? `${shown}\n\n(Resumed after a restart.)` : shown,
-      effort: task.effort,
-      ...(task.from && { from: task.from }),
-      ...(task.source === 'delegated' && { delegated: true })
-    })
     this.setStatus('thinking', 'Starting session…')
     this.hooks?.changed()
+    // Why the task ended without a result (the SDK threw), for the report to the CEO.
+    let failure: string | null = null
+    let held = false
 
     try {
+      if (blocked === undefined && this.hooks) {
+        await this.hooks.planReady()
+        blocked = this.hooks.planBlock() ?? null
+        if (this.abort.signal.aborted) throw new Error('Stopped')
+        if (blocked) {
+          held = true
+          return
+        }
+      }
+      this.started = true
+      if (task.grant) this.grants.push(task.grant)
+      const shown = task.display ?? task.prompt
+      this.push({
+        kind: 'task',
+        ts: Date.now(),
+        text: task.resumed ? `${shown}\n\n(Resumed after a restart.)` : shown,
+        effort: task.effort,
+        ...(task.from && { from: task.from }),
+        ...(task.source === 'delegated' && { delegated: true })
+      })
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const coord = this.coord
       let notes: string | null = null
       if (coord) {
         const branch = await currentBranch(this.config.workdir)
         if (branch) coord.setBranch(branch)
-        coord.beginTask()
+        coord.beginTask(task.source === 'dm')
         notes = coord.drainNotes()
         if (notes) this.push({ kind: 'board', ts: Date.now(), text: notes })
       }
@@ -502,8 +550,8 @@ export class AgentSession {
                 ]
               }
             }),
-            canUseTool: (toolName, input, { signal, suggestions, agentID }) =>
-              this.decide(toolName, input, signal, suggestions, agentID)
+            canUseTool: (toolName, input, { signal, agentID }) =>
+              this.decide(toolName, input, signal, agentID)
           }
         })
       const resume = this.info.sessionId ?? undefined
@@ -527,11 +575,8 @@ export class AgentSession {
         this.setStatus('idle', 'Stopped')
       } else if (!this.outcome) {
         // Error results (limits, failures) were already reported by handle(); the SDK then throws.
-        this.push({
-          kind: 'error',
-          ts: Date.now(),
-          text: String(err instanceof Error ? err.message : err)
-        })
+        failure = String(err instanceof Error ? err.message : err)
+        this.push({ kind: 'error', ts: Date.now(), text: failure })
         this.setStatus('failed', 'Session error')
       }
     } finally {
@@ -543,22 +588,45 @@ export class AgentSession {
       this.current = null
       this.grants = []
       this.interim = null
-      // Quitting: leave the queue as persisted so it resumes on restart.
-      if (!this.shuttingDown) {
+      if (held) {
+        // Not on a Claude plan after all: the task waits at the front of the queue.
+        this.holdForPlan(task, blocked!)
+      } else if (!this.shuttingDown) {
+        // Quitting: leave the queue as persisted so it resumes on restart.
         const finished =
           this.info.status === 'done'
             ? 'Task complete'
             : this.info.status === 'failed'
               ? 'Task failed'
               : this.info.activity
+        // Stop drops the queue too; the crew tells the CEO about delegated work in it.
+        const dropped = aborted ? this.queue : []
         if (aborted) this.queue = []
         this.update({ running: false, activity: finished, queued: this.queue.length })
-        const outcome = this.outcome ?? { ok: false, text: aborted ? 'Stopped' : 'Session error' }
-        this.hooks?.taskEnded(task, { ...outcome, ok: outcome.ok && !aborted })
+        const outcome = this.outcome ?? {
+          ok: false,
+          text: aborted ? 'Stopped' : failure ? `Session error: ${failure}` : 'Session error'
+        }
+        this.hooks?.taskEnded(task, { ...outcome, ok: outcome.ok && !aborted }, dropped)
         this.hooks?.changed()
         this.next()
       }
     }
+  }
+
+  // Not on a Claude plan: the task waits at the front and the queue is held until the Owner
+  // signs in (resumePlanPause) or resumes it.
+  private holdForPlan(task: QueuedTask, text: string): void {
+    this.queue.unshift(task)
+    this.update({
+      running: false,
+      status: 'idle',
+      paused: PAUSED_PLAN,
+      queued: this.queue.length,
+      activity: PAUSED_PLAN
+    })
+    this.push({ kind: 'error', ts: Date.now(), text })
+    this.hooks?.changed()
   }
 
   // Starts the next queued task, unless the queue is paused.
@@ -581,7 +649,9 @@ export class AgentSession {
     if (!this.busy && (!this.info.paused || task.source === 'owner')) {
       if (this.info.paused) this.update({ paused: null })
       void this.run(task)
-      return 0
+      // run() refuses at once, holding the queue, when the agent is over its daily budget or
+      // the computer is known not to be on a Claude plan.
+      return this.busy ? 0 : this.queue.length
     }
     this.queue.push(task)
     this.update({ queued: this.queue.length })
@@ -664,11 +734,16 @@ export class AgentSession {
     for (const a of this.asks) a.abort()
   }
 
-  // Away mode just turned on: nothing waits for the Owner any more.
+  // Away mode just turned on: nothing waits for the Owner any more. A question is left to
+  // the agent, like one asked while away.
   denyPendingForAway(): void {
     for (const p of [...this.pending.values()]) {
+      const question = p.request.toolName === 'AskUserQuestion'
       this.awayDeny(p.request.toolName, p.request.input, p.request.agentName)
-      this.settle(p.request.id, { behavior: 'deny', message: AWAY_MESSAGE })
+      this.settle(p.request.id, {
+        behavior: 'deny',
+        message: question ? AWAY_QUESTION_MESSAGE : AWAY_MESSAGE
+      })
     }
     if (this.info.status === 'waiting_approval') this.setStatus('thinking', 'Skipped (Owner away)')
   }
@@ -731,11 +806,10 @@ export class AgentSession {
             behavior: 'deny',
             message: 'The user denied this action from the Claude Crew dashboard.'
           }
-        : {
-            behavior: 'allow',
-            updatedInput: p.request.input,
-            updatedPermissions: decision === 'always' ? p.suggestions : undefined
-          }
+        : // Standing approvals are the app's own rules (shown in Config, matched in decide);
+          // Claude's suggested permissions are never passed on, since they would write
+          // <workdir>/.claude/settings.local.json, which the Owner never sees.
+          { behavior: 'allow', updatedInput: p.request.input }
     )
     const tool = { name: p.request.toolName, summary: summarizeToolInput(p.request.input) }
     if (p.askerKey && this.subs.has(p.askerKey)) {
@@ -766,7 +840,6 @@ export class AgentSession {
     toolName: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
-    suggestions?: PermissionUpdate[],
     agentID?: string
   ): Promise<PermissionResult> {
     const allow: PermissionResult = { behavior: 'allow', updatedInput: input }
@@ -778,7 +851,7 @@ export class AgentSession {
         this.awayDeny(toolName, input, asker)
         return Promise.resolve({ behavior: 'deny', message: AWAY_QUESTION_MESSAGE })
       }
-      return this.requestPermission(toolName, input, signal, suggestions, agentID)
+      return this.requestPermission(toolName, input, signal, agentID)
     }
     const key = summarizeToolInput(input)
     const grant = this.grants.findIndex((g) => g.toolName === toolName && g.key === key)
@@ -809,19 +882,20 @@ export class AgentSession {
       this.awayDeny(toolName, input, asker)
       return Promise.resolve({ behavior: 'deny', message: AWAY_MESSAGE })
     }
-    return this.requestPermission(toolName, input, signal, suggestions, agentID)
+    return this.requestPermission(toolName, input, signal, agentID)
   }
 
   private awayDeny(toolName: string, input: Record<string, unknown>, asker: string): void {
     this.push({ kind: 'permission', ts: Date.now(), toolName, decision: 'deny', by: 'Owner away' })
-    this.hooks?.denied(toolName, summarizeToolInput(input), asker)
+    // A question has no action to "approve now" later: the agent picks an option itself.
+    if (toolName !== 'AskUserQuestion')
+      this.hooks?.denied(toolName, summarizeToolInput(input), asker)
   }
 
   private requestPermission(
     toolName: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
-    suggestions?: PermissionUpdate[],
     agentID?: string
   ): Promise<PermissionResult> {
     return new Promise((resolve) => {
@@ -838,10 +912,9 @@ export class AgentSession {
         suggestedRule:
           toolName === 'AskUserQuestion' ? null : suggestRule(toolName, input, this.config.workdir)
       }
-      this.pending.set(request.id, { request, suggestions, resolve, askerKey: found?.[0] })
-      signal.addEventListener('abort', () =>
-        this.settle(request.id, { behavior: 'deny', message: 'Aborted' })
-      )
+      const onAbort = (): void => this.settle(request.id, { behavior: 'deny', message: 'Aborted' })
+      this.pending.set(request.id, { request, resolve, askerKey: found?.[0], signal, onAbort })
+      signal.addEventListener('abort', onAbort)
       // Later requests queue behind the one on screen (`permission`); `requests` lists them all.
       this.emitPermissions()
       const tool = { name: toolName, summary: summarizeToolInput(input) }
@@ -878,6 +951,7 @@ export class AgentSession {
     const p = this.pending.get(requestId)
     if (!p) return
     this.pending.delete(requestId)
+    p.signal.removeEventListener('abort', p.onAbort)
     p.resolve(result)
     this.emitPermissions()
   }
@@ -886,7 +960,10 @@ export class AgentSession {
     if (!this.pending.size) return
     const all = [...this.pending.values()]
     this.pending.clear()
-    for (const p of all) p.resolve(result)
+    for (const p of all) {
+      p.signal.removeEventListener('abort', p.onAbort)
+      p.resolve(result)
+    }
     this.emitPermissions()
   }
 
@@ -1019,14 +1096,18 @@ export class AgentSession {
         if (!Array.isArray(content)) break
         for (const block of content) {
           if (block.type !== 'tool_result') continue
+          const text = toolResultText(block.content)
           const sub = this.subs.get(block.tool_use_id)
+          // Without a task_started message, the placeholder result is the only sign that the
+          // staff member carries on in the background (and will report back later).
+          if (sub && !sub.backgrounded && BACKGROUNDED.test(text)) sub.backgrounded = true
           if (sub && !sub.backgrounded) this.finishSub(block.tool_use_id, !block.is_error)
           this.push({
             kind: 'tool_result',
             ts,
             toolUseId: block.tool_use_id,
             isError: !!block.is_error,
-            text: toolResultText(block.content).slice(0, 4000)
+            text: text.slice(0, 4000)
           })
         }
         this.setStatus('thinking', 'Thinking…')
@@ -1034,15 +1115,14 @@ export class AgentSession {
       }
       case 'rate_limit_event': {
         const r = msg.rate_limit_info
-        this.emit({
-          type: 'rate_limit',
-          rateLimit: {
-            status: r.status,
-            type: r.rateLimitType,
-            utilization: r.utilization,
-            resetsAt: r.resetsAt
-          }
-        })
+        const rateLimit: RateLimit = {
+          status: r.status,
+          type: r.rateLimitType,
+          utilization: r.utilization,
+          resetsAt: r.resetsAt
+        }
+        this.emit({ type: 'rate_limit', rateLimit })
+        this.hooks?.rateLimit(rateLimit)
         break
       }
       case 'result': {
@@ -1062,12 +1142,13 @@ export class AgentSession {
                 ? `reached the daily budget of ${usd(caps.dayUsd ?? 0)}`
                 : `reached the ${usd(caps.taskUsd ?? 0)} budget for one task`
               : null
+        const errors = 'errors' in msg && msg.errors?.length ? `: ${msg.errors.join('; ')}` : ''
         const text =
           msg.subtype === 'success'
             ? msg.result
             : limit
               ? `Stopped: ${limit}`
-              : msg.subtype.replace(/_/g, ' ')
+              : `${msg.subtype.replace(/_/g, ' ')}${errors}`
         const result: TaskResult = {
           ok,
           // From the task's start: the staff's time in the background counts too.
@@ -1084,6 +1165,12 @@ export class AgentSession {
         if (waiting) {
           this.interim = { ts, result }
           this.setStatus('thinking', waiting)
+          break
+        }
+        // A result after the task was already marked done: staff we didn't know were in the
+        // background reported back. The outcome moves on; the bubble isn't repeated.
+        if (this.outcome) {
+          this.outcome = { ok, text, usage }
           break
         }
         this.complete(result)
@@ -1105,10 +1192,15 @@ export class AgentSession {
     this.emit({ type: 'subagents', subagents: this.subagentList() })
   }
 
+  // The subagent a request came from: by its task id, or the only live one whose id isn't
+  // known yet (one known to be someone else is never assumed).
   private subagentFor(agentID?: string): [string, Subagent] | undefined {
     if (!agentID) return undefined
     const live = [...this.subs.entries()].filter(([, s]) => !s.finished)
-    return live.find(([, s]) => s.taskId === agentID) ?? (live.length === 1 ? live[0] : undefined)
+    return (
+      live.find(([, s]) => s.taskId === agentID) ??
+      (live.length === 1 && !live[0][1].taskId ? live[0] : undefined)
+    )
   }
 
   private staffInfo(m: StaffMember): AgentInfo {
@@ -1159,9 +1251,11 @@ export class AgentSession {
     const member = this.config.staff.find((m) => m.key === type)
     const busy = (id: string): boolean =>
       [...this.subs.values()].some((s) => !s.finished && s.info.id === id)
+    // Asked to run in the background: known before any task_started message says so.
+    const backgrounded = input.run_in_background === true
     if (member && !busy(`${this.config.id}:${member.key}`)) {
       this.subs.set(toolUseId, {
-        backgrounded: false,
+        backgrounded,
         finished: false,
         info: {
           ...this.staffInfo(member),
@@ -1174,7 +1268,7 @@ export class AgentSession {
       return
     }
     this.subs.set(toolUseId, {
-      backgrounded: false,
+      backgrounded,
       finished: false,
       info: {
         id: toolUseId,

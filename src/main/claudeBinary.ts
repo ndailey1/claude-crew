@@ -53,14 +53,34 @@ export function claudeBinary(): {
   return existsSync(path) ? { pathToClaudeCodeExecutable: path, env } : { env }
 }
 
+const SIGN_IN_TEXT = [
+  'Signing in to Claude: press Return twice to keep the suggested choices, then',
+  'approve it in your web browser. Once you are signed in, close this window and',
+  'go back to Claude Crew.'
+]
+
 // Opens a terminal window running the bundled Claude program, which walks the user through
 // signing in to their Claude account, so friends don't have to install Claude Code first.
+// Mac and Windows get a small script (the program's path may have spaces in it).
 export async function openSignIn(): Promise<void> {
   const bin = binaryPath()
   if (!existsSync(bin))
     throw new Error('The Claude program is missing from this copy of Claude Crew')
   if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/c', 'start', 'Claude sign-in', 'cmd', '/k', bin], {
+    const script = join(app.getPath('temp'), 'claude-crew-sign-in.cmd')
+    writeFileSync(
+      script,
+      [
+        '@echo off',
+        'cls',
+        ...SIGN_IN_TEXT.map((line) => `echo ${line}`),
+        'echo.',
+        `"${bin}"`,
+        ''
+      ].join('\r\n')
+    )
+    // `start "<title>" cmd /k "<script>"`: a console window that stays open afterwards.
+    spawn('cmd.exe', ['/c', 'start', 'Claude sign-in', 'cmd.exe', '/k', script], {
       detached: true,
       stdio: 'ignore'
     }).unref()
@@ -71,10 +91,8 @@ export async function openSignIn(): Promise<void> {
     writeFileSync(
       script,
       '#!/bin/sh\nclear\n' +
-        'echo "Signing in to Claude: press Return twice to keep the suggested choices, then"\n' +
-        'echo "approve it in your web browser. Once you are signed in, close this window and"\n' +
-        'echo "go back to Claude Crew."\necho\n' +
-        `"${bin.replace(/"/g, '\\"')}"\n`,
+        SIGN_IN_TEXT.map((line) => `echo "${line}"\n`).join('') +
+        `echo\n"${bin.replace(/"/g, '\\"')}"\n`,
       { mode: 0o755 }
     )
     const error = await shell.openPath(script)
