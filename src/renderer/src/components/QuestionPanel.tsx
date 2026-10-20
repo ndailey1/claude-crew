@@ -12,6 +12,9 @@ interface Props {
   palette?: Palette
 }
 
+// Room for a typed answer: a sentence or two, not an essay.
+const OTHER_MAX = 300
+
 // A teammate's multiple-choice question, answered by clicking. One single-choice question
 // answers on the click; several questions (or pick-many) collect first, then Send.
 export function QuestionPanel({
@@ -82,9 +85,19 @@ export function QuestionPanel({
           <input
             className="question-other"
             value={other[q.question] ?? ''}
+            maxLength={OTHER_MAX}
             onChange={(e) => setOther((m) => ({ ...m, [q.question]: e.target.value }))}
-            placeholder={q.multiSelect ? 'Anything else? (optional)' : 'Or type your own answer…'}
+            placeholder={
+              q.multiSelect
+                ? 'Anything else? A sentence or two (optional)'
+                : 'Or type your own answer, a sentence or two…'
+            }
           />
+          {(other[q.question]?.length ?? 0) > OTHER_MAX - 60 && (
+            <span className="hint">
+              {other[q.question]!.length}/{OTHER_MAX} characters
+            </span>
+          )}
         </div>
       ))}
       <div className="approval-actions">

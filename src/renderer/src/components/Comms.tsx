@@ -18,15 +18,10 @@ import { Avatar } from './Avatar'
 import { ceoFraming } from './ceo'
 import { STATUS_LABEL } from './status'
 import { Feed } from './Feed'
+import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
-
-const errorText = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err)).replace(
-    /^Error invoking remote method '[^']+': (Error: )?/,
-    ''
-  )
 
 interface Props {
   snapshot: AgentSnapshot
@@ -67,6 +62,8 @@ export function Comms({
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
+  // A request on its way to the main process: a second Enter must not send it twice.
+  const [sending, setSending] = useState(false)
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -84,7 +81,7 @@ export function Comms({
     window.api
       .gitStatus(id)
       .then((status) => setGit({ id, status }))
-      .catch((err) => setGit({ id, status: null, error: String(err?.message ?? err) }))
+      .catch((err) => setGit({ id, status: null, error: errorText(err) }))
   }
   // Refresh when switching agents, changing repo, or when a task finishes.
   useEffect(() => {
@@ -94,7 +91,7 @@ export function Comms({
     window.api
       .gitStatus(id)
       .then((status) => alive && setGit({ id, status }))
-      .catch((err) => alive && setGit({ id, status: null, error: String(err?.message ?? err) }))
+      .catch((err) => alive && setGit({ id, status: null, error: errorText(err) }))
     return () => {
       alive = false
     }
@@ -124,19 +121,26 @@ export function Comms({
 
   const submit = async (): Promise<void> => {
     const prompt = draft.trim()
-    if (!prompt) return
-    if (
-      await attempt(() =>
-        window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
-      )
-    ) {
-      setDrafts((d) => ({ ...d, [agent.id]: '' }))
-      setHandoffs((h) => ({ ...h, [agent.id]: null }))
+    if (!prompt || sending) return
+    setSending(true)
+    try {
+      if (
+        await attempt(() =>
+          window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
+        )
+      ) {
+        setDrafts((d) => ({ ...d, [agent.id]: '' }))
+        setHandoffs((h) => ({ ...h, [agent.id]: null }))
+      }
+    } finally {
+      setSending(false)
     }
   }
 
   const remove = (): void => {
-    if (!confirm(`Remove ${agent.name} from the crew? Their working directory is left untouched.`))
+    if (
+      !confirm(`Remove ${agent.name} from the crew? Their folder and files stay on your computer.`)
+    )
       return
     void attempt(() => window.api.removeAgent(agent.id))
   }
@@ -174,7 +178,7 @@ export function Comms({
           <button
             className="link mono"
             onClick={() => window.api.openPath(agent.workdir)}
-            title="Open in Finder"
+            title={SHOW_IN_FOLDER}
           >
             {agent.workdir}
           </button>
@@ -183,47 +187,62 @@ export function Comms({
           <div className="git-line">
             {gitNow.status ? (
               <>
-                <span className="git-branch">⎇ {gitNow.status.branch}</span>
-                <span>{gitNow.status.changed} changed</span>
-                <span>
-                  ↑{gitNow.status.ahead} ↓{gitNow.status.behind} vs {gitNow.status.base}
+                <span
+                  title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
+                >
+                  {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'} since
+                  the last checkpoint
+                </span>
+                <span
+                  title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
+                >
+                  {gitNow.status.ahead} checkpoint{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
+                  {gitNow.status.base}
+                  {gitNow.status.behind ? ` · ${gitNow.status.behind} behind` : ''}
                 </span>
               </>
             ) : (
-              <span className="composer-error">{gitNow.error ?? 'No git status'}</span>
+              <span className="composer-error">{gitNow.error ?? "Couldn't read the folder"}</span>
             )}
-            <button className="link" onClick={refreshGit} title="Refresh git status">
+            <button className="link" onClick={refreshGit} title="Check again">
               ↻
             </button>
           </div>
         )}
-        <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} />
+        <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} details={details} />
         <div className="comms-actions">
           {repo && <ReviewButton agentId={agent.id} agentName={agent.name} hasRepo busy={busy} />}
           <button
             disabled={busy}
             onClick={() => {
-              if (!confirm(`Start a new session for ${agent.name}? They forget this conversation.`))
+              if (
+                !confirm(
+                  `Start fresh with ${agent.name}? They forget this conversation; their files stay as they are.`
+                )
+              )
                 return
               void attempt(() => window.api.reset(agent.id))
             }}
+            title="Forgets the conversation so far and starts a new one"
           >
-            New session
+            Start fresh
           </button>
           {!ceo && (
             <button className="danger" disabled={busy} onClick={remove}>
               Remove
             </button>
           )}
-          <span className="mono muted comms-session">
-            {agent.model ?? 'model —'} · session{' '}
-            {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
-          </span>
+          {details && (
+            <span className="mono muted comms-session">
+              {agent.model ?? 'model —'} · session{' '}
+              {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
+            </span>
+          )}
           <button
             className="link feed-details-toggle"
             aria-pressed={details}
             onClick={() => setDetails((d) => !d)}
-            title="Also show crew-board bookkeeping, and each step's tool name and input"
+            title="Also show the technical side: each step's tool and input, board bookkeeping, tokens and turns"
           >
             {details ? 'Hide details' : 'Show details'}
           </button>
@@ -237,6 +256,7 @@ export function Comms({
         name={agent.name}
         workdir={agent.workdir}
         details={details}
+        queued={agent.running ? agent.queued : 0}
         empty={
           ceo
             ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here."
@@ -266,10 +286,10 @@ export function Comms({
           value={draft}
           onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
           onKeyDown={(e) => {
-            // Enter sends; Shift+Enter starts a new line.
+            // Enter sends; Shift+Enter starts a new line. A held-down key sends nothing more.
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              void submit()
+              if (!e.repeat) void submit()
             }
           }}
           placeholder={
@@ -292,7 +312,10 @@ export function Comms({
         )}
         <div className="composer-actions">
           {choices.length > 0 && (
-            <label className="effort-pick" title="Which Claude model does this task">
+            <label
+              className="effort-pick"
+              title="Which version of Claude does this task: a faster one is cheaper, a smarter one is better at hard jobs"
+            >
               Model
               <select
                 value={taskModel}
@@ -323,7 +346,7 @@ export function Comms({
                 <option value="">Default</option>
                 {levels.map((l) => (
                   <option key={l} value={l}>
-                    {l === 'xhigh' ? 'Extra high' : l[0].toUpperCase() + l.slice(1)}
+                    {l === 'xhigh' ? 'Very high' : l[0].toUpperCase() + l.slice(1)}
                   </option>
                 ))}
               </select>
@@ -338,7 +361,7 @@ export function Comms({
               Stop
             </button>
           )}
-          <button type="submit" className="primary" disabled={!draft.trim()}>
+          <button type="submit" className="primary" disabled={!draft.trim() || sending}>
             {busy ? 'Queue' : ceo ? 'Send' : 'Send task'}
           </button>
         </div>

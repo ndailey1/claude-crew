@@ -5,6 +5,16 @@ import { describe } from './describe'
 import { AlwaysAllow } from './RuleOffer'
 import { QuestionPanel } from './QuestionPanel'
 
+// The exact command, file contents or change, folded away under the plain one-line summary.
+function Raw({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <details className="approval-raw">
+      <summary>{label}</summary>
+      {children}
+    </details>
+  )
+}
+
 function Preview({ request }: { request: PermissionRequest }): React.JSX.Element {
   const input = request.input
   const str = (k: string): string | undefined =>
@@ -14,24 +24,33 @@ function Preview({ request }: { request: PermissionRequest }): React.JSX.Element
     return (
       <>
         {str('description') && <div className="approval-desc">{str('description')}</div>}
-        <pre className="mono approval-code">$ {str('command')}</pre>
+        <Raw label="Show the exact command">
+          <pre className="mono approval-code">$ {str('command')}</pre>
+        </Raw>
       </>
     )
   }
   // The file is named in the head; show what goes into it.
   if (str('file_path')) {
+    const content = str('content')
     const body =
-      str('content') ??
+      content ??
       (str('new_string') !== undefined
         ? `- ${str('old_string')}\n+ ${str('new_string')}`
         : undefined)
     return body !== undefined ? (
-      <pre className="mono approval-code">{body.slice(0, 2000)}</pre>
+      <Raw label={content !== undefined ? 'Show what goes in the file' : 'Show the exact change'}>
+        <pre className="mono approval-code">{body.slice(0, 2000)}</pre>
+      </Raw>
     ) : (
       <></>
     )
   }
-  return <pre className="mono approval-code">{JSON.stringify(input, null, 2).slice(0, 2000)}</pre>
+  return (
+    <Raw label="Show the details">
+      <pre className="mono approval-code">{JSON.stringify(input, null, 2).slice(0, 2000)}</pre>
+    </Raw>
+  )
 }
 
 interface Props {

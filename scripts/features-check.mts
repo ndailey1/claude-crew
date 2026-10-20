@@ -395,7 +395,7 @@ await page.click('.comms-actions button:has-text("Review")')
 await page.waitForSelector('.review-diff')
 await shot('8-review-diff')
 await page.fill('.review-actions input', 'Add hello and a README line')
-await page.click('.review-actions button:has-text("Commit all")')
+await page.click('.review-actions button:has-text("Save a checkpoint")')
 await page.waitForSelector('.review-output')
 check(
   'commit works',
@@ -426,9 +426,9 @@ check(
   out.output.split('\n')[0]
 )
 await page.click('.review-modal button:has-text("↻")')
-await page.click('.review-actions button:has-text("Open PR…")')
+await page.click('.review-actions button:has-text("Publish for review…")')
 await page.fill('.review-pr input', 'Land hello')
-await page.click('.review-pr button:has-text("Run gh pr create")')
+await page.click('.review-pr button:has-text("Publish")')
 await page.waitForSelector('.review-output')
 const prOut = await page.locator('.review-output').innerText()
 check(
@@ -454,6 +454,8 @@ check(
   orphans.map((o) => `${o.kind}:${o.branch ?? o.path}`).join(', ')
 )
 check('worktrees in use are not listed', !orphans.some((o) => o.path?.endsWith(`/${lander}`)))
+// The Cleanup tab only shows once there is something to clean: re-check first.
+await page.click('.review-modal button:has-text("↻")')
 await page.click('.review-modal .tabs button:has-text("Cleanup")')
 await page.waitForSelector('.orphan-row')
 await shot('10-cleanup')

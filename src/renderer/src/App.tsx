@@ -22,6 +22,7 @@ import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
 import {
   CEO_ID,
+  type AgentSnapshot,
   type Effort,
   type PermissionDecision,
   type RateLimit,
@@ -73,33 +74,80 @@ function uiZoom(width: number, height: number): number {
   return Math.max(1, Math.min(byWidth, Math.floor((height / 800) * 100) / 100))
 }
 
+// How much of the Claude plan's allowance the crew has used, as Claude reports it.
 function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.Element {
-  if (!rateLimit) return <div className="chip">Plan usage · no data yet</div>
+  const about =
+    "How much of your Claude plan's allowance has been used. It fills up as the crew works and empties again when it resets."
+  if (!rateLimit)
+    return (
+      <div className="chip" title={`${about} Nothing to show until the first task.`}>
+        Your plan · no data yet
+      </div>
+    )
   const pct = rateLimit.utilization !== undefined ? Math.round(rateLimit.utilization * 100) : null
   const kind = rateLimit.type?.replace(/_/g, ' ') ?? 'plan'
-  const label = kind[0].toUpperCase() + kind.slice(1)
   const resets = rateLimit.resetsAt
     ? new Date(rateLimit.resetsAt * 1000).toLocaleTimeString([], {
         hour: 'numeric',
         minute: '2-digit'
       })
     : null
+  const state =
+    rateLimit.status === 'rejected'
+      ? 'used up for now'
+      : rateLimit.status === 'allowed_warning'
+        ? 'nearly used up'
+        : 'fine'
   return (
     <div
       className={`chip usage usage-${rateLimit.status}`}
-      title={resets ? `Resets at ${resets}` : undefined}
+      title={`${about} (${kind} limit${resets ? `, resets at ${resets}` : ''})`}
     >
-      <span className="chip-label">{label} limit</span>
-      {pct !== null ? (
-        <>
-          <span className="meter">
-            <span style={{ width: `${Math.min(pct, 100)}%` }} />
-          </span>
-          <span className="mono">{pct}%</span>
-        </>
-      ) : (
-        <span className="chip-value">{rateLimit.status.replace('_', ' ')}</span>
+      <span className="chip-label">Your plan</span>
+      {pct !== null && (
+        <span className="meter">
+          <span style={{ width: `${Math.min(pct, 100)}%` }} />
+        </span>
       )}
+      <span className="chip-value">
+        {pct !== null ? `${pct}% used` : state}
+        {resets ? ` · resets ${resets}` : ''}
+      </span>
+    </div>
+  )
+}
+
+// Tasks left waiting when the app last closed: one banner, resumed or cleared for every
+// teammate at once (each teammate's Comms has the same choice for their own queue).
+function RestartBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Element | null {
+  const held = crew.filter(
+    (a) => a.agent.queued > 0 && a.agent.paused && /restart/i.test(a.agent.paused)
+  )
+  const count = held.reduce((n, a) => n + a.agent.queued, 0)
+  if (!count) return null
+  const tasks = `${count} task${count === 1 ? '' : 's'}`
+  return (
+    <div className="setup-banner queue-banner" role="status">
+      <span>
+        {tasks} {count === 1 ? 'is' : 'are'} waiting from last time. Resume to carry on where the
+        crew left off, or clear {count === 1 ? 'it' : 'them'}.
+      </span>
+      <span className="setup-banner-actions">
+        <button
+          className="primary"
+          onClick={() => held.forEach((a) => void window.api.resumeQueue(a.agent.id))}
+        >
+          Resume all
+        </button>
+        <button
+          onClick={() => {
+            if (confirm(`Clear ${tasks} waiting from last time? They won't be done.`))
+              held.forEach((a) => void window.api.clearQueue(a.agent.id))
+          }}
+        >
+          Clear
+        </button>
+      </span>
     </div>
   )
 }
@@ -213,6 +261,10 @@ function App(): React.JSX.Element {
         : (state.order[0] ?? null)
   const current = selectedId ? state.byId[selectedId] : null
 
+  const workdirs = useMemo(
+    () => Object.fromEntries(crew.map((a) => [a.agent.id, a.agent.workdir])),
+    [crew]
+  )
   // Staff sit at their desks; while delegated to, their live subagent state replaces the placeholder.
   const everyone = useMemo(
     () =>
@@ -284,7 +336,7 @@ function App(): React.JSX.Element {
       <button
         className={tab === 'config' ? 'on' : ''}
         onClick={() => setTab('config')}
-        title={configDirty ? 'Unsaved changes' : undefined}
+        title={configDirty ? 'Changes still being saved' : undefined}
       >
         Config{configDirty ? ' ●' : ''}
       </button>
@@ -374,6 +426,7 @@ function App(): React.JSX.Element {
         </div>
       </header>
       <SignInBanner crew={crew} />
+      <RestartBanner crew={crew} />
       {needsGit && (
         <div className="setup-banner" role="alert">
           <span>
@@ -457,7 +510,7 @@ function App(): React.JSX.Element {
         )}
       </main>
 
-      <AwayDigest away={state.away} palette={palette} />
+      <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />
       {tour.running && tour.saved && (
         <Tour
           crew={crew}

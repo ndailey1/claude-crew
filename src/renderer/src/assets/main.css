@@ -1283,7 +1283,7 @@ textarea:focus {
   all: unset;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   gap: 6px;
   width: 100%;
   padding: 12px 0;
@@ -2464,5 +2464,65 @@ textarea:focus {
   max-width: 130px;
 }
 .composer-actions button.primary {
+  white-space: nowrap;
+}
+
+/* ===== crew-novice: plain words for newcomers ===== */
+/* A card's own "Saved" tick, in its head next to the toggle. */
+.config-status {
+  align-self: center;
+  font: 500 11px var(--ui);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  white-space: nowrap;
+}
+.config-foot .hint {
+  margin-right: auto;
+}
+/* Limits: a box that isn't a number is marked until it is. */
+.caps-grid input[aria-invalid='true'] {
+  border-color: var(--bad);
+  outline: 1px solid var(--bad);
+}
+/* The roster footer: "working · ≈ $x of work · idle" may need two lines. */
+.crew-foot {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+/* Tasks left waiting when the app last closed. */
+.queue-banner {
+  background: color-mix(in srgb, var(--info) 12%, var(--panel));
+}
+/* Approval card: the exact command or change is folded under the plain summary. */
+.approval-raw > summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+  list-style: none;
+  padding: 2px 0;
+}
+.approval-raw > summary::-webkit-details-marker {
+  display: none;
+}
+.approval-raw > summary::before {
+  content: '▸ ';
+}
+.approval-raw[open] > summary::before {
+  content: '▾ ';
+}
+.approval-raw[open] > summary {
+  margin-bottom: 4px;
+}
+/* A request waiting its turn, at the end of the feed. */
+.entry.note.queued {
+  color: var(--warn);
+}
+/* The plan chip: label, meter, then "34% used · resets 3:20 pm". */
+.chip.usage .meter {
+  width: 56px;
+}
+/* The result line's time and cost stay on one line, however long the message. */
+.entry.result .mono {
+  flex-shrink: 0;
   white-space: nowrap;
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CommandOutput, OrphanItem, ReviewInfo } from '../../../shared/types'
-import { errorText } from './fmt'
+import { SHOW_IN_FOLDER, errorText } from './fmt'
 
 const MAX_DIFF_LINES = 4000
 
@@ -29,14 +29,20 @@ function Output({
 
 type Shown = CommandOutput | { ok: false; command: ''; output: string } | null
 
+// Plain names for the git steps, with the exact git words in each button's tooltip.
 function ReviewTab({
   agentId,
+  agentName,
   busy,
-  initialMessage = ''
+  initialMessage = '',
+  onRefresh
 }: {
   agentId: string
+  agentName: string
   busy: boolean
   initialMessage?: string
+  // Called whenever the review is reloaded, so the dialog can re-check for cleanup work.
+  onRefresh?: () => void
 }): React.JSX.Element {
   const [info, setInfo] = useState<ReviewInfo | null>(null)
   const [out, setOut] = useState<Shown>(null)
@@ -45,12 +51,13 @@ function ReviewTab({
   const [working, setWorking] = useState(false)
 
   const refresh = useCallback(async (): Promise<void> => {
+    onRefresh?.()
     try {
       setInfo(await window.api.review(agentId))
     } catch (err) {
       setOut({ ok: false, command: '', output: errorText(err) })
     }
-  }, [agentId])
+  }, [agentId, onRefresh])
 
   useEffect(() => {
     let alive = true
@@ -81,58 +88,68 @@ function ReviewTab({
 
   const uncommitted = info?.files.filter((f) => !f.committed) ?? []
   const lines = info?.diff ? info.diff.split('\n') : []
+  const base = info?.base ?? 'main'
 
   return (
     <div className="review-body">
       {info && (
         <div className="git-line">
-          <span className="git-branch">⎇ {info.branch}</span>
-          <span>
-            ↑{info.ahead} ↓{info.behind} vs {info.base}
+          <span title={`Branch ${info.branch}`}>{agentName}&apos;s copy</span>
+          <span
+            title={`↑${info.ahead} ↓${info.behind} vs ${info.base}: commits not yet in ${info.base}, and commits in ${info.base} not yet here`}
+          >
+            {info.ahead} checkpoint{info.ahead === 1 ? '' : 's'} not yet in {info.base}
+            {info.behind ? ` · ${info.behind} behind` : ''}
           </span>
-          <span>{info.files.length} changed file(s)</span>
-          <button className="link" onClick={() => void refresh()} title="Refresh">
+          <span>
+            {info.files.length} changed file{info.files.length === 1 ? '' : 's'}
+          </span>
+          <button className="link" onClick={() => void refresh()} title="Check again">
             ↻
           </button>
         </div>
       )}
       {busy && (
-        <p className="hint">The agent is working; commit and rebase wait until it is idle.</p>
+        <p className="hint">
+          {agentName} is working; saving a checkpoint and catching up wait until they&apos;re done.
+        </p>
       )}
 
       <div className="review-actions">
         <input
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          placeholder={uncommitted.length ? 'Commit message' : 'Nothing to commit'}
+          placeholder={uncommitted.length ? 'A short note on what changed' : 'Nothing new to save'}
           disabled={!uncommitted.length}
+          title="The commit message"
         />
         <button
           className="primary"
           disabled={working || busy || !uncommitted.length || !message.trim()}
+          title="git commit: saves every changed file as a snapshot you can always go back to"
           onClick={() =>
             void act(() => window.api.commit(agentId, message)).then((ok) => ok && setMessage(''))
           }
         >
-          Commit all
+          Save a checkpoint
         </button>
         <button
           disabled={working || busy || !info || uncommitted.length > 0}
           title={
             uncommitted.length
-              ? 'Commit or discard changes first'
-              : `Replay ${info?.branch ?? 'the branch'} on top of ${info?.base ?? 'the base branch'}`
+              ? 'Save a checkpoint first'
+              : `git rebase: replays ${info?.branch ?? 'this copy'}'s checkpoints on top of the latest ${base}`
           }
           onClick={() => void act(() => window.api.rebase(agentId))}
         >
-          Rebase onto {info?.base ?? 'base'}
+          Catch up with {base}
         </button>
         <button
           disabled={working || !info}
           onClick={() => setPr(pr ? null : { title: '', body: '' })}
-          title="Runs gh pr create. Never pushes for you."
+          title="gh pr create: opens a pull request for others to review. Never pushes for you."
         >
-          Open PR…
+          Publish for review…
         </button>
       </div>
 
@@ -141,28 +158,30 @@ function ReviewTab({
           <input
             value={pr.title}
             onChange={(e) => setPr({ ...pr, title: e.target.value })}
-            placeholder="Pull request title"
+            placeholder="A title for the reviewers"
           />
           <textarea
             rows={3}
             value={pr.body}
             onChange={(e) => setPr({ ...pr, body: e.target.value })}
-            placeholder="Description (optional)"
+            placeholder="What to look at (optional)"
           />
           <div className="row-actions">
             <button
               className="primary"
               disabled={working || !pr.title.trim()}
+              title="Runs gh pr create"
               onClick={() =>
                 void act(() => window.api.openPr(agentId, pr.title, pr.body)).then(
                   (ok) => ok && setPr(null)
                 )
               }
             >
-              Run gh pr create
+              Publish
             </button>
             <span className="hint">
-              The branch must already be pushed; Claude Crew never pushes.
+              The checkpoints must already be uploaded to the shared copy online (in git terms: the
+              branch is pushed); Claude Crew never uploads for you.
             </span>
           </div>
         </div>
@@ -172,12 +191,27 @@ function ReviewTab({
 
       {info && (
         <div className="review-files">
-          {info.files.length === 0 && <span className="hint">No changes against {info.base}.</span>}
+          {info.files.length === 0 && (
+            <span className="hint">No changes compared with {info.base}.</span>
+          )}
           {info.files.map((f) => (
             <div key={`${f.committed}:${f.path}`} className="review-file">
-              <span className={`review-status s-${f.status.replace('?', 'u')[0]}`}>{f.status}</span>
+              <span
+                className={`review-status s-${f.status.replace('?', 'u')[0]}`}
+                title={
+                  f.status.startsWith('?')
+                    ? 'New file'
+                    : f.status.startsWith('A')
+                      ? 'Added'
+                      : f.status.startsWith('D')
+                        ? 'Deleted'
+                        : 'Changed'
+                }
+              >
+                {f.status}
+              </span>
               <span className="mono">{f.path}</span>
-              <span className="hint">{f.committed ? 'committed' : 'uncommitted'}</span>
+              <span className="hint">{f.committed ? 'in a checkpoint' : 'not saved yet'}</span>
             </div>
           ))}
         </div>
@@ -191,7 +225,7 @@ function ReviewTab({
             </div>
           ))}
           {(lines.length > MAX_DIFF_LINES || info?.truncated) && (
-            <div className="hint">… diff truncated; open the worktree to see the rest.</div>
+            <div className="hint">… the list stops here; open the folder to see the rest.</div>
           )}
         </pre>
       )}
@@ -199,17 +233,18 @@ function ReviewTab({
   )
 }
 
-function CleanupTab(): React.JSX.Element {
+function CleanupTab({ onChange }: { onChange?: () => void }): React.JSX.Element {
   const [items, setItems] = useState<OrphanItem[] | null>(null)
   const [out, setOut] = useState<Shown>(null)
   const [working, setWorking] = useState<string | null>(null)
 
   const load = useCallback((): void => {
+    onChange?.()
     window.api
       .orphans()
       .then(setItems)
       .catch((err) => setOut({ ok: false, command: '', output: errorText(err) }))
-  }, [])
+  }, [onChange])
 
   useEffect(() => {
     let alive = true
@@ -238,15 +273,18 @@ function CleanupTab(): React.JSX.Element {
   return (
     <div className="review-body">
       <p className="hint">
-        Crew worktrees and crew/* branches that no agent uses any more. Worktrees with uncommitted
-        changes are never removed; branches are only deleted when fully merged.
+        Working copies and crew/… branches that no teammate uses any more (in git terms: crew
+        worktrees and branches). Copies with changes not saved in a checkpoint are never removed;
+        branches only once everything in them is in the main copy.
       </p>
       {out && <Output out={out} />}
       {items === null && <p className="hint">Looking…</p>}
       {items?.length === 0 && <p className="hint">Nothing to clean up.</p>}
       {items?.map((o) => (
         <div key={o.id} className="orphan-row">
-          <span className="review-status">{o.kind === 'branch' ? 'BR' : 'WT'}</span>
+          <span className="review-status" title={o.kind === 'branch' ? 'Branch' : 'Working copy'}>
+            {o.kind === 'branch' ? 'BR' : 'WT'}
+          </span>
           <span className="orphan-what">
             <span className="mono">{o.kind === 'branch' ? o.branch : o.path}</span>
             <span className="hint">
@@ -256,14 +294,18 @@ function CleanupTab(): React.JSX.Element {
             </span>
           </span>
           {o.path && (
-            <button className="link" onClick={() => void window.api.openPath(o.path!)}>
+            <button
+              className="link"
+              onClick={() => void window.api.openPath(o.path!)}
+              title={SHOW_IN_FOLDER}
+            >
               Open
             </button>
           )}
           <button
             className="danger"
             disabled={o.dirty || working !== null}
-            title={o.dirty ? 'Has uncommitted changes' : undefined}
+            title={o.dirty ? 'Has changes that are not saved in a checkpoint' : undefined}
             onClick={() => void remove(o)}
           >
             Remove
@@ -291,6 +333,15 @@ export function ReviewPanel({
   initialMessage?: string
 }): React.JSX.Element {
   const [tab, setTab] = useState<'review' | 'cleanup'>(hasRepo ? 'review' : 'cleanup')
+  // The Cleanup tab only shows when there is something to clean (re-checked on each refresh).
+  const [cleanable, setCleanable] = useState(!hasRepo)
+  const check = useCallback((): void => {
+    window.api
+      .orphans()
+      .then((list) => setCleanable(!hasRepo || list.length > 0))
+      .catch(() => undefined)
+  }, [hasRepo])
+  useEffect(check, [check])
   // A portal, so it can open from inside a form (Config) without its buttons submitting it.
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -307,18 +358,30 @@ export function ReviewPanel({
                 Review {agentName}
               </button>
             )}
-            <button className={tab === 'cleanup' ? 'on' : ''} onClick={() => setTab('cleanup')}>
-              Cleanup
-            </button>
+            {cleanable && (
+              <button
+                className={tab === 'cleanup' ? 'on' : ''}
+                onClick={() => setTab('cleanup')}
+                title="Working copies and branches no teammate uses any more"
+              >
+                Cleanup
+              </button>
+            )}
           </span>
           <button className="ghost" onClick={onClose}>
             Close
           </button>
         </header>
         {tab === 'review' && hasRepo ? (
-          <ReviewTab agentId={agentId} busy={busy} initialMessage={initialMessage} />
+          <ReviewTab
+            agentId={agentId}
+            agentName={agentName}
+            busy={busy}
+            initialMessage={initialMessage}
+            onRefresh={check}
+          />
         ) : (
-          <CleanupTab />
+          <CleanupTab onChange={check} />
         )}
       </div>
     </div>,
@@ -345,11 +408,11 @@ export function ReviewButton({
         onClick={() => setOpen(true)}
         title={
           hasRepo
-            ? 'Changed files and diff; commit, rebase, open a PR'
-            : 'Clean up crew worktrees and branches no agent uses'
+            ? 'See what changed; save a checkpoint, catch up with the main copy, publish for review'
+            : 'Clean up working copies and branches no teammate uses'
         }
       >
-        {hasRepo ? 'Review' : 'Worktrees'}
+        {hasRepo ? 'Review' : 'Working copies'}
       </button>
       {open && (
         <ReviewPanel

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ACCESS_MODES,
   CEO_ID,
@@ -14,26 +14,60 @@ import {
 } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { loadModels } from '../models'
+import { ApprovalRules } from './ApprovalRules'
 import { Avatar } from './Avatar'
-import { changedKeys, type ConfigEdits } from './configDraft'
+import { changedKeys, useFlash, type ConfigEdits, type SaveStatus } from './configDraft'
+import { errorText } from './fmt'
 import { PolicySections } from './PolicySections'
+import { ReviewPanel } from './ReviewPanel'
 
 const COLORS = 6
+// Typed fields save a moment after the last keystroke, and when the field loses focus.
+const TYPED: (keyof AgentSettings)[] = ['name', 'role', 'purpose', 'instructions', 'staff']
+const TYPE_WAIT_MS = 900
+// Which card shows the "Saved" tick for each setting.
+const CARD: Record<keyof AgentSettings, string> = {
+  name: 'Identity & look',
+  role: 'Identity & look',
+  team: 'Identity & look',
+  accent: 'Identity & look',
+  look: 'Identity & look',
+  staff: 'Staff',
+  purpose: 'Purpose',
+  instructions: 'Instructions',
+  personality: 'Personality',
+  model: 'Model',
+  access: 'Access',
+  blockedTools: 'Access',
+  repo: 'Advanced'
+}
+// What the teammate can be kept from doing, in plain words.
+const GROUP_LABEL: Record<string, string> = {
+  shell: 'Running commands',
+  edit: 'Changing files',
+  web: 'Using the web',
+  agents: 'Bringing in helpers'
+}
 
-function Section({
-  title,
-  summary,
-  children
-}: {
+export interface SectionProps {
   title: string
   summary: string
+  // What the card's last save came to, shown in its head.
+  status?: SaveStatus | null
   children: React.ReactNode
-}): React.JSX.Element {
+}
+
+function Section({ title, summary, status, children }: SectionProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
   return (
     <section className={`config-card ${open ? 'open' : ''}`} data-section={title}>
       <button type="button" className="config-card-head" onClick={() => setOpen((o) => !o)}>
         <span className="config-title">{title}</span>
+        {status && (
+          <span className={`config-status ${status.ok ? 'saved' : 'composer-error'}`}>
+            {status.text}
+          </span>
+        )}
         <span className="config-toggle">{open ? '−' : '+'}</span>
         {!open && <span className="config-summary">{summary}</span>}
       </button>
@@ -48,11 +82,13 @@ interface Props {
   crew: AgentSnapshot[]
   palette: Palette
   tabs: React.ReactNode
-  // Owned by App so unsaved edits survive switching agents and tabs.
+  // Owned by App so edits still on their way to being saved survive switching agents and tabs.
   edits: ConfigEdits
   setEdits: React.Dispatch<React.SetStateAction<ConfigEdits>>
 }
 
+// Every setting saves by itself: choices at once, typed text a moment after the last
+// keystroke (or when the field loses focus), each with a "Saved" tick on its card.
 export function ConfigPanel({
   snapshot,
   crew,
@@ -62,16 +98,15 @@ export function ConfigPanel({
   setEdits
 }: Props): React.JSX.Element {
   const id = snapshot.agent.id
-  // The CEO has no workspace, staff, team room, look or access mode of its own.
+  // The CEO has no code folder, staff, team room, look or access mode of its own.
   const ceo = id === CEO_ID
   const saved = snapshot.settings
   const mine = edits[id]
   const draft: AgentSettings = { ...saved, ...mine }
-  const changed = changedKeys(mine, saved)
-  const dirty = changed.length > 0
+  const running = snapshot.agent.running
   const [models, setModels] = useState<ModelOption[]>([])
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [status, flash] = useFlash()
+  const [cleanup, setCleanup] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -81,65 +116,119 @@ export function ConfigPanel({
     }
   }, [])
 
-  const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]): void => {
-    setStatus(null)
-    setEdits((all) => ({ ...all, [id]: { ...all[id], [key]: value } }))
-  }
-  // Drops this agent's edits (all of them, or just some fields) so the saved values show.
-  const forget = (keys?: (keyof AgentSettings)[]): void =>
-    setEdits((all) => {
-      const next = { ...all }
-      if (keys && next[id]) {
-        const left = { ...next[id] }
-        for (const k of keys) delete left[k]
-        next[id] = left
-      } else delete next[id]
-      return next
-    })
+  // The latest edits and stored values, for saves that run after this render.
+  const editsRef = useRef<Partial<AgentSettings>>(mine ?? {})
+  const savedRef = useRef(saved)
+  useEffect(() => {
+    editsRef.current = mine ?? {}
+    savedRef.current = saved
+  })
 
-  const save = async (): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    try {
-      // Only the touched fields, so a stale draft can't undo changes made elsewhere.
-      const patch = Object.fromEntries(changed.map((k) => [k, draft[k]]))
-      await window.api.updateAgent(id, patch)
-      // The main process normalizes what it stores; show that instead of the raw draft.
-      forget()
-      setStatus({
-        ok: true,
-        text: snapshot.agent.running ? 'Saved — applies from the next task' : 'Saved'
+  // Drops some of this agent's edits so the stored values show.
+  const forget = useCallback(
+    (keys: (keyof AgentSettings)[]): void => {
+      const left = { ...editsRef.current }
+      for (const k of keys) delete left[k]
+      editsRef.current = left
+      setEdits((all) => {
+        const next = { ...all }
+        const rest = { ...next[id] }
+        for (const k of keys) delete rest[k]
+        if (Object.keys(rest).length) next[id] = rest
+        else delete next[id]
+        return next
       })
-    } catch (err) {
-      fail(err)
-    } finally {
-      setBusy(false)
-    }
+    },
+    [id, setEdits]
+  )
+
+  // Saves the given fields (those that differ from what's stored).
+  const commit = useCallback(
+    async (keys: (keyof AgentSettings)[]): Promise<void> => {
+      const cur = editsRef.current
+      const keep = keys.filter(
+        (k) => k in cur && JSON.stringify(cur[k]) !== JSON.stringify(savedRef.current[k])
+      )
+      // Typed back to what's stored: nothing to save.
+      forget(keys.filter((k) => k in cur && !keep.includes(k)))
+      if (!keep.length) return
+      const patch = Object.fromEntries(keep.map((k) => [k, cur[k]])) as Partial<AgentSettings>
+      const cards = [...new Set(keep.map((k) => CARD[k]))]
+      try {
+        await window.api.updateAgent(id, patch)
+        // The main process normalizes what it stores; show that instead of the draft, unless
+        // the user has typed on since.
+        forget(keep.filter((k) => JSON.stringify(editsRef.current[k]) === JSON.stringify(patch[k])))
+        for (const c of cards)
+          flash(c, { ok: true, text: running ? 'Saved · applies from the next task' : 'Saved' })
+      } catch (err) {
+        for (const c of cards) flash(c, { ok: false, text: `Not saved: ${errorText(err)}` })
+      }
+    },
+    [id, running, forget, flash]
+  )
+  const commitRef = useRef(commit)
+  useEffect(() => {
+    commitRef.current = commit
+  })
+
+  // Typed fields wait for a pause in typing; a blur or leaving the panel saves them at once.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pending = useRef(new Set<keyof AgentSettings>())
+  const flush = useCallback((): void => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const keys = [...pending.current]
+    pending.current.clear()
+    if (keys.length) void commitRef.current(keys)
+  }, [])
+  useEffect(() => {
+    // Edits left from an earlier visit (a save that failed, or the panel closed mid-typing).
+    const left = changedKeys(editsRef.current, savedRef.current)
+    if (left.length) void commitRef.current(left)
+    return flush
+  }, [flush])
+
+  const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]): void => {
+    editsRef.current = { ...editsRef.current, [key]: value }
+    setEdits((all) => ({ ...all, [id]: { ...all[id], [key]: value } }))
+    if (!TYPED.includes(key)) return void commit([key])
+    pending.current.add(key)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(flush, TYPE_WAIT_MS)
   }
 
-  const fail = (err: unknown): void =>
-    setStatus({
-      ok: false,
-      text: (err instanceof Error ? err.message : String(err)).replace(/^.*Error: /, '')
-    })
+  const advancedFail = (err: unknown): void =>
+    flash('Advanced', { ok: false, text: errorText(err) })
 
   const pickRepo = async (): Promise<void> => {
     try {
       const repo = await window.api.pickRepo()
       if (repo) set('repo', repo)
     } catch (err) {
-      fail(err)
+      advancedFail(err)
     }
   }
 
-  // A plain folder applies at once and replaces any worktree, so warn before leaving a repo.
+  const ownFolder = (): void => {
+    if (
+      !confirm(
+        `Disconnect ${draft.name} from ${saved.repo?.split('/').pop() ?? 'the code folder'}? ` +
+          'They go back to a folder of their own. Their working copy stays on your computer.'
+      )
+    )
+      return
+    set('repo', null)
+  }
+
+  // A plain folder applies at once and replaces any working copy, so warn before leaving one.
   const pickFolder = async (): Promise<void> => {
     if (
       saved.repo &&
       !confirm(
-        `Point ${snapshot.agent.name} at a plain folder instead? They stop working in their ` +
-          `worktree of ${saved.repo.split('/').pop()} and are no longer connected to the repo. ` +
-          'The worktree and its branch stay on disk.'
+        `Have ${draft.name} work in a different folder instead? They leave their working copy ` +
+          `of ${saved.repo.split('/').pop()} (it stays on your computer, checkpoints and all) ` +
+          'and are no longer connected to it.'
       )
     )
       return
@@ -147,10 +236,10 @@ export function ConfigPanel({
       const folder = await window.api.pickWorkdir(id)
       if (folder) {
         forget(['repo'])
-        setStatus({ ok: true, text: 'Working folder changed' })
+        flash('Advanced', { ok: true, text: 'Folder changed' })
       }
     } catch (err) {
-      fail(err)
+      advancedFail(err)
     }
   }
 
@@ -178,7 +267,7 @@ export function ConfigPanel({
   const access = ACCESS_MODES.find((m) => m.id === draft.access)!
   const modelLabel = draft.model
     ? (models.find((m) => m.value === draft.model)?.label ?? draft.model)
-    : 'Default'
+    : "Default (Claude's usual choice)"
   const teamName = TEAMS.find((t) => t.id === draft.team)?.name ?? draft.team
   // Looks the other managers wear, by who wears them (the CEO always wears the crown).
   const worn = new Map(
@@ -186,6 +275,7 @@ export function ConfigPanel({
       .filter((s) => s.agent.id !== id && s.agent.id !== CEO_ID)
       .map((s) => [s.settings.look, s.agent.name])
   )
+  const repoName = draft.repo?.split('/').pop()
 
   return (
     <aside className="panel comms-panel">
@@ -202,17 +292,12 @@ export function ConfigPanel({
         </div>
       </div>
 
-      <form
-        className="config-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
+      <form className="config-form" onSubmit={(e) => e.preventDefault()} onBlur={flush}>
         <div className="config-scroll">
           <Section
             title="Identity & look"
             summary={ceo ? `${draft.role} · CEO office` : `${draft.role} · ${teamName} room`}
+            status={status['Identity & look']}
           >
             <label>
               Name
@@ -286,74 +371,13 @@ export function ConfigPanel({
 
           {!ceo && (
             <Section
-              title="Workspace"
-              summary={
-                !draft.repo
-                  ? 'Its own folder'
-                  : draft.repo === snapshot.agent.workdir
-                    ? `Works in ${draft.repo.split('/').pop()} itself`
-                    : `Worktree of ${draft.repo.split('/').pop()} on crew/${snapshot.agent.id}`
-              }
-            >
-              {draft.repo ? (
-                <div className="mono">{draft.repo}</div>
-              ) : (
-                <p className="hint">Works in its own folder: {snapshot.agent.workdir}</p>
-              )}
-              <div className="row-actions">
-                <button
-                  type="button"
-                  disabled={snapshot.agent.running}
-                  onClick={() => void pickRepo()}
-                >
-                  {draft.repo ? 'Change repo…' : 'Use a repo…'}
-                </button>
-                {draft.repo && (
-                  <button type="button" onClick={() => set('repo', null)}>
-                    Use own folder
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={snapshot.agent.running}
-                  onClick={() => void pickFolder()}
-                  title="Pick any folder. Applies right away and disconnects the agent from its repo."
-                >
-                  Use a folder…
-                </button>
-                {saved.repo && (
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={snapshot.agent.running}
-                    onClick={() =>
-                      void window.api
-                        .dropWorktree(id)
-                        .then(() => forget(['repo']))
-                        .catch(fail)
-                    }
-                    title="Removes the worktree folder (git refuses if it has uncommitted changes). The branch is kept."
-                  >
-                    Remove worktree
-                  </button>
-                )}
-              </div>
-              <p className="hint">
-                With a repo, the agent works in its own git worktree on branch crew/{id}, so several
-                managers can share one repo without overwriting each other. A plain folder applies
-                right away and disconnects the agent from its repo.
-              </p>
-            </Section>
-          )}
-
-          {!ceo && (
-            <Section
               title={`Staff (${draft.staff.length})`}
               summary={
                 draft.staff.length
                   ? draft.staff.map((m) => m.name || 'unnamed').join(', ')
-                  : 'No subordinates yet'
+                  : 'No staff yet'
               }
+              status={status['Staff']}
             >
               {draft.staff.map((m, i) => (
                 <div className="staff-card" key={i}>
@@ -372,7 +396,7 @@ export function ConfigPanel({
                   </div>
                   <textarea
                     rows={2}
-                    placeholder="Instructions for this subordinate"
+                    placeholder="Instructions for this staff member"
                     value={m.instructions}
                     onChange={(e) => setStaff(i, { instructions: e.target.value })}
                   />
@@ -388,7 +412,10 @@ export function ConfigPanel({
                         </option>
                       ))}
                     </select>
-                    <label className="inline-check">
+                    <label
+                      className="inline-check"
+                      title="Can look at things but never change them"
+                    >
                       <input
                         type="checkbox"
                         checked={m.readOnly}
@@ -412,16 +439,20 @@ export function ConfigPanel({
                 </div>
               ))}
               <button type="button" disabled={draft.staff.length >= MAX_STAFF} onClick={hire}>
-                + Hire subordinate
+                + Hire staff
               </button>
               <p className="hint">
-                The manager delegates to staff through the Agent tool. Each gets a desk in the
+                The manager hands parts of a job to their staff. Each gets a desk in the
                 manager&apos;s office and lights up when given work.
               </p>
             </Section>
           )}
 
-          <Section title="Purpose" summary={draft.purpose || 'What should this agent accomplish?'}>
+          <Section
+            title="Purpose"
+            summary={draft.purpose || 'What should this teammate accomplish?'}
+            status={status['Purpose']}
+          >
             <textarea
               rows={2}
               value={draft.purpose}
@@ -433,18 +464,20 @@ export function ConfigPanel({
           <Section
             title="Instructions"
             summary={draft.instructions.split('\n')[0] || 'Identity, context and operating rules'}
+            status={status['Instructions']}
           >
             <textarea
               rows={7}
               value={draft.instructions}
               onChange={(e) => set('instructions', e.target.value)}
-              placeholder="How this agent should work, what it owns, rules to follow"
+              placeholder="How this teammate should work, what it owns, rules to follow"
             />
           </Section>
 
           <Section
             title="Personality"
             summary={PERSONALITIES.find((p) => p.id === draft.personality)?.label ?? ''}
+            status={status['Personality']}
           >
             <div className="choice-grid">
               {PERSONALITIES.map((p) => (
@@ -461,12 +494,12 @@ export function ConfigPanel({
             </div>
           </Section>
 
-          <Section title="Model" summary={modelLabel}>
+          <Section title="Model" summary={modelLabel} status={status['Model']}>
             <select
               value={draft.model ?? ''}
               onChange={(e) => set('model', e.target.value || null)}
             >
-              <option value="">Default (Claude Code&apos;s default model)</option>
+              <option value="">Default (Claude&apos;s usual choice)</option>
               {models.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
@@ -478,7 +511,9 @@ export function ConfigPanel({
             </select>
             <p className="hint">
               {models.find((m) => m.value === draft.model)?.description ??
-                (models.length ? 'Uses whatever Claude Code defaults to.' : 'Loading models…')}
+                (models.length
+                  ? 'Claude picks its usual model. Faster models are cheaper; smarter ones handle harder jobs.'
+                  : 'Loading models…')}
               {ceo &&
                 ' The CEO only routes work and writes short reports; Sonnet is the default, and a faster model keeps it cheaper still.'}
             </p>
@@ -487,7 +522,8 @@ export function ConfigPanel({
           {!ceo && (
             <Section
               title="Access"
-              summary={`${access.label}${blockedGroups.length ? ` · no ${blockedGroups.map((g) => g.label.toLowerCase()).join(', ')}` : ''}`}
+              summary={`${access.label}${blockedGroups.length ? ` · no ${blockedGroups.map((g) => (GROUP_LABEL[g.id] ?? g.label).toLowerCase()).join(', ')}` : ''}`}
+              status={status['Access']}
             >
               <div className="radio-list">
                 {ACCESS_MODES.map((m) => (
@@ -505,43 +541,116 @@ export function ConfigPanel({
                   </label>
                 ))}
               </div>
-              <div className="config-label">Block tools</div>
+              <div className="config-label">Never allow</div>
               <div className="check-list">
                 {TOOL_GROUPS.map((g) => (
-                  <label key={g.id}>
+                  <label key={g.id} title={g.tools.join(', ')}>
                     <input
                       type="checkbox"
                       checked={g.tools.every((t) => blocked.has(t))}
                       onChange={(e) => toggleGroup(g.tools, e.target.checked)}
                     />
-                    {g.label}
+                    {GROUP_LABEL[g.id] ?? g.label}
                   </label>
                 ))}
               </div>
             </Section>
           )}
           <PolicySections snapshot={snapshot} Section={Section} ceo={ceo} />
+
+          {!ceo && (
+            <Section
+              title="Advanced"
+              summary={
+                draft.repo
+                  ? draft.repo === snapshot.agent.workdir
+                    ? `Works in ${repoName} itself`
+                    : `Working copy of ${repoName}`
+                  : 'Code folders, working copies and rules for other tools'
+              }
+              status={status['Advanced']}
+            >
+              <div className="config-label">Code folder</div>
+              {draft.repo ? (
+                <div className="mono">{draft.repo}</div>
+              ) : (
+                <p className="hint">Works in a folder of its own: {snapshot.agent.workdir}</p>
+              )}
+              <div className="row-actions">
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => void pickRepo()}
+                  title="Pick a folder with code that already uses git (a git repository)"
+                >
+                  {draft.repo ? 'Change code folder…' : 'Connect a code folder…'}
+                </button>
+                {draft.repo && (
+                  <button type="button" onClick={ownFolder}>
+                    Use a folder of its own
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => void pickFolder()}
+                  title="Pick any folder. Applies right away and disconnects the teammate from its code folder."
+                >
+                  Work in any folder…
+                </button>
+                {saved.repo && (
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={running}
+                    onClick={() =>
+                      void window.api
+                        .dropWorktree(id)
+                        .then(() => forget(['repo']))
+                        .catch(advancedFail)
+                    }
+                    title="Deletes the working copy's folder (a git worktree; git refuses if it has unsaved changes). Its crew/… branch is kept."
+                  >
+                    Remove the working copy
+                  </button>
+                )}
+              </div>
+              <p className="hint">
+                Connected to a code folder, the teammate gets a working copy of it (in git terms: a
+                worktree on the crew/{id} branch), so several managers can share one project without
+                overwriting each other. Any other folder applies right away and disconnects them
+                from the code folder.
+              </p>
+              <div className="config-label">Unused working copies</div>
+              <button
+                type="button"
+                onClick={() => setCleanup(true)}
+                title="Finds git worktrees and crew/… branches that no teammate uses any more"
+              >
+                Find unused working copies…
+              </button>
+              {cleanup && (
+                <ReviewPanel
+                  agentId={id}
+                  agentName={draft.name}
+                  hasRepo={false}
+                  busy={running}
+                  onClose={() => setCleanup(false)}
+                />
+              )}
+              <div className="config-label">Rules for other tools</div>
+              <ApprovalRules
+                agentId={id}
+                rules={snapshot.policy.rules}
+                mode="other"
+                onStatus={(s) => flash('Advanced', s)}
+              />
+            </Section>
+          )}
         </div>
 
         <footer className="panel-foot config-foot">
-          {status ? (
-            <span className={status.ok ? 'saved' : 'composer-error'}>{status.text}</span>
-          ) : (
-            dirty && <span className="unsaved">Unsaved changes</span>
-          )}
-          <button
-            type="button"
-            disabled={!dirty || busy}
-            onClick={() => {
-              setStatus(null)
-              forget()
-            }}
-          >
-            Revert
-          </button>
-          <button type="submit" className="primary" disabled={!dirty || busy}>
-            Save
-          </button>
+          <span className="hint">Changes save by themselves.</span>
         </footer>
       </form>
     </aside>

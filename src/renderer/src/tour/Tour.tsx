@@ -14,7 +14,15 @@ import { ReviewPanel } from '../components/ReviewPanel'
 import { errorText } from '../components/fmt'
 import type { Palette } from '../world/palette'
 import { paginate } from '../world/text'
-import { COLOURS, GIT_BASH, classify, commitMessage, type DemoWatch, type Failure } from './demo'
+import {
+  COLOURS,
+  GIT_BASH,
+  SLOW,
+  classify,
+  commitMessage,
+  type DemoWatch,
+  type Failure
+} from './demo'
 import { contains, intersects, useRects, useViewport, type Rect } from './geometry'
 import { Spotlight } from './Spotlight'
 import { STEPS, resumeStep, stepIndex, type Step, type TourCtx, type TourHost } from './steps'
@@ -34,6 +42,14 @@ const TOUR_BOX_H = 110
 const OK_KEYS = ['z', 'Z', 'Enter', ' ']
 const MAIN_PATH = STEPS.filter((s) => !s.offPath)
 const NO_LOG: LogEntry[] = []
+// Steps that wait on the demo task; after this long the CEO offers a way out.
+const WAITING = new Set(['demo-delegating', 'demo-working', 'demo-finishing'])
+const SLOW_MS = 180_000
+const SLOW_CHOICES = [
+  { label: 'Keep waiting', action: '@wait' },
+  { label: 'Skip the demo', action: '@skip-demo' }
+]
+const READ_ON = 'Click the box or press Enter to continue'
 
 interface Props {
   crew: AgentSnapshot[]
@@ -225,6 +241,11 @@ export function Tour({
     resume ? null : { id: 'welcome', page: 0 }
   )
   const [history, setHistory] = useState<string[]>([])
+  // The demo was skipped, so its steps are off this tour's path.
+  const [skippedDemo, setSkippedDemo] = useState(false)
+  // A waiting step has taken a while: `${step}|${round}` once SLOW_MS have passed.
+  const [slowKey, setSlowKey] = useState('')
+  const [waitRound, setWaitRound] = useState(0)
   const [typedKey, setTypedKey] = useState('')
   const [instantKey, setInstantKey] = useState('')
   const [cursor, setCursor] = useState({ key: '', at: 0 })
@@ -303,7 +324,8 @@ export function Tour({
   box = { ...box, h: TOUR_BOX_H }
 
   const perLine = Math.max(18, Math.floor((box.w - 44) / 12))
-  const text = step ? (busy ?? step.say(ctx)) : ''
+  const slow = !!cur && slowKey === `${cur.id}|${waitRound}`
+  const text = step ? (busy ?? (slow ? SLOW : step.say(ctx))) : ''
   // Each paragraph starts on a fresh page.
   const pages = text.split('\n').flatMap((p) => pagesOf(p, perLine))
   const page = Math.min(cur?.page ?? 0, pages.length - 1)
@@ -312,9 +334,9 @@ export function Tour({
   const atEnd = page === pages.length - 1 && typed
   const waiting = !!step?.waitFor
   const canRead = !!step && !busy && (step.canRead ? step.canRead(ctx) : !waiting)
-  const choices = step && atEnd && !busy ? (step.choices?.(ctx) ?? []) : []
+  const choices = step && atEnd && !busy ? (slow ? SLOW_CHOICES : (step.choices?.(ctx) ?? [])) : []
   const at = cursor.key === pageKey ? Math.min(cursor.at, Math.max(0, choices.length - 1)) : 0
-  const hint = step && atEnd && !busy ? (step.hint?.(ctx) ?? null) : null
+  const hint = step && atEnd && !busy && !slow ? (step.hint?.(ctx) ?? null) : null
 
   const onTyped = useCallback(() => setTypedKey(pageKey), [pageKey])
 
@@ -364,6 +386,7 @@ export function Tour({
   const go = (id: string, back = false): void => {
     setNote(null)
     const next = back ? id : forward(id, ctxRef.current)
+    if (stepOf(next).section === 'demo') setSkippedDemo(false)
     if (next === 'demo-send') {
       setSince(Date.now())
       setOutcome(null)
@@ -440,7 +463,12 @@ export function Tour({
         if (c.demo) void window.api.removeAgent(c.demo.agentId).catch(() => undefined)
         return end(true)
       case '@skip-demo':
+        setSkippedDemo(true)
         return go('approvals')
+      case '@wait':
+        setSlowKey('')
+        setWaitRound((r) => r + 1)
+        return
       case '@retry':
         if (!c.answers) return go('demo-form')
         void prepare('demo-send')
@@ -473,8 +501,17 @@ export function Tour({
     if (canRead) run('@next')
   }
 
+  // (Spelled out, rather than a lookup in a list: the React Compiler's lint then treats go()
+  // as render-time code and rejects its Date.now().)
   const back =
-    history.length > 0 && step && step.section !== 'demo' ? history[history.length - 1] : null
+    history.length > 0 &&
+    step &&
+    (step.section !== 'demo' ||
+      step.id === 'demo-form' ||
+      step.id === 'demo-hired' ||
+      step.id === 'demo-send')
+      ? history[history.length - 1]
+      : null
   const canBack = !!back && stepOf(back).section === step?.section
 
   // Entering a step: put the app in the right state, move the camera and remember progress.
@@ -498,6 +535,13 @@ export function Tour({
     }
     void window.api.tour.save({ step: stepId })
   }, [stepId, host])
+
+  // A waiting step that drags on: after a few minutes the CEO offers to keep waiting or skip.
+  useEffect(() => {
+    if (!stepId || !WAITING.has(stepId)) return
+    const timer = setTimeout(() => setSlowKey(`${stepId}|${waitRound}`), SLOW_MS)
+    return () => clearTimeout(timer)
+  }, [stepId, waitRound])
 
   // The demo ended: did it make the website? (index.html written during the Designer's task).
   // If the CEO's turn ended without a hand-over, that turn is what went wrong.
@@ -593,13 +637,21 @@ export function Tour({
   if (!cur || !step) return null
 
   const [s0, s1, s2, s3] = palette.shades
+  // The steps this tour will actually visit: none that don't apply (Review without git), and
+  // none of the demo's once it was skipped (or never done), so the counter never jumps.
+  const demoOff = skippedDemo || (step.section === 'more' && !demo)
+  const path = MAIN_PATH.filter(
+    (s) => !s.skip?.(ctx) && !(demoOff && s.section === 'demo' && s.id !== 'demo-intro')
+  )
   const pathAt = Math.max(
     0,
-    MAIN_PATH.findIndex((s) => s.id === cur.id) >= 0
-      ? MAIN_PATH.findIndex((s) => s.id === cur.id)
-      : MAIN_PATH.findIndex((s) => stepIndex(s.id) > stepIndex(cur.id)) - 1
+    path.findIndex((s) => s.id === cur.id) >= 0
+      ? path.findIndex((s) => s.id === cur.id)
+      : path.findIndex((s) => stepIndex(s.id) > stepIndex(cur.id)) - 1
   )
   const more = page < pages.length - 1 || (atEnd && canRead && !choices.length)
+  // Nothing else to do on this page: say how to go on.
+  const readOn = !busy && !hint && !note && typed && (more || choices.length > 0)
   const blur = (e: React.MouseEvent<HTMLButtonElement>): void => e.currentTarget.blur()
 
   return createPortal(
@@ -648,9 +700,14 @@ export function Tour({
             {(note || hint) && (
               <span className={`tour-hint ${note ? 'bad' : ''}`}>{note ?? `▶ ${hint}`}</span>
             )}
+            {readOn && (
+              <span className="tour-hint quiet">
+                {choices.length ? 'Pick an option, or use the arrow keys and Enter' : READ_ON}
+              </span>
+            )}
             <span className="tour-spacer" />
             <span className="tour-progress" title={step.title}>
-              {step.title} · {pathAt + 1}/{MAIN_PATH.length}
+              {step.title} · {pathAt + 1}/{path.length}
             </span>
             {canBack && (
               <button

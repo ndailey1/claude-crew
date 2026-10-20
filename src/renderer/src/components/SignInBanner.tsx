@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgentSnapshot } from '../../../shared/types'
+import { errorText } from './fmt'
 
 // How Claude says it isn't signed in (the same wording the tour watches for).
 const SIGNED_OUT = /not logged in|\/login|invalid api key|authenticat|oauth token/i
@@ -59,18 +60,16 @@ export function SignInBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Ele
             ? 'Claude Crew runs on your Claude plan (Pro or Max) only, and this computer is set ' +
               'up to bill Claude another way, so your crew is paused. Click Sign in and choose ' +
               '"Claude account with subscription", then close that window and come back here.'
-            : "You're not signed in to Claude, so your crew can't work yet. Click Sign in, press " +
-              'Return twice in the window that opens, approve it in your browser, then close that ' +
-              'window and come back here.')}
+            : "You're not signed in to Claude, so your crew can't work yet. Click Sign in: a " +
+              'small black window opens; press Return twice, then approve it in your browser. ' +
+              'Close that window and come back here.')}
       </span>
       <span className="setup-banner-actions">
         <button
           className="primary"
           onClick={() => {
             setError(null)
-            window.api
-              .signIn()
-              .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+            window.api.signIn().catch((err) => setError(errorText(err)))
           }}
         >
           Sign in

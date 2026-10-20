@@ -6,12 +6,15 @@ import {
   type DemoInfo,
   type Effort
 } from '../../../shared/types'
+import { describe } from '../components/describe'
 import { OWNER_ID, type View } from '../world/engine'
 import { FAILURES, ownerRequest, type DemoWatch, type Failure } from './demo'
 
 // The guided tour, as data. The CEO (an AI teammate) shows the Owner (the user) around: each
 // step says what the CEO says, what to highlight, where the camera goes and, for hands-on steps,
 // what the user has to do before the tour moves on.
+// Each paragraph ("\n") is a page of the CEO's box: four lines of about 59 characters, so keep
+// a paragraph under ~190 characters.
 
 export type Tab = 'comms' | 'config' | 'briefing' | 'board'
 
@@ -96,12 +99,20 @@ const demoOffice = (c: TourCtx): Camera | null =>
   c.demo ? { room: `office-${c.demo.agentId}` } : designRoom(c)
 // Settings and the other right-panel tabs show this teammate (the demo's when there is one).
 const configAgent = (c: TourCtx): AgentSnapshot | null => c.demoAgent ?? c.sample
+// Review & land needs git; until the demo folder exists, assume it is there (so the step
+// counter doesn't jump once it is).
+const noGit = (c: TourCtx): boolean => !!c.demo && !c.demo.git
 // Once the demo task is over: the website, or what went wrong.
 const ending = (w: DemoWatch): string | null =>
   w.outcome ? (w.outcome === 'ok' ? 'demo-result' : 'demo-failed') : null
 const showCeo = (host: TourHost): void => {
   host.setTab('comms')
   host.select(CEO_ID)
+}
+// What the Web Designer is asking to do, in the approval card's own words.
+const asking = (c: TourCtx): string => {
+  const p = c.demoAgent?.permission
+  return p ? describe(p.toolName, p.input, c.demoAgent?.agent.workdir).ask : 'create index.html'
 }
 
 export const STEPS: Step[] = [
@@ -112,10 +123,11 @@ export const STEPS: Step[] = [
     title: 'Welcome',
     say: () =>
       "Welcome to Claude Crew! I'm your CEO, the one with the crown. I run the crew for you; " +
-      "you're the Owner, so you stay in charge. The character tagged YOU is you.\n" +
-      'The crew are AI teammates. Each one is powered by Claude and does real work on your ' +
-      'computer, like writing files. You tell me what you need, I hand the work out, and I ' +
-      'report back.',
+      "you're the Owner, so you stay in charge. Click this box or press Enter to continue.\n" +
+      'The crew are AI teammates, each powered by Claude. They do real work on your ' +
+      'computer, like writing files. The character tagged YOU is you.\n' +
+      'You tell me what you need, I hand the work out, and I report back. Shall I show you ' +
+      'around?',
     target: () => ['.cam-screen'],
     camera: () => ({ room: 'ceo' }),
     choices: () => [
@@ -128,9 +140,9 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'The office',
     say: () =>
-      'This map is our office. Each manager has a room, and this one is mine. When teammates ' +
-      'work, they walk to their desks. When they need your OK, they come and find you, ' +
-      'wherever you are.',
+      'This map is our office. Each manager has a room, and this one is mine.\n' +
+      'When teammates work, they walk to their desks. When they need your OK, they come and ' +
+      'find you, wherever you are.',
     target: () => ['.cam-screen'],
     camera: () => ({ map: true })
   },
@@ -140,7 +152,8 @@ export const STEPS: Step[] = [
     title: 'The camera',
     say: () =>
       'These buttons move the camera. Map shows the whole office. Follow jumps to whoever is ' +
-      'busy. Walk the office lets you stroll around as yourself with the arrow keys. Build lets ' +
+      'busy.\n' +
+      'Walk the office lets you stroll around as yourself with the arrow keys. Build lets ' +
       'you move the rooms.',
     target: () => ['.cam-panel .seg']
   },
@@ -150,8 +163,9 @@ export const STEPS: Step[] = [
     title: 'The crew',
     say: (c) =>
       "This list is the crew. You're at the top, then me, then the managers; some have staff " +
-      'who help them. Under each name it says what they are up to: Idle means free, Working ' +
-      'means busy, and Needs you means they are waiting for your OK.' +
+      'who help them.\n' +
+      'Under each name it says what they are up to: Idle means free, Working means busy, and ' +
+      'Needs you means they are waiting for your OK.' +
       (c.pick ? `\nTry it: click ${upper(c.pick.agent.name)} in the list.` : ''),
     target: (c) => [...row(c.pick?.agent.id), '.crew-list'],
     clickable: (c) => row(c.pick?.agent.id),
@@ -165,9 +179,10 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'Comms',
     say: () =>
-      'Clicking someone opens their Comms, on the right. It works like a chat: everything they ' +
-      'say and do shows up here. You can give any teammate a task directly from the box at the ' +
-      "bottom, and I'll be told so I stay in the loop.",
+      'Clicking someone opens their Comms, on the right. It works like a chat: everything ' +
+      'they say and do shows up here.\n' +
+      'You can give any teammate a task directly from the box at the bottom, and ' +
+      "I'll be told so I stay in the loop.",
     target: () => ['.comms-panel'],
     enter: (c, host) => {
       host.setTab('comms')
@@ -181,8 +196,8 @@ export const STEPS: Step[] = [
     title: 'Your CEO',
     say: () =>
       "And this is my chat, the easy way to get things done. Tell me what you need and I'll " +
-      'hand it to the right teammates and report back here. I only route work and write short ' +
-      "reports, so I'm quick and cheap on purpose.",
+      'hand it to the right teammates and report back here.\n' +
+      "I only route work and write short reports, so I'm quick and cheap on purpose.",
     target: () => ['.comms-panel'],
     enter: (_, host) => showCeo(host)
   },
@@ -192,8 +207,10 @@ export const STEPS: Step[] = [
     title: 'Effort',
     say: () =>
       'Before you send anything you can pick an Effort. Low is quick and light; High thinks ' +
-      'longer and more carefully. Default is fine most of the time.',
-    target: () => ['.composer .effort-pick', '.composer']
+      'longer and more carefully. Default is fine most of the time.\n' +
+      'Model picks which version of Claude does the task: a faster one is cheaper, a smarter ' +
+      "one is better at hard jobs. Default is Claude's usual choice.",
+    target: () => ['.composer .composer-actions', '.composer']
   },
 
   // ---- The demo project ----
@@ -290,7 +307,7 @@ export const STEPS: Step[] = [
     section: 'demo',
     title: 'Your approval',
     say: (c) =>
-      `The ${designer(c)} wants to create index.html, so they came to ask you. Even on jobs I ` +
+      `The ${designer(c)} wants to ${asking(c)}, so they came to ask you. Even on jobs I ` +
       'hand out, teammates ask YOU before they change files or run commands.\n' +
       'Click Allow to say yes, just this once.',
     target: () => ['.approval'],
@@ -321,7 +338,8 @@ export const STEPS: Step[] = [
     title: 'Your website',
     say: (c) =>
       `Ta-da! The ${designer(c)} has finished and reported back; my note on it lands in my ` +
-      `chat. ${c.answers?.name ? `${c.answers.name}'s` : 'Your'} website is a real file on your ` +
+      'chat.\n' +
+      `${c.answers?.name ? `${c.answers.name}'s` : 'Your'} website is a real file on your ` +
       'computer, so it opens like any web page.',
     target: () => ['.comms-panel .feed'],
     camera: () => ({ room: 'ceo' }),
@@ -351,21 +369,21 @@ export const STEPS: Step[] = [
       'something new in your folder. This is the code behind your website.',
     target: () => ['.review-diff', '.review-files'],
     review: true,
-    skip: (c) => !c.demo?.git
+    skip: noGit
   },
   {
     id: 'demo-commit',
     section: 'demo',
-    title: 'Save a snapshot',
+    title: 'Save a checkpoint',
     say: () =>
-      'Happy with it? Click Commit all to save this version. A commit is a snapshot you can ' +
-      'always go back to. I wrote the message for you.',
+      'Happy with it? Click Save a checkpoint to keep this version. A checkpoint is a ' +
+      'snapshot you can always go back to. I wrote the note for you.',
     target: () => ['.review-actions'],
     clickable: () => ['.review-actions'],
     review: true,
     waitFor: (_, w) => (w.committed ? 'demo-committed' : null),
-    hint: () => 'Click Commit all',
-    skip: (c) => !c.demo?.git
+    hint: () => 'Click Save a checkpoint',
+    skip: noGit
   },
   {
     id: 'demo-committed',
@@ -376,7 +394,7 @@ export const STEPS: Step[] = [
       'today.\nYour first crew project is done!',
     target: () => ['.review-output', '.review-actions'],
     review: true,
-    skip: (c) => !c.demo?.git
+    skip: noGit
   },
   {
     id: 'demo-failed',
@@ -413,8 +431,9 @@ export const STEPS: Step[] = [
     title: 'Approvals',
     say: () =>
       'Anything waiting for your OK also shows up here at the top, with my note on what the ' +
-      'teammate is doing it for. Allow means yes, just this once. Always allow means yes, and ' +
-      "don't ask again for the same thing. Deny means no, and they'll try another way.\n" +
+      'teammate is doing it for.\n' +
+      "Allow means yes, just this once. Always allow means yes, and don't ask again for the " +
+      "same thing. Deny means no, and they'll try another way.\n" +
       'Asking first keeps you safe: no files change and no commands run unless you say so, ' +
       'or a rule you saved does. Your saved rules live in Config.',
     target: () => ['.inbox-chip'],
@@ -426,8 +445,9 @@ export const STEPS: Step[] = [
     title: 'Config',
     say: () =>
       "Config holds each teammate's settings: their name and job, the instructions they " +
-      'always follow, and which Claude model they use. Faster models are cheaper; smarter ' +
-      'ones handle harder jobs. I have a Config too, so you can change how I run things.',
+      'always follow, and which Claude model they use.\n' +
+      'Faster models are cheaper; smarter ones handle harder jobs. I have a Config too, so ' +
+      'you can change how I run things.',
     target: () => ['.config-scroll'],
     enter: (c, host) => {
       const who = configAgent(c)
@@ -441,9 +461,9 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Access & budget',
     say: () =>
-      'Access decides what they may do without asking you first. Budget sets a spending ' +
-      'limit for each task and each day, which protects your Claude plan from a job that ' +
-      'runs too long.',
+      'Access decides what they may do without asking you first.\n' +
+      'Budget sets a spending limit for each task and each day. It protects your Claude ' +
+      'plan from a job that runs too long.',
     target: () => ['.config-card[data-section="Access"]', '.config-card[data-section="Budget"]'],
     enter: (_, host) => host.setTab('config'),
     skip: (c) => !configAgent(c)
@@ -468,8 +488,8 @@ export const STEPS: Step[] = [
     title: 'Briefing',
     say: () =>
       'Briefing calls everyone to a quick meeting in the Briefing room. Each manager says ' +
-      "what they did and what's next, then I sum it up for you. Start one whenever you want " +
-      'an update.',
+      "what they did and what's next, then I sum it up for you.\n" +
+      'Start one whenever you want an update.',
     target: () => ['.comms-panel'],
     camera: () => ({ room: 'briefing' }),
     enter: (_, host) => host.setTab('briefing')
@@ -480,8 +500,8 @@ export const STEPS: Step[] = [
     title: 'The Board',
     say: () =>
       "The Board is the crew's notice board. Teammates post what they're working on and " +
-      "claim files, so two of them don't change the same thing at once. If they bump into " +
-      'each other, a warning pops up at the top.',
+      "claim files, so two of them don't change the same thing at once.\n" +
+      'If they bump into each other, a warning pops up at the top.',
     target: () => ['.comms-panel'],
     camera: () => ({ room: 'hangout' }),
     enter: (_, host) => host.setTab('board')
@@ -492,8 +512,9 @@ export const STEPS: Step[] = [
     title: 'Away mode',
     say: () =>
       'Stepping out? Switch on Away. The crew keeps working: anything a saved rule covers ' +
-      'still goes ahead, and everything else is safely turned down instead of waiting for you.\n' +
-      "Back again? Switch it off and I'll sum up what happened while you were out.",
+      'still goes ahead.\n' +
+      'Everything else is safely turned down instead of waiting for you. Back again? ' +
+      "Switch it off and I'll sum up what happened while you were out.",
     target: () => ['.away-chip'],
     camera: () => ({ room: 'lobby' }),
     enter: (c, host) => {
@@ -507,8 +528,9 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Hiring & import',
     say: () =>
-      '+ Agent hires a new teammate. Import is for later: when you have a project folder of ' +
-      'your own, it reads it and suggests a whole crew for it.',
+      '+ Agent hires a new teammate. Import is for later, when you have a folder with code ' +
+      'that already uses git (most projects do).\n' +
+      'Import reads that folder and suggests a whole crew for it.',
     target: () => ['.crew-panel .head-actions']
   },
   {

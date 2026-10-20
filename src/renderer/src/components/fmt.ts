@@ -4,7 +4,11 @@ export const usd = (n: number): string =>
   `$${n === 0 ? '0' : n < 0.01 ? n.toFixed(3) : n < 100 ? n.toFixed(2) : Math.round(n)}`
 
 // Tooltip for every cost figure.
-export const COST_HINT = 'Estimated cost of this work on your Claude plan'
+export const COST_HINT =
+  "An estimate of what this work would cost by the hour. It's covered by your plan."
+
+// Every cost figure reads "≈ $0.12 of work": an estimate, never a bill.
+export const work = (n: number): string => `≈ ${usd(n)} of work`
 
 export const tokens = (n: number): string =>
   n < 1000
@@ -22,11 +26,12 @@ const dayKey = (d = new Date()): string =>
 // Today's tally, or nothing if the stored one belongs to an earlier day.
 export const todayUsage = (u: AgentUsage): Usage | null => (u.day === dayKey() ? u.today : null)
 
+// An error as the main process raised it, without Electron's "Error invoking remote method"
+// wrapper or a leading "Error:".
 export const errorText = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err)).replace(
-    /^Error invoking remote method '[^']+': (Error: )?/,
-    ''
-  )
+  (err instanceof Error ? err.message : String(err))
+    .replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+    .replace(/^Error: /, '')
 
 export function ago(ts: number): string {
   const min = Math.round((Date.now() - ts) / 60000)
@@ -35,3 +40,6 @@ export function ago(ts: number): string {
 
 export const clock = (ts: number): string =>
   new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+// "Show in folder", or the Mac's own name for it.
+export const SHOW_IN_FOLDER = window.api.platform === 'darwin' ? 'Open in Finder' : 'Show in folder'

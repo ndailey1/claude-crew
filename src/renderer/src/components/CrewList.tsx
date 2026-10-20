@@ -1,5 +1,11 @@
 import { useState } from 'react'
-import { CEO_ID, type AgentInfo, type AgentSnapshot, type AwayState } from '../../../shared/types'
+import {
+  CEO_ID,
+  TEAMS,
+  type AgentInfo,
+  type AgentSnapshot,
+  type AwayState
+} from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
@@ -40,14 +46,20 @@ function Row({
           {!sub && (
             <span className="crew-team">
               {' '}
-              · {agent.id === CEO_ID ? 'runs the crew' : agent.team}
+              ·{' '}
+              {agent.id === CEO_ID
+                ? 'runs the crew'
+                : (TEAMS.find((t) => t.id === agent.team)?.name ?? agent.team)}
             </span>
           )}
         </span>
         {agent.status !== 'idle' && activity && <span className="crew-activity">{activity}</span>}
       </span>
       {agent.queued > 0 && (
-        <span className="crew-queued" title={`${agent.queued} request(s) queued`}>
+        <span
+          className="crew-queued"
+          title={`${agent.queued} request${agent.queued === 1 ? '' : 's'} waiting`}
+        >
           +{agent.queued}
         </span>
       )}
@@ -112,7 +124,7 @@ export function CrewList({
       <header className="panel-head">
         <span>Crew</span>
         <span className="head-actions">
-          <button className="ghost" onClick={onImport} title="Build a crew from a repository">
+          <button className="ghost" onClick={onImport} title="Build a crew from a folder of code">
             Import
           </button>
           <button className="ghost" onClick={onAdd}>

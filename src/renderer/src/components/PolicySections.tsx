@@ -1,36 +1,64 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AgentSnapshot, BudgetCaps, HandoffRule } from '../../../shared/types'
 import { ApprovalRules } from './ApprovalRules'
-import { ReviewPanel } from './ReviewPanel'
+import { ruleSummary } from './rules'
+import { useFlash, type SaveStatus } from './configDraft'
 import { errorText, usd } from './fmt'
 import { useCrewNames } from './useCrewNames'
 
 type SectionComponent = (props: {
   title: string
   summary: string
+  status?: SaveStatus | null
   children: React.ReactNode
 }) => React.JSX.Element
 
-const num = (v: string): number | null => (v.trim() === '' ? null : Number(v))
+// Limits save a moment after the last keystroke, or when a field loses focus.
+const WAIT_MS = 1200
+const okField = (v: string, whole: boolean): boolean =>
+  v.trim() === '' || (whole ? /^\d+$/ : /^\d+(\.\d+)?$/).test(v.trim())
+const num = (v: string): number | null => (v.trim() === '' ? null : Number(v.trim()))
 
-function Caps({ agentId, caps }: { agentId: string; caps: BudgetCaps }): React.JSX.Element {
+function Caps({
+  agentId,
+  caps,
+  onStatus
+}: {
+  agentId: string
+  caps: BudgetCaps
+  onStatus: (status: SaveStatus) => void
+}): React.JSX.Element {
   const field = (n: number | null): string => (n === null ? '' : String(n))
   const [turns, setTurns] = useState(field(caps.taskTurns))
   const [task, setTask] = useState(field(caps.taskUsd))
   const [day, setDay] = useState(field(caps.dayUsd))
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const bad = {
+    turns: !okField(turns, true),
+    task: !okField(task, false),
+    day: !okField(day, false)
+  }
+  const invalid = bad.turns || bad.task || bad.day
   const dirty =
     turns !== field(caps.taskTurns) || task !== field(caps.taskUsd) || day !== field(caps.dayUsd)
 
-  const save = async (): Promise<void> => {
+  const save = useCallback(async (): Promise<void> => {
     try {
       await window.api.setPolicy(agentId, {
         caps: { taskTurns: num(turns), taskUsd: num(task), dayUsd: num(day) }
       })
-      setStatus({ ok: true, text: 'Saved' })
+      onStatus({ ok: true, text: 'Saved' })
     } catch (err) {
-      setStatus({ ok: false, text: errorText(err) })
+      onStatus({ ok: false, text: `Not saved: ${errorText(err)}` })
     }
+  }, [agentId, turns, task, day, onStatus])
+
+  useEffect(() => {
+    if (!dirty || invalid) return
+    const timer = setTimeout(() => void save(), WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [dirty, invalid, save])
+  const blur = (): void => {
+    if (dirty && !invalid) void save()
   }
 
   return (
@@ -39,45 +67,47 @@ function Caps({ agentId, caps }: { agentId: string; caps: BudgetCaps }): React.J
         <label>
           Turns per task
           <input
-            type="number"
-            min={1}
+            inputMode="numeric"
             value={turns}
+            aria-invalid={bad.turns}
             onChange={(e) => setTurns(e.target.value)}
+            onBlur={blur}
             placeholder="No limit"
+            title="One turn is one step of the teammate's work, like reading a file or running a command"
           />
         </label>
         <label>
-          $ per task
+          Per task ($)
           <input
-            type="number"
-            min={0}
-            step="0.05"
+            inputMode="decimal"
             value={task}
+            aria-invalid={bad.task}
             onChange={(e) => setTask(e.target.value)}
+            onBlur={blur}
             placeholder="No limit"
           />
         </label>
         <label>
-          $ per day
+          Per day ($)
           <input
-            type="number"
-            min={0}
-            step="0.5"
+            inputMode="decimal"
             value={day}
+            aria-invalid={bad.day}
             onChange={(e) => setDay(e.target.value)}
+            onBlur={blur}
             placeholder="No limit"
           />
         </label>
       </div>
-      <div className="row-actions">
-        <button type="button" disabled={!dirty} onClick={() => void save()}>
-          Save limits
-        </button>
-        {status && <span className={status.ok ? 'saved' : 'composer-error'}>{status.text}</span>}
-      </div>
+      {invalid && (
+        <span className="composer-error">
+          Numbers only, e.g. 0.50. Leave a box empty for no limit.
+        </span>
+      )}
       <p className="hint">
-        A task that hits a limit stops with a note in the feed. When the daily budget runs out, the
-        queue pauses until tomorrow or until you raise it. Costs are the Agent SDK&apos;s estimates.
+        A task that hits a limit stops with a note in the chat. When the day&apos;s spending limit
+        is reached, waiting tasks pause until tomorrow or until you raise it. Spending is an
+        estimate of what the work would cost by the hour; it&apos;s covered by your plan.
       </p>
     </div>
   )
@@ -86,11 +116,13 @@ function Caps({ agentId, caps }: { agentId: string; caps: BudgetCaps }): React.J
 function Handoffs({
   agentId,
   agentName,
-  handoffs
+  handoffs,
+  onStatus
 }: {
   agentId: string
   agentName: string
   handoffs: HandoffRule[]
+  onStatus: (status: SaveStatus) => void
 }): React.JSX.Element {
   const [names, reload] = useCrewNames()
   const [to, setTo] = useState('')
@@ -102,9 +134,11 @@ function Handoffs({
     setError(null)
     try {
       await window.api.setPolicy(agentId, { handoffs: next })
+      onStatus({ ok: true, text: 'Saved' })
       return true
     } catch (err) {
       setError(errorText(err))
+      onStatus({ ok: false, text: 'Not saved' })
       return false
     }
   }
@@ -159,17 +193,16 @@ function Handoffs({
       </div>
       {error && <div className="composer-error">{error}</div>}
       <p className="hint">
-        When {agentName} finishes a task successfully, its final summary is queued as a task for the
-        other agent. A chain of hand-offs stops after 3 steps, so agents can&apos;t loop. You can
+        When {agentName} finishes a task, its final summary is queued as a task for the other
+        teammate. A chain of hand-offs stops after 3 steps, so teammates can&apos;t loop. You can
         also pick a one-off hand-off when sending a task.
       </p>
     </div>
   )
 }
 
-// Budget, approval rules, hand-offs and worktree cleanup, as cards in the Config tab. They save
-// on their own, separately from the form's Save button. The CEO only has a budget: it never
-// asks for approvals and delegates instead of handing off.
+// Budget, approval rules and hand-offs, as cards in the Config tab. Each saves by itself. The
+// CEO only has a budget: it never asks for approvals and delegates instead of handing off.
 export function PolicySections({
   snapshot,
   Section,
@@ -180,53 +213,49 @@ export function PolicySections({
   ceo?: boolean
 }): React.JSX.Element {
   const { agent, policy } = snapshot
-  const [cleanup, setCleanup] = useState(false)
+  const [status, flash] = useFlash()
   const caps = policy.caps
   const capText =
     [
-      caps.taskTurns && `${caps.taskTurns} turns`,
-      caps.taskUsd && `${usd(caps.taskUsd)}/task`,
-      caps.dayUsd && `${usd(caps.dayUsd)}/day`
+      caps.taskUsd && `${usd(caps.taskUsd)} per task`,
+      caps.dayUsd && `${usd(caps.dayUsd)} per day`,
+      caps.taskTurns && `${caps.taskTurns} turns per task`
     ]
       .filter(Boolean)
       .join(' · ') || 'No limits'
+  const onBudget = useCallback((s: SaveStatus) => flash('Budget', s), [flash])
   return (
     <>
-      <Section title="Budget" summary={capText}>
-        <Caps key={JSON.stringify(caps)} agentId={agent.id} caps={caps} />
+      <Section title="Budget" summary={capText} status={status['Budget']}>
+        <Caps key={JSON.stringify(caps)} agentId={agent.id} caps={caps} onStatus={onBudget} />
       </Section>
       {ceo ? null : (
         <>
           <Section
             title={`Approval rules (${policy.rules.length})`}
-            summary={
-              policy.rules.length ? policy.rules.map((r) => r.tool).join(', ') : 'Always ask'
-            }
+            summary={policy.rules.length ? ruleSummary(policy.rules) : 'Always ask'}
+            status={status['Approval rules']}
           >
-            <ApprovalRules agentId={agent.id} rules={policy.rules} />
+            <ApprovalRules
+              agentId={agent.id}
+              rules={policy.rules}
+              onStatus={(s) => flash('Approval rules', s)}
+            />
           </Section>
           <Section
             title={`Hand-offs (${policy.handoffs.length})`}
             summary={policy.handoffs.length ? 'Passes results on' : 'None'}
+            status={status['Hand-offs']}
           >
-            <Handoffs agentId={agent.id} agentName={agent.name} handoffs={policy.handoffs} />
+            <Handoffs
+              agentId={agent.id}
+              agentName={agent.name}
+              handoffs={policy.handoffs}
+              onStatus={(s) => flash('Hand-offs', s)}
+            />
           </Section>
         </>
       )}
-      <Section title="Crew worktrees" summary="Clean up worktrees and branches no agent uses">
-        <button type="button" onClick={() => setCleanup(true)}>
-          Find unused worktrees…
-        </button>
-        {cleanup && (
-          <ReviewPanel
-            agentId={agent.id}
-            agentName={agent.name}
-            hasRepo={false}
-            busy={agent.running}
-            onClose={() => setCleanup(false)}
-          />
-        )}
-      </Section>
     </>
   )
 }

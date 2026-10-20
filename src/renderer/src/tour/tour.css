@@ -128,6 +128,12 @@
   color: #fff;
   background: var(--bad);
 }
+/* How to go on, when nothing else is asked of the user. */
+.tour-hint.quiet {
+  font-weight: 500;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
 .tour-spacer {
   flex: 1;
 }

@@ -1,58 +1,60 @@
 import type { AgentInfo, AgentSnapshot, AgentUsage, BudgetCaps } from '../../../shared/types'
-import { COST_HINT, todayUsage, tokens, totalTokens, usd } from './fmt'
+import { COST_HINT, todayUsage, tokens, totalTokens, usd, work } from './fmt'
 
-// Today's spend for the agent in Comms, with its last task and any caps.
+// Today's work for the agent in Comms, with its last task and any limits. Tokens and turns
+// only show with the feed's details.
 export function UsageBadge({
   usage,
-  caps
+  caps,
+  details = false
 }: {
   usage: AgentUsage
   caps: BudgetCaps
+  details?: boolean
 }): React.JSX.Element {
   const today = todayUsage(usage)
   const last = usage.lastTask
   const limits = [
-    caps.taskTurns && `${caps.taskTurns} turns/task`,
-    caps.taskUsd && `${usd(caps.taskUsd)}/task`,
-    caps.dayUsd && `${usd(caps.dayUsd)}/day`
+    caps.taskUsd && `${usd(caps.taskUsd)} per task`,
+    caps.dayUsd && `${usd(caps.dayUsd)} per day`,
+    caps.taskTurns && `${caps.taskTurns} turn${caps.taskTurns === 1 ? '' : 's'} per task`
   ].filter(Boolean)
   const pct = caps.dayUsd && today ? Math.min(100, (today.costUsd / caps.dayUsd) * 100) : null
   return (
     <div
       className="usage-line"
-      title={
-        `${COST_HINT}, not a bill. Today: ${today?.inputTokens ?? 0} input, ` +
-        `${today?.outputTokens ?? 0} output, ${today?.cacheReadTokens ?? 0} cache-read and ` +
-        `${today?.cacheWriteTokens ?? 0} cache-write tokens. All time: ` +
-        `${usd(usage.total.costUsd)} over ${usage.total.tasks} task(s).`
-      }
+      title={`${COST_HINT} All time: ${work(usage.total.costUsd)} over ${usage.total.tasks} task${usage.total.tasks === 1 ? '' : 's'}.`}
     >
       <span>
-        Today {usd(today?.costUsd ?? 0)} · {tokens(today ? totalTokens(today) : 0)} tokens ·{' '}
-        {today?.tasks ?? 0} task{today?.tasks === 1 ? '' : 's'}
+        Today {work(today?.costUsd ?? 0)} · {today?.tasks ?? 0} task{today?.tasks === 1 ? '' : 's'}
+        {details && ` · ${tokens(today ? totalTokens(today) : 0)} tokens`}
       </span>
       {last && (
         <span>
-          Last {usd(last.costUsd)} · {last.turns} turn{last.turns === 1 ? '' : 's'}
+          Last task {work(last.costUsd)}
+          {details && ` · ${last.turns} turn${last.turns === 1 ? '' : 's'}`}
         </span>
       )}
       {pct !== null && (
-        <span className={`meter usage-meter ${pct >= 100 ? 'full' : ''}`}>
+        <span
+          className={`meter usage-meter ${pct >= 100 ? 'full' : ''}`}
+          title={`${Math.round(pct)}% of today's limit`}
+        >
           <span style={{ width: `${pct}%` }} />
         </span>
       )}
-      {limits.length > 0 && <span className="usage-caps">Caps: {limits.join(' · ')}</span>}
+      {limits.length > 0 && <span className="usage-caps">Limits: {limits.join(' · ')}</span>}
     </div>
   )
 }
 
-// The whole crew's spend today, for the roster footer.
+// The whole crew's work today, for the roster footer.
 export function CrewSpend({ agents }: { agents: AgentSnapshot[] }): React.JSX.Element | null {
   const total = agents.reduce((n, a) => n + (todayUsage(a.usage)?.costUsd ?? 0), 0)
   if (!total) return null
   return (
-    <span className="crew-spend" title={`${COST_HINT}: the whole crew today`}>
-      {usd(total)}
+    <span className="crew-spend" title={`${COST_HINT} This is the whole crew, today.`}>
+      {work(total)}
     </span>
   )
 }

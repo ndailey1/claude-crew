@@ -1,4 +1,4 @@
-// Behaviour checks for the UI pass: roster clicks, Config drafts, approvals inbox order,
+// Behaviour checks for the UI pass: roster clicks, Config saves, approvals inbox order,
 // Comms approval panel, reduced motion. Runs against a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-check.mts
 import { _electron as electron } from 'playwright'
@@ -54,41 +54,42 @@ check(
 )
 await page.locator('.seg button', { hasText: 'Map' }).click()
 
-// Config drafts survive switching agents; saving clears the dirty state.
+// Config saves by itself: a typed name is stored a moment after typing stops (normalized by
+// the main process) with a "Saved" tick on its card, and a draft on its way survives switching
+// agents.
 await row('Engineer').click()
 await page.locator('.tabs button', { hasText: 'Config' }).click()
 await page.locator('.config-card-head', { hasText: 'Identity' }).click()
 const nameInput = page.locator('.config-body label', { hasText: 'Name' }).locator('input')
 await nameInput.fill(' Engi ')
-check('dirty shows', await page.locator('.config-foot .unsaved').isVisible())
-check(
-  'tab dot',
-  (await page.locator('.tabs button', { hasText: 'Config' }).innerText()).includes('●')
-)
-await row('Researcher').click()
-check(
-  'other agent clean',
-  !(await page.locator('.tabs button', { hasText: 'Config' }).innerText()).includes('●')
-)
-await page.locator('.tabs button', { hasText: 'Comms' }).click()
-await row('Engineer').click()
-await page.locator('.tabs button', { hasText: 'Config' }).click()
-await page.locator('.config-card-head', { hasText: 'Identity' }).click()
-check('draft kept', (await nameInput.inputValue()) === ' Engi ', await nameInput.inputValue())
-await page.locator('.config-foot button', { hasText: 'Save' }).click()
-await page.waitForTimeout(500)
+const tick = page.locator('.config-card[data-section="Identity & look"] .config-status.saved')
+await tick.waitFor({ timeout: 5000 })
+check('saved tick shows', await tick.isVisible())
 check(
   'saved name normalized',
   (await nameInput.inputValue()) === 'Engi',
   await nameInput.inputValue()
 )
+await page.waitForTimeout(300)
 check(
-  'clean after save',
-  await page.locator('.config-foot button', { hasText: 'Save' }).isDisabled()
+  'no unsaved dot once saved',
+  !(await page.locator('.tabs button', { hasText: 'Config' }).innerText()).includes('●')
+)
+await nameInput.fill('Engie')
+await row('Researcher').click()
+await page.waitForTimeout(200)
+await page.locator('.tabs button', { hasText: 'Comms' }).click()
+await row('Engineer').click()
+await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.config-card-head', { hasText: 'Identity' }).click()
+await page.waitForTimeout(1500)
+check(
+  'draft saved after switching away',
+  (await nameInput.inputValue()) === 'Engie',
+  await nameInput.inputValue()
 )
 await nameInput.fill('Engineer')
-await page.locator('.config-foot button', { hasText: 'Save' }).click()
-await page.waitForTimeout(300)
+await page.waitForTimeout(1500)
 await page.locator('.tabs button', { hasText: 'Comms' }).click()
 
 // Inbox: oldest request first, whatever the roster order.

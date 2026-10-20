@@ -76,20 +76,31 @@ export interface Failure {
   stage?: 'ceo' | 'designer'
 }
 
-const firstLine = (s = ''): string =>
-  s
-    .split('\n')
-    .find((l) => l.trim())
-    ?.trim()
-    .slice(0, 140) ?? ''
+// The error's first line, short enough for one page of the CEO's box.
+const firstLine = (s = ''): string => {
+  const line =
+    s
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? ''
+  return line.length > 90 ? `${line.slice(0, 89)}…` : line
+}
+// "The error said: …" as a page of its own, so the plain explanation stays short.
+const detail = (d?: string): string => (d ? `\nThe error said: ${firstLine(d)}` : '')
+
+// What the CEO says when a waiting step has taken a few minutes.
+export const SLOW =
+  'Hmm, this is taking longer than usual. AI teammates sometimes think for a while, and a ' +
+  'busy moment on Claude can slow things down.\n' +
+  'You can keep waiting, or skip the demo for now.'
 
 // What the CEO says for each way the demo can go wrong, in plain words, always with a way on.
 export const FAILURES: Record<FailReason, (detail?: string) => string> = {
   signin: () =>
     "Hmm, Claude Crew can't use your Claude account: you're not signed in yet, or the " +
     'sign-in has expired.\n' +
-    'Click Sign in. In the window that opens, press Return twice to keep the suggested ' +
-    'choices, then approve it in your web browser.\n' +
+    'Click Sign in. A small black window opens; press Return twice, then approve it in ' +
+    'your web browser.\n' +
     'Close that window, come back here and click Try again.',
   apikey: () =>
     'Claude Crew runs on your Claude plan (Pro or Max) only, and this computer is set up to ' +
@@ -102,10 +113,10 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
     'Crew and click Try again.',
   start: (d) =>
     "Hmm, I couldn't start Claude on this computer. Check that you're online, then click " +
-    `Try again.${d ? `\nThe error said: ${firstLine(d)}` : ''}`,
+    `Try again.${detail(d)}`,
   setup: (d) =>
     'Something went wrong while I was setting up the demo folder. Click Try again, or skip ' +
-    `the demo for now.${d ? `\nThe error said: ${firstLine(d)}` : ''}`,
+    `the demo for now.${detail(d)}`,
   network: () =>
     'The connection to Claude dropped, so the job stopped halfway. Check that you are ' +
     'online, then click Try again.',
@@ -129,8 +140,8 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
     "The Web Designer finished, but the website file isn't there. AI teammates sometimes " +
     'misread a task; click Try again to give it another go.',
   other: (d) =>
-    `Something went wrong, so the website wasn't made.${d ? ` The error said: ${firstLine(d)}.` : ''}\n` +
-    'Click Try again, or skip the demo for now.'
+    "Something went wrong, so the website wasn't made. Click Try again, or skip the demo " +
+    `for now.${detail(d)}`
 }
 
 // Why a finished demo task didn't produce the website. `entries` are the log entries from the

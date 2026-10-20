@@ -29,7 +29,8 @@ export function BoardPanel({ board, handoffs, crew, palette, tabs }: Props): Rea
         <div>
           <div className="comms-name">Work board</div>
           <div className="comms-role">
-            {board.claims.length} claim(s) · {conflicts.length} recent conflict(s)
+            {board.claims.length} claim{board.claims.length === 1 ? '' : 's'} · {conflicts.length}{' '}
+            recent conflict{conflicts.length === 1 ? '' : 's'}
           </div>
         </div>
       </div>
@@ -76,8 +77,9 @@ export function BoardPanel({ board, handoffs, crew, palette, tabs }: Props): Rea
           !board.posts.length &&
           !board.touches.length && (
             <p className="hint">
-              Agents post updates and claim files, branches and PRs here while they work. When two
-              agents overlap, the board flags it and tells both of them before their next step.
+              Teammates post what they&apos;re working on here and claim the files they&apos;re
+              changing. If two of them reach for the same thing, a warning appears here and both are
+              told before their next step.
             </p>
           )}
       </div>

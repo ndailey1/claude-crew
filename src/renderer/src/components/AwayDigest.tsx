@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AwayItem, AwayState } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
+import { describe, inputOf } from './describe'
 import { clock, errorText } from './fmt'
 
 // Top-bar switch. While away: rules still allow, everything else is denied, work keeps going.
@@ -15,8 +16,8 @@ export function AwayToggle({ away }: { away: AwayState }): React.JSX.Element {
       onClick={() => void window.api.setAway(!away.on)}
       title={
         away.on
-          ? `Away${away.since ? ` since ${clock(away.since)}` : ''}. Approvals that no rule covers are denied; agents skip those steps and carry on. Click when you're back.`
-          : "Going away? Agents keep working; anything that needs your approval (and no rule covers) is denied and listed for you when you're back."
+          ? `Away${away.since ? ` since ${clock(away.since)}` : ''}${denied ? `, ${denied} request${denied === 1 ? '' : 's'} turned down` : ''}. Anything that needs your OK and no rule covers is turned down; teammates skip that step and carry on. Click when you're back.`
+          : "Going away? Teammates keep working; anything that needs your OK (and no rule covers) is turned down and listed for you when you're back."
       }
     >
       <span className="chip-label">Away</span>
@@ -25,8 +26,10 @@ export function AwayToggle({ away }: { away: AwayState }): React.JSX.Element {
       </span>
       {away.on && (
         <span className="chip-value">
-          {away.items.length} event{away.items.length === 1 ? '' : 's'}
-          {denied ? ` · ${denied} denied` : ''}
+          {away.since ? `since ${clock(away.since)}` : 'on'}
+          {away.items.length
+            ? ` · ${away.items.length} event${away.items.length === 1 ? '' : 's'}`
+            : ''}
         </span>
       )}
     </button>
@@ -62,10 +65,13 @@ function Group({
 // summary comes first; the details follow.
 export function AwayDigest({
   away,
-  palette
+  palette,
+  workdirs = {}
 }: {
   away: AwayState
   palette: Palette
+  // Each teammate's folder, so file paths read relative to it.
+  workdirs?: Record<string, string>
 }): React.JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
   const digest = away.digest
@@ -110,14 +116,14 @@ export function AwayDigest({
             <p className="hint">Nothing happened while you were out. All quiet.</p>
           )}
           <Group
-            title="Denied requests"
+            title="Turned down while you were out"
             items={of('denied')}
             render={(i) =>
               i.kind === 'denied' && (
                 <>
-                  <span className="digest-text">
-                    <strong>{i.agentName}</strong> wanted <span className="mono">{i.toolName}</span>
-                    <span className="mono digest-detail">{i.summary}</span>
+                  <span className="digest-text" title={`${i.toolName} ${i.summary}`}>
+                    <strong>{i.agentName}</strong> wanted to{' '}
+                    {describe(i.toolName, inputOf(i.toolName, i.summary), workdirs[i.agentId]).ask}
                   </span>
                   {i.approved ? (
                     <span className="saved">Queued</span>
@@ -134,7 +140,7 @@ export function AwayDigest({
             }
           />
           <Group
-            title="Budget stops"
+            title="Stopped by a spending limit"
             items={of('budget')}
             render={(i) =>
               i.kind === 'budget' && (
