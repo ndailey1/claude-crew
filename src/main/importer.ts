@@ -64,10 +64,12 @@ const str = (v: unknown, max = 2000): string =>
   typeof v === 'string' ? v.trim().slice(0, max) : ''
 
 // Normalises a proposal from the model or the review UI into something safe to create.
-export function cleanProposal(raw: unknown): OrgProposal {
+// Delegation and messages find agents by name, so names are made unique, among the proposed
+// managers and against `taken` (the crew they join).
+export function cleanProposal(raw: unknown, taken: string[] = []): OrgProposal {
   const p = (raw ?? {}) as Record<string, unknown>
   const managers = (Array.isArray(p.managers) ? p.managers : []).slice(0, MAX_MANAGERS)
-  const names = new Set<string>()
+  const names = new Set<string>(taken.map((n) => n.trim().toLowerCase()))
   const unique = (name: string, fallback: string): string => {
     const base = (name || fallback).replace(/\s+/g, '').slice(0, 12) || fallback
     let candidate = base

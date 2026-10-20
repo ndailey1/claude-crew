@@ -6,7 +6,6 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
 import { openSignIn } from './claudeBinary'
-import { refreshPlan } from './plan'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
@@ -87,6 +86,15 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('closed', () => (mainWindow = null))
+  // The dashboard loads the whole crew when it opens, so only a click on a notification
+  // needs to find its way to an agent after that.
+  if (focusAgent) {
+    const agentId = focusAgent
+    focusAgent = null
+    mainWindow.webContents.once('did-finish-load', () =>
+      setTimeout(() => mainWindow?.webContents.send('crew:focus', agentId), 400)
+    )
+  }
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     openExternal(details.url)
@@ -104,6 +112,23 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
+
+// An agent to show once a window made by showWindow has loaded.
+let focusAgent: string | null = null
+
+// Brings the window to the front, making it again when it was closed (on macOS the app keeps
+// running without one): the dock icon, a notification click or a second launch of the app.
+function showWindow(agentId?: string): void {
+  if (!mainWindow) {
+    focusAgent = agentId ?? null
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  if (agentId) mainWindow.webContents.send('crew:focus', agentId)
 }
 
 function registerIpc(): void {
@@ -209,7 +234,7 @@ function registerIpc(): void {
   // Guided tour and its demo project (see tour.ts)
   handle('tour:get', () => loadTour())
   handle('tour:save', (_, patch: Partial<TourState>) => saveTour(patch))
-  handle('tour:account', () => refreshPlan())
+  handle('tour:account', () => crew.checkPlan())
   handle('tour:prepareDemo', async () => {
     const { dir, git } = await prepareDemoFolder()
     const agentId = crew.setupDemoAgent(dir, git, loadTour().demo?.agentId ?? null)
@@ -222,7 +247,14 @@ function registerIpc(): void {
   handle('tour:revealSite', () => revealSite())
 }
 
+// One copy of the app at a time: a second launch brings the running one to the front and
+// quits, instead of running the same crew twice from the same files.
+const primary = app.requestSingleInstanceLock()
+if (!primary) app.quit()
+app.on('second-instance', () => showWindow())
+
 app.whenReady().then(() => {
+  if (!primary) return
   electronApp.setAppUserModelId('com.claudecrew')
 
   app.on('browser-window-created', (_, window) => {
@@ -231,20 +263,19 @@ app.whenReady().then(() => {
 
   crew = new Crew(send)
   // Plan only: learn how this computer bills Claude before any task can start, and re-check.
-  void refreshPlan()
-  setInterval(() => void refreshPlan(), 15 * 60_000)
+  void crew.checkPlan()
+  setInterval(() => void crew.checkPlan(), 15 * 60_000)
   alerts = new Alerts(
     () => mainWindow,
     crew.snapshot().agents,
-    () => crew.isAway()
+    () => crew.isAway(),
+    (agentId) => showWindow(agentId)
   )
 
   registerIpc()
   createWindow()
 
-  app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+  app.on('activate', () => showWindow())
 })
 
 // Sessions, queues and the running task are saved so they resume after a restart.

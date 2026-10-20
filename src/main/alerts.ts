@@ -1,5 +1,6 @@
 import { app, Notification, type BrowserWindow } from 'electron'
 import type { AgentSnapshot, CrewEvent } from '../shared/types'
+import { LIMIT_REACHED } from './plan'
 
 const clip = (text: string, max = 140): string => {
   const line = text.replace(/\s+/g, ' ').trim()
@@ -13,11 +14,15 @@ export class Alerts {
   private pending = new Set<string>()
   // The request each agent last notified about, so a growing queue doesn't repeat it.
   private shown = new Map<string, string>()
+  // When the plan's limit was last notified: the tasks it fails right after aren't repeated.
+  private limitAt = 0
 
   constructor(
     private window: () => BrowserWindow | null,
     agents: AgentSnapshot[],
-    private away: () => boolean = () => false
+    private away: () => boolean = () => false,
+    // Brings the window to the front (making it again if it was closed) on an agent.
+    private show: (agentId: string) => void = () => undefined
   ) {
     this.remember(agents)
   }
@@ -58,18 +63,24 @@ export class Alerts {
         this.badge()
         return
       case 'budget_stop':
-        this.notify(`${name} hit a budget limit`, clip(event.text), id)
+        if (event.text.startsWith(LIMIT_REACHED)) {
+          // The plan's usage limit: one notification for the crew, not one per task.
+          this.limitAt = Date.now()
+          this.notify(LIMIT_REACHED, clip(event.text), id)
+        } else this.notify(`${name} hit a budget limit`, clip(event.text), id)
         return
       case 'log':
         if (event.entry.kind === 'result') {
           const { ok, text } = event.entry.result
           // Budget stops already notified through 'budget_stop'.
           if (!ok && text.startsWith('Stopped: ')) return
+          if (!ok && this.limitFailure(text)) return
           if (ok && this.away()) return
           this.notify(ok ? `${name} finished a task` : `${name}'s task failed`, clip(text), id)
         } else if (event.entry.kind === 'error' && event.entry.text !== 'Task stopped') {
-          if (!event.entry.text.startsWith('Budget stop: '))
-            this.notify(`${name} ran into an error`, clip(event.entry.text), id)
+          if (event.entry.text.startsWith('Budget stop: ')) return
+          if (this.limitFailure(event.entry.text)) return
+          this.notify(`${name} ran into an error`, clip(event.entry.text), id)
         }
         return
     }
@@ -86,18 +97,16 @@ export class Alerts {
     app.setBadgeCount(this.pending.size)
   }
 
+  // A task failing on the plan's limit just after the limit was notified.
+  private limitFailure(text: string): boolean {
+    return Date.now() - this.limitAt < 60_000 && /limit/i.test(text)
+  }
+
   private notify(title: string, body: string, agentId: string): void {
     const win = this.window()
     if (!Notification.isSupported() || (win?.isFocused() && win.isVisible())) return
     const note = new Notification({ title, body })
-    note.on('click', () => {
-      const target = this.window()
-      if (!target) return
-      if (target.isMinimized()) target.restore()
-      target.show()
-      target.focus()
-      target.webContents.send('crew:focus', agentId)
-    })
+    note.on('click', () => this.show(agentId))
     note.show()
   }
 }

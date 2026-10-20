@@ -127,12 +127,28 @@ function mirror(from: string, to: string): void {
 }
 
 // Saves the active crew's files to its folder and puts crew `to`'s files in their place. The
-// running crew must have written everything first.
+// running crew must have written everything first. If `to`'s files can't all be put in place,
+// the saved ones go back, so the folder never holds half of each crew.
 export function switchFiles(index: CrewIndex, to: string): CrewIndex {
   mirror(userData(), savedDir(index.active))
   const marked = { ...index, switching: to }
   saveIndex(marked)
-  return finishSwitch(to, marked)
+  try {
+    return finishSwitch(to, marked)
+  } catch (err) {
+    try {
+      mirror(savedDir(index.active), userData())
+      saveIndex({ active: index.active, crews: index.crews })
+    } catch (undo) {
+      const text = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+      throw new Error(
+        `Could not switch crews (${text(err)}), and could not put the previous crew back ` +
+          `(${text(undo)}). The switch is finished at the next start.`,
+        { cause: undo }
+      )
+    }
+    throw err
+  }
 }
 
 // Copies (not moves) `to`'s files into place, so this can run again after a crash; its folder

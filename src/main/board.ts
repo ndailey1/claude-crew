@@ -22,9 +22,20 @@ const SWITCH_BRANCH =
   /\bgit\s+(?:(?:switch\s+(?:-[bBcC]\s+)?|checkout\s+-[bBcC]\s+)(\w[\w./-]*)|checkout\s+(\w[\w-]*))\s*(?:$|[;&|])/
 
 // Writes via a temp file and a rename, so a crash mid-write can't leave half a file behind.
+// On Windows the rename fails with EPERM or EBUSY while an indexer or antivirus has the file
+// open, so it is tried again a few times.
 export function writeJson(file: string, value: unknown): void {
   writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2))
-  renameSync(`${file}.tmp`, file)
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(`${file}.tmp`, file)
+      return
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY')) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (attempt + 1))
+    }
+  }
 }
 
 export interface BoardAgent {
@@ -51,8 +62,10 @@ export interface WakeTask {
 export interface BoardHooks {
   // Adds a line to an agent's feed.
   log(agentId: string, text: string): void
-  // Starts a task if the agent is idle; false if it is busy.
-  wake(agentId: string, task: WakeTask): boolean
+  // Starts a task if the agent is idle; false if it is busy. With `queue`, a busy agent (or a
+  // paused queue) gets the task queued instead, so it is never lost; false only for an agent
+  // that is gone.
+  wake(agentId: string, task: WakeTask, queue?: boolean): boolean
   // The crew for the CEO's list_crew tool: who does what, and who is busy with what.
   crewReport(): string
   // The CEO hands a task to a manager; returns what the delegate tool answers.
@@ -65,8 +78,9 @@ export interface Coordination {
   // The board as it stands, for the system prompt; notes are drained separately.
   context(): string
   drainNotes(): string | null
-  // Call when a task starts: resets the per-task message budget.
-  beginTask(): void
+  // Call when a task starts: resets the per-task message budget. `woken` says the task was
+  // started by a message or a report, so it can't wake anyone else (no wake-up loops).
+  beginTask(woken: boolean): void
   observe(toolName: string, input: Record<string, unknown>): void
   setBranch(branch: string): void
 }
@@ -78,6 +92,15 @@ interface Held {
 }
 
 const EMPTY: BoardState = { claims: [], posts: [], touches: [], branches: {}, conflicts: [] }
+
+// What board.json holds beyond the board the dashboard shows: notes waiting for agents and
+// the CEO's delegations per request of the Owner's, so a restart loses neither.
+interface StoredBoard extends BoardState {
+  notes?: Record<string, string[]>
+  delegations?: Record<string, string[]>
+}
+// Requests whose delegations are remembered; the oldest are forgotten past this.
+const MAX_REQUESTS = 50
 
 // Agents sharing a repo (each in its own worktree) share a scope; paths are relative to it.
 const scopeOf = (a: BoardAgent): string => a.repo ?? a.workdir
@@ -129,9 +152,10 @@ const text = (t: string): { content: { type: 'text'; text: string }[] } => ({
 export class Board {
   private state: BoardState = EMPTY
   private notes = new Map<string, string[]>()
+  // Per request of the Owner's: "<manager id>\n<task>" for each task the CEO handed out.
+  private delegations = new Map<string, string[]>()
   private sent = new Map<string, number>()
-  // Agents whose next task / current task was started by a direct message.
-  private pendingWake = new Set<string>()
+  // Agents whose current task was started by a direct message or a report.
   private wokenTask = new Set<string>()
 
   constructor(
@@ -141,10 +165,38 @@ export class Board {
     private hooks: BoardHooks
   ) {
     try {
-      if (existsSync(file)) this.state = { ...EMPTY, ...JSON.parse(readFileSync(file, 'utf8')) }
+      if (existsSync(file)) {
+        const { notes, delegations, ...state } = JSON.parse(
+          readFileSync(file, 'utf8')
+        ) as StoredBoard
+        this.state = { ...EMPTY, ...state }
+        for (const [id, lines] of Object.entries(notes ?? {}))
+          if (Array.isArray(lines))
+            this.notes.set(
+              id,
+              lines.filter((l) => typeof l === 'string')
+            )
+        for (const [req, list] of Object.entries(delegations ?? {}))
+          if (Array.isArray(list)) this.delegations.set(req, list)
+      }
     } catch {
       this.state = EMPTY
     }
+  }
+
+  // ---- The CEO's delegations, per request of the Owner's ----
+
+  delegated(request: string): string[] {
+    return this.delegations.get(request) ?? []
+  }
+
+  recordDelegation(request: string, managerId: string, task: string): void {
+    const list = [...this.delegated(request), `${managerId}\n${task}`]
+    this.delegations.delete(request)
+    this.delegations.set(request, list)
+    while (this.delegations.size > MAX_REQUESTS)
+      this.delegations.delete(this.delegations.keys().next().value!)
+    this.save()
   }
 
   snapshot(): BoardState {
@@ -193,9 +245,9 @@ export class Board {
               `Current board:\n${this.render(id)}`
             ].join('\n\n'),
       drainNotes: () => this.drain(id),
-      beginTask: () => {
+      beginTask: (woken) => {
         this.sent.delete(id)
-        if (this.pendingWake.delete(id)) this.wokenTask.add(id)
+        if (woken) this.wokenTask.add(id)
         else this.wokenTask.delete(id)
       },
       observe: (toolName, input) => {
@@ -349,32 +401,28 @@ export class Board {
     this.note(to.id, `DM from ${from.name}: ${msg}`)
     this.hooks.log(from.id, `DM to ${to.name}: ${msg}`)
     // A task started by a message can't start another, so agents can't wake each other in a loop.
-    let woke = false
-    if (!this.wokenTask.has(from.id)) {
-      this.pendingWake.add(to.id)
-      woke = this.hooks.wake(to.id, {
+    const woke =
+      !this.wokenTask.has(from.id) &&
+      this.hooks.wake(to.id, {
         prompt:
           `${from.name} sent you a direct message (in your notes). Handle it briefly; ` +
           'reply with message_agent only if they need an answer.',
         from: from.name,
         display: `Message from ${from.name}: ${msg}`
       })
-      if (!woke) this.pendingWake.delete(to.id)
-    }
     return woke
       ? `Sent. ${to.name} was idle and has started a short task to read it.`
       : `Sent. ${to.name} will see it after their current tool call, or at their next task.`
   }
 
   // A note for an agent from the crew itself (a delegated task's result, a request the Owner
-  // made directly): read at the agent's next tool call or task. With `wake`, an idle agent is
-  // started on it right away, with the note in the message itself so it can't be missed.
+  // made directly): read at the agent's next tool call or task. With `wake`, the agent is
+  // started on it right away, with the note in the message itself so it can't be missed; a
+  // busy agent or a paused queue gets it as the next task instead (the queue is saved, so a
+  // restart keeps it). True when the task was started or queued.
   deliver(agentId: string, line: string, wake?: WakeTask): boolean {
-    if (wake) {
-      this.pendingWake.add(agentId)
-      if (this.hooks.wake(agentId, { ...wake, prompt: `${line}\n\n${wake.prompt}` })) return true
-      this.pendingWake.delete(agentId)
-    }
+    if (wake && this.hooks.wake(agentId, { ...wake, prompt: `${line}\n\n${wake.prompt}` }, true))
+      return true
     this.note(agentId, line)
     return false
   }
@@ -503,12 +551,14 @@ export class Board {
 
   private note(agentId: string, line: string): void {
     this.notes.set(agentId, [...(this.notes.get(agentId) ?? []), line].slice(-MAX_NOTES))
+    this.save()
   }
 
   private drain(agentId: string): string | null {
     const lines = this.notes.get(agentId)
     if (!lines?.length) return null
     this.notes.delete(agentId)
+    this.save()
     return `[Crew board] ${lines.join('\n[Crew board] ')}`
   }
 
@@ -572,7 +622,20 @@ export class Board {
 
   private changed(): void {
     this.prune()
-    writeJson(this.file, this.state)
+    this.save()
     this.emit({ type: 'board', board: this.state })
+  }
+
+  private save(): void {
+    const stored: StoredBoard = {
+      ...this.state,
+      notes: Object.fromEntries(this.notes),
+      delegations: Object.fromEntries(this.delegations)
+    }
+    try {
+      writeJson(this.file, stored)
+    } catch (err) {
+      console.warn('Could not save the board', err)
+    }
   }
 }

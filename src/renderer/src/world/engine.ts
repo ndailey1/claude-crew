@@ -238,9 +238,18 @@ export class WorldEngine {
     this.chars.set(OWNER_ID, this.owner)
   }
 
-  // The Owner's desk in the CEO office (older hand-made layouts fall back to the CEO's).
+  // The Owner's desk in the CEO office (older hand-made layouts fall back to the CEO's, and a
+  // layout without any CEO spot to the lobby door or the first floor tile there is).
   private ownerHome(): Slot {
-    return this.office.slots('ceo', 'owner')[0] ?? this.office.slots('ceo', 'home')[0]
+    const found =
+      this.office.slots('ceo', 'owner')[0] ??
+      this.office.slots('ceo', 'home')[0] ??
+      this.office.slots('lobby', 'entrance')[0]
+    if (found) return found
+    for (let y = 0; y < this.office.rows; y++)
+      for (let x = 0; x < this.office.cols; x++)
+        if (this.office.isWalkable(x, y)) return { x, y, dir: 'down', tag: 'owner:fallback' }
+    return { x: 0, y: 0, dir: 'down', tag: 'owner:fallback' }
   }
 
   get canvas(): HTMLCanvasElement {
@@ -534,6 +543,9 @@ export class WorldEngine {
     for (const c of this.chars.values()) {
       if (seen.has(c.id) || c.leaving) continue
       if (!c.info.parentId) {
+        // A manager removed from the crew: its game invitation goes with it.
+        c.invite = null
+        this.callbacks.onInvite(c.info, null)
         this.chars.delete(c.id)
         continue
       }
