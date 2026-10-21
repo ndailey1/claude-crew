@@ -26,7 +26,8 @@ import {
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
-import { LIMIT_REACHED, PLAN_ONLY, planBlock, planReady, refreshPlan } from './plan'
+import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
+import { loadTour } from './tour'
 import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
   commitAll,
@@ -88,14 +89,20 @@ interface Runtime {
   repos: string[]
   // The plan's usage limit is reached: every queue is held until then (see holdForLimit).
   limit: { until: number | null; reason: string } | null
+  // The daily briefing runs by itself (see maybeDailyBriefing); on unless the Owner turns it off.
+  autoBriefing: boolean
 }
 
 const emptyRuntime = (): Runtime => ({
   away: { on: false, since: null, items: [], digest: null },
   handoffs: [],
   repos: [],
-  limit: null
+  limit: null,
+  autoBriefing: true
 })
+
+// The automatic daily briefing never starts before this hour (local time).
+const DAILY_BRIEFING_HOUR = 8
 
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
 export const MAX_HANDOFF_DEPTH = 3
@@ -710,8 +717,42 @@ export class Crew {
       board: this.board.snapshot(),
       away: this.runtime.away,
       handoffs: this.runtime.handoffs,
-      crews: this.crewList()
+      crews: this.crewList(),
+      autoBriefing: this.runtime.autoBriefing
     }
+  }
+
+  setAutoBriefing(on: boolean): void {
+    this.runtime = { ...this.runtime, autoBriefing: on }
+    this.saveRuntime()
+    this.emit({ type: 'autoBriefing', on })
+  }
+
+  // The daily briefing runs by itself once a day: the first time the app is open from
+  // DAILY_BRIEFING_HOUR on, when the Owner hasn't turned it off, never during the first-run
+  // tour, only on a Claude plan login, and only when something happened since the last one
+  // (an idle crew would only report "nothing on my plate"). Called at start and every half hour.
+  async maybeDailyBriefing(now = new Date()): Promise<boolean> {
+    if (this.frozen || !this.runtime.autoBriefing) return false
+    if (this.briefing && !this.briefing.finishedAt) return false
+    if (now.getHours() < DAILY_BRIEFING_HOUR || !this.managers().length) return false
+    const last = this.briefing?.startedAt ?? 0
+    if (last && new Date(last).toDateString() === now.toDateString()) return false
+    const tour = loadTour()
+    if (!tour.seen || (!tour.done && tour.step)) return false
+    await planReady()
+    if (!planOk() || planBlock()) return false
+    const happened = this.agents.some((a) => {
+      const snap = this.session(a.id).snapshot()
+      return (
+        snap.agent.running ||
+        snap.agent.queued > 0 ||
+        snap.log.some((e) => e.kind === 'result' && e.ts > last)
+      )
+    })
+    if (!happened) return false
+    await this.startBriefing()
+    return true
   }
 
   // ---- Saved crews ----
@@ -1753,7 +1794,8 @@ export class Crew {
         limit:
           limit && typeof limit.reason === 'string'
             ? { until: typeof limit.until === 'number' ? limit.until : null, reason: limit.reason }
-            : null
+            : null,
+        autoBriefing: stored.autoBriefing !== false
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

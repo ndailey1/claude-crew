@@ -375,6 +375,8 @@ export interface CrewSnapshot {
   away: AwayState
   handoffs: HandoffEvent[]
   crews: CrewList
+  // The daily briefing runs by itself once a day (the Owner can turn that off).
+  autoBriefing: boolean
 }
 
 export type CrewEvent =
@@ -388,6 +390,7 @@ export type CrewEvent =
   | { type: 'away'; away: AwayState }
   | { type: 'handoffs'; handoffs: HandoffEvent[] }
   | { type: 'crews'; crews: CrewList }
+  | { type: 'autoBriefing'; on: boolean }
   // Another crew took over: everything in the snapshot replaces what was shown.
   | { type: 'switched'; snapshot: CrewSnapshot }
 

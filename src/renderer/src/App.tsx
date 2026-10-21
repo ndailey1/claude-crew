@@ -480,7 +480,12 @@ function App(): React.JSX.Element {
             tabs={tabs}
           />
         ) : tab === 'briefing' ? (
-          <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
+          <BriefingPanel
+            briefing={state.briefing}
+            palette={palette}
+            tabs={tabs}
+            auto={state.autoBriefing}
+          />
         ) : tab === 'config' && current ? (
           <ConfigPanel
             key={current.agent.id}

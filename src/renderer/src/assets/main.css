@@ -2573,3 +2573,14 @@ textarea:focus {
 .composer-actions .effort-pick select {
   max-width: 190px;
 }
+
+/* Briefing: the "runs by itself every morning" switch under the title */
+.briefing-auto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}

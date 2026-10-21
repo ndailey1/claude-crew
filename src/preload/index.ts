@@ -39,6 +39,7 @@ const api = {
   resumeQueue: (id: string) => ipcRenderer.invoke('crew:resumeQueue', id),
   clearQueue: (id: string) => ipcRenderer.invoke('crew:clearQueue', id),
   setAway: (on: boolean) => ipcRenderer.invoke('crew:away', on),
+  setAutoBriefing: (on: boolean) => ipcRenderer.invoke('crew:autoBriefing', on),
   dismissDigest: () => ipcRenderer.invoke('crew:dismissDigest'),
   approveDenied: (itemId: string) => ipcRenderer.invoke('crew:approveDenied', itemId),
   review: (id: string) => ipcRenderer.invoke('crew:review', id),

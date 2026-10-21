@@ -24,6 +24,7 @@ export interface CrewState {
   away: AwayState
   handoffs: HandoffEvent[]
   crews: CrewList
+  autoBriefing: boolean
   loaded: boolean
 }
 
@@ -42,6 +43,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       away: action.away ?? state.away,
       handoffs: action.handoffs ?? state.handoffs,
       crews: action.crews ?? state.crews,
+      autoBriefing: action.autoBriefing ?? state.autoBriefing,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -57,6 +59,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'away') return { ...state, away: e.away }
   if (e.type === 'handoffs') return { ...state, handoffs: e.handoffs }
   if (e.type === 'crews') return { ...state, crews: e.crews }
+  if (e.type === 'autoBriefing') return { ...state, autoBriefing: e.on }
   if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   const current = state.byId[e.agentId]
   if (!current) return state
@@ -99,6 +102,7 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     away: { on: false, since: null, items: [], digest: null },
     handoffs: [],
     crews: { active: '', crews: [] },
+    autoBriefing: true,
     loaded: false
   })
 

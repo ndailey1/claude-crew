@@ -8,11 +8,13 @@ interface Props {
   briefing: Briefing | null
   palette: Palette
   tabs: React.ReactNode
+  // Whether it runs by itself once a day.
+  auto: boolean
 }
 
 const STATUS = { waiting: 'Waiting', speaking: 'Speaking…', done: 'Reported' }
 
-export function BriefingPanel({ briefing, palette, tabs }: Props): React.JSX.Element {
+export function BriefingPanel({ briefing, palette, tabs, auto }: Props): React.JSX.Element {
   const running = !!briefing && !briefing.finishedAt
   const when = briefing
     ? new Date(briefing.startedAt).toLocaleString([], {
@@ -35,6 +37,17 @@ export function BriefingPanel({ briefing, palette, tabs }: Props): React.JSX.Ele
                 ? `Last: ${when}`
                 : 'No briefing yet'}
           </div>
+          <label
+            className="briefing-auto"
+            title="From 8 am, the first time the app is open each day, if your crew did anything since the last briefing"
+          >
+            <input
+              type="checkbox"
+              checked={auto}
+              onChange={(e) => void window.api.setAutoBriefing(e.target.checked)}
+            />
+            Runs by itself every morning
+          </label>
         </div>
         <button
           className="primary"

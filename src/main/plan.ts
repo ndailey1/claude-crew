@@ -53,6 +53,9 @@ export function planBlock(): string | null | undefined {
   return !last.ok && last.reason === 'apikey' ? PLAN_ONLY : null
 }
 
+// The last check found a Claude plan login (false while unknown or signed out).
+export const planOk = (): boolean => last?.ok === true
+
 // Resolves once the first check is done (starting one if none is running).
 export function planReady(): Promise<void> {
   return last

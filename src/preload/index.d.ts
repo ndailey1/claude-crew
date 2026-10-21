@@ -47,6 +47,8 @@ interface CrewApi {
   resumeQueue(id: string): Promise<void>
   clearQueue(id: string): Promise<void>
   setAway(on: boolean): Promise<void>
+  /** Whether the daily briefing runs by itself once a day. */
+  setAutoBriefing(on: boolean): Promise<void>
   dismissDigest(): Promise<void>
   approveDenied(itemId: string): Promise<number>
   review(id: string): Promise<ReviewInfo>

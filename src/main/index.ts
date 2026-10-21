@@ -162,6 +162,7 @@ function registerIpc(): void {
   handle('crew:resumeQueue', (_, id: string) => crew.resumeQueue(id))
   handle('crew:clearQueue', (_, id: string) => crew.clearQueue(id))
   handle('crew:away', (_, on: boolean) => crew.setAway(!!on))
+  handle('crew:autoBriefing', (_, on: boolean) => crew.setAutoBriefing(!!on))
   handle('crew:dismissDigest', () => crew.dismissDigest())
   handle('crew:approveDenied', (_, itemId: string) => crew.approveDenied(itemId))
   handle('crew:review', (_, id: string) => crew.review(id))
@@ -265,6 +266,12 @@ app.whenReady().then(() => {
   // Plan only: learn how this computer bills Claude before any task can start, and re-check.
   void crew.checkPlan()
   setInterval(() => void crew.checkPlan(), 15 * 60_000)
+  // The daily briefing runs by itself once a day (see Crew.maybeDailyBriefing). Tests set
+  // CREW_DAILY_EVERY_MS to check more often.
+  const every = Number(process.env.CREW_DAILY_EVERY_MS) || 30 * 60_000
+  const daily = (): void => void crew.maybeDailyBriefing().catch(() => undefined)
+  setTimeout(daily, Math.min(20_000, every))
+  setInterval(daily, every)
   alerts = new Alerts(
     () => mainWindow,
     crew.snapshot().agents,
