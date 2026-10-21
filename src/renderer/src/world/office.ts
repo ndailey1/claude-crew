@@ -255,7 +255,10 @@ function furnish(kind: RoomKind, w: number, h: number, seats = 0): Item[] {
       return [
         item('logo', 1, 0, 2, 1),
         item('logo', w - 3, 0, 2, 1),
-        item('reception', dx, 2, 4, 1, row(4)),
+        // Guide works the front desk.
+        item('reception', dx, 2, 4, 1, row(4), {
+          slots: [{ station: 'home', x: dx + 1, y: 1, dir: 'down' }]
+        }),
         item('chairs', 0, h - 2, 2, 1, row(2)),
         item('chairs', w - 2, h - 2, 2, 1, row(2)),
         item('plant', 0, h - 1, 1, 1, [[0, 0]]),

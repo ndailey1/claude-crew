@@ -545,7 +545,9 @@ export const STEPS: Step[] = [
       (c.demoAgent
         ? `ask me for a hobbies section on your website, `
         : 'ask me for something small, ') +
-      'start a Briefing, or press P to walk the office.',
+      'start a Briefing, or press P to walk the office.\n' +
+      'Lost? Ask Guide, our helper at the front desk: click the ? at the top right and ask ' +
+      'how anything works.',
     target: () => ['button[aria-label="Settings"]'],
     camera: () => ({ room: 'ceo' }),
     enter: (_, host) => showCeo(host),

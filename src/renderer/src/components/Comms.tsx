@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   CEO_ID,
   EFFORTS,
+  GUIDE_ID,
   type AgentSnapshot,
   type Effort,
   type GitStatus,
@@ -10,6 +11,7 @@ import {
   type PermissionDecision,
   type RuleSuggestion
 } from '../../../shared/types'
+import { GUIDE_STARTERS } from '../../../shared/guide'
 import { loadModels } from '../models'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
@@ -56,6 +58,8 @@ export function Comms({
   const { agent, log, permission } = snapshot
   // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
   const ceo = agent.id === CEO_ID
+  // Guide's Comms is for questions about the app: no model, effort, hand-offs or Remove.
+  const guide = agent.id === GUIDE_ID
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const error = failure?.id === agent.id ? failure.text : null
   const draft = drafts[agent.id] ?? ''
@@ -119,8 +123,8 @@ export function Comms({
     }
   }
 
-  const submit = async (): Promise<void> => {
-    const prompt = draft.trim()
+  const submit = async (text?: string): Promise<void> => {
+    const prompt = (text ?? draft).trim()
     if (!prompt || sending) return
     setSending(true)
     try {
@@ -129,7 +133,7 @@ export function Comms({
           window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
         )
       ) {
-        setDrafts((d) => ({ ...d, [agent.id]: '' }))
+        if (text === undefined) setDrafts((d) => ({ ...d, [agent.id]: '' }))
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
       }
     } finally {
@@ -159,7 +163,11 @@ export function Comms({
         <div className="comms-id">
           <div className="comms-name">{agent.name}</div>
           <div className="comms-role">
-            {ceo ? 'Your CEO · runs the crew for you' : `${agent.role} · ${agent.team}`}
+            {ceo
+              ? 'Your CEO · runs the crew for you'
+              : guide
+                ? 'Here to help · ask how anything in the app works'
+                : `${agent.role} · ${agent.team}`}
           </div>
         </div>
         <span className="status-pill">
@@ -169,7 +177,14 @@ export function Comms({
       </div>
 
       <div className="comms-meta">
-        {ceo ? (
+        {guide ? (
+          log.length === 0 && (
+            <span className="hint">
+              Ask me how anything in Claude Crew works. I can&apos;t do work or change anything; for
+              that, ask the CEO.
+            </span>
+          )
+        ) : ceo ? (
           // The explanation is for the first visit; once there is a conversation it only repeats.
           log.length === 0 && (
             <span className="hint">
@@ -230,7 +245,7 @@ export function Comms({
           >
             Start fresh
           </button>
-          {!ceo && (
+          {!ceo && !guide && (
             <button className="danger" disabled={busy} onClick={remove}>
               Remove
             </button>
@@ -262,8 +277,10 @@ export function Comms({
         queued={agent.running ? agent.queued : 0}
         empty={
           ceo
-            ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here."
-            : undefined
+            ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here. Lost? Ask Guide (the ? at the top right)."
+            : guide
+              ? 'Ask me anything about the app below, or pick a question to start.'
+              : undefined
         }
       />
       {permission && (
@@ -285,6 +302,15 @@ export function Comms({
         }}
       >
         {error && <div className="composer-error">{error}</div>}
+        {guide && (
+          <div className="guide-starters">
+            {GUIDE_STARTERS.map((q) => (
+              <button key={q} type="button" disabled={sending} onClick={() => void submit(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           value={draft}
           onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
@@ -296,17 +322,19 @@ export function Comms({
             }
           }}
           placeholder={
-            ceo
-              ? busy
-                ? 'Queue a message for your CEO… (Enter to send)'
-                : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
-              : busy
-                ? `Queue a request for ${agent.name}… (Enter to send)`
-                : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (Enter to send)`
+            guide
+              ? 'Ask how anything works, e.g. "What does Away do?"… (Enter to send)'
+              : ceo
+                ? busy
+                  ? 'Queue a message for your CEO… (Enter to send)'
+                  : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
+                : busy
+                  ? `Queue a request for ${agent.name}… (Enter to send)`
+                  : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (Enter to send)`
           }
           rows={3}
         />
-        {!ceo && (
+        {!ceo && !guide && (
           <HandoffPicker
             agentId={agent.id}
             value={handoff}
@@ -314,7 +342,7 @@ export function Comms({
           />
         )}
         <div className="composer-actions">
-          {choices.length > 0 && (
+          {!guide && choices.length > 0 && (
             <label
               className="effort-pick"
               title="Which version of Claude does this task: a faster one is cheaper, a smarter one is better at hard jobs"
@@ -337,7 +365,7 @@ export function Comms({
               </select>
             </label>
           )}
-          {levels.length > 0 && (
+          {!guide && levels.length > 0 && (
             <label className="effort-pick" title="How hard they think about this task">
               Effort
               <select
@@ -365,7 +393,7 @@ export function Comms({
             </button>
           )}
           <button type="submit" className="primary" disabled={!draft.trim() || sending}>
-            {busy ? 'Queue' : ceo ? 'Send' : 'Send task'}
+            {busy ? 'Queue' : guide ? 'Ask' : ceo ? 'Send' : 'Send task'}
           </button>
         </div>
       </form>

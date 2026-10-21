@@ -1,4 +1,10 @@
-import { CEO_ID, type AgentInfo, type OfficeLayout, type RoomSpec } from '../../../shared/types'
+import {
+  CEO_ID,
+  GUIDE_ID,
+  type AgentInfo,
+  type OfficeLayout,
+  type RoomSpec
+} from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
 import { drawText, textWidth } from './font'
 import { bake, EMOTES, FIGURES, lookOf, SPRITES, type Emote } from './sprites'
@@ -598,6 +604,7 @@ export class WorldEngine {
   // Without an office, the team's commons room is used. The CEO has the CEO office.
   private workRoom(info: AgentInfo): RoomId {
     if (info.id === CEO_ID) return 'ceo'
+    if (info.id === GUIDE_ID) return 'lobby'
     const owner = info.kind === 'manager' ? info.id : (info.parentId ?? info.id)
     return this.office.officeOf(owner)?.spec.id ?? info.team
   }
@@ -618,6 +625,7 @@ export class WorldEngine {
     while (taken.has(deskIndex)) deskIndex++
     let start: { x: number; y: number }
     if (info.id === CEO_ID) start = this.office.slots('ceo', 'home')[0]
+    else if (info.id === GUIDE_ID) start = this.office.slots('lobby', 'home')[0]
     else if (info.kind === 'staff') {
       const probe = { info, deskIndex } as Character
       start = this.deskSlot(probe) ?? this.office.slots(this.workRoom(info), 'think')[0]
@@ -631,6 +639,7 @@ export class WorldEngine {
     c.deskIndex = deskIndex
     this.chars.set(info.id, c)
     if (info.kind === 'staff' || info.id === CEO_ID) c.dir = 'up'
+    else if (info.id === GUIDE_ID) c.dir = 'down'
     else if (info.parentId) {
       c.dir = 'up'
       c.dwellUntil = now + ARRIVE_PAUSE_MS
@@ -792,7 +801,10 @@ export class WorldEngine {
     const staff = c.info.kind === 'staff'
     const ceo = c.info.id === CEO_ID
     let slot: Slot | null = null
-    if (staff && action.kind !== 'approval') {
+    if (c.info.id === GUIDE_ID) {
+      // Guide never leaves the front desk; it only answers questions there.
+      slot = this.pickSlot(c, o.slots('lobby', 'home'))
+    } else if (staff && action.kind !== 'approval') {
       slot = this.deskSlot(c) ?? this.pickSlot(c, o.slots(room, 'think'))
     } else if (ceo && action.kind !== 'approval' && action.kind !== 'meeting') {
       // The CEO runs the crew from its desk, and goes back to it (or where the tour wants it)
@@ -922,6 +934,7 @@ export class WorldEngine {
         !c.leaving &&
         c.info.kind !== 'staff' &&
         c.info.id !== CEO_ID &&
+        c.info.id !== GUIDE_ID &&
         OFF_DUTY.includes(c.action.kind)
       )
         this.hangOut(c, now)
@@ -962,7 +975,12 @@ export class WorldEngine {
     if (now < this.nextInviteAt) return
     this.nextInviteAt = now + INVITE_EVERY_MS * (0.75 + Math.random() * 0.5)
     const crew = [...this.chars.values()].filter(
-      (c) => c !== this.owner && c.info.id !== CEO_ID && !c.leaving && c.info.kind === 'manager'
+      (c) =>
+        c !== this.owner &&
+        c.info.id !== CEO_ID &&
+        c.info.id !== GUIDE_ID &&
+        !c.leaving &&
+        c.info.kind === 'manager'
     )
     // A game is a break for the whole crew, so nobody asks while anyone is still working.
     if (

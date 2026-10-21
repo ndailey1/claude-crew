@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ACCESS_MODES,
   CEO_ID,
+  GUIDE_ID,
   LOOKS,
   MAX_STAFF,
   PERSONALITIES,
@@ -272,7 +273,7 @@ export function ConfigPanel({
   // Looks the other managers wear, by who wears them (the CEO always wears the crown).
   const worn = new Map(
     crew
-      .filter((s) => s.agent.id !== id && s.agent.id !== CEO_ID)
+      .filter((s) => s.agent.id !== id && s.agent.id !== CEO_ID && s.agent.id !== GUIDE_ID)
       .map((s) => [s.settings.look, s.agent.name])
   )
   const repoName = draft.repo?.split('/').pop()

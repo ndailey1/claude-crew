@@ -4,6 +4,9 @@ export type AgentStatus =
 // The CEO: a permanent AI agent that takes the Owner's (the user's) requests, hands the work
 // to the managers and reports back. Every crew has exactly one, with this id.
 export const CEO_ID = 'ceo'
+// Guide: a permanent helper that answers questions about the app (see src/main/guide.ts). It
+// has no tools, works for nobody but the Owner and isn't part of the crew the CEO runs.
+export const GUIDE_ID = 'guide'
 
 export type TeamId = 'engineering' | 'research' | 'product' | 'ops' | 'design'
 
@@ -393,6 +396,8 @@ export type CrewEvent =
   | { type: 'autoBriefing'; on: boolean }
   // Another crew took over: everything in the snapshot replaces what was shown.
   | { type: 'switched'; snapshot: CrewSnapshot }
+  // Guide points at part of the screen (a name from POINT_TARGETS; for a roster row, whose).
+  | { type: 'point'; target: string; agent?: string }
 
 export interface NewAgentInput {
   name: string

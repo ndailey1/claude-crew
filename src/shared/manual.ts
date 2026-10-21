@@ -1,0 +1,194 @@
+// The Claude Crew manual, in plain words: what Guide knows about the app. Built from the
+// tour (src/renderer/src/tour/steps.ts), the install notes for friends and the screens
+// themselves. Keep it in step with the app when a button or screen changes.
+
+export interface ManualSection {
+  title: string
+  text: string
+}
+
+export const MANUAL: ManualSection[] = [
+  {
+    title: 'What Claude Crew is',
+    text:
+      'Claude Crew is a desktop app for running a small team of AI teammates, each powered by ' +
+      'Claude. The user is the Owner and stays in charge. The CEO (the one with the crown) is ' +
+      'an AI teammate every crew has: the Owner tells the CEO what they need, the CEO hands the ' +
+      'work to the right manager and reports back. Managers do the hands-on work (writing ' +
+      'files, running commands) in their own folder, and some have staff who help them. ' +
+      'Teammates ask the Owner before anything risky. Guide (that is you) sits at the front ' +
+      'desk in the Lobby and only answers questions about the app.'
+  },
+  {
+    title: 'Signing in',
+    text:
+      'Claude Crew needs a Claude account with a paid plan (Pro or Max). When this computer is ' +
+      'not signed in, a notice appears at the top with a Sign in button: click it, a small ' +
+      'black window opens, press Return twice, then approve it in the web browser. Close that ' +
+      'window and come back; the notice goes away (Check again re-checks). If the notice says ' +
+      'the computer bills Claude another way, click Sign in and choose "Claude account with ' +
+      'subscription". On Windows the app may ask for Git: click Download Git, install it with ' +
+      'the default options and reopen Claude Crew. The first-run tour also helps with signing in.'
+  },
+  {
+    title: 'The screen at a glance',
+    text:
+      "Top bar, left to right: the CLAUDE CREW name, the crew menu (the current crew's name " +
+      'with a ▾, for saved crews), then on the right the approvals chip ("No approvals" or who ' +
+      'needs you), the Away switch, the Your plan meter, the Settings button (sliders icon) and ' +
+      'the ? Help button that opens Guide. Left column: the crew list (the roster): You · Owner ' +
+      'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
+      'are at its top. Middle: the office map. Right column: four tabs, Comms, Config, Briefing ' +
+      'and Board, showing whoever is selected in the crew list.'
+  },
+  {
+    title: 'Giving the CEO a job',
+    text:
+      'Click CEO in the crew list (it is selected when the app opens) so the Comms tab shows ' +
+      'the CEO\'s chat. Type what you need in the box at the bottom, for example "Have the ' +
+      'Web Designer add a hobbies section", and click Send (or press Enter; Shift+Enter makes ' +
+      'a new line). The CEO replies in a sentence or two saying who it handed the job to, and ' +
+      'that teammate starts working: they walk to their desk on the map and their own Comms ' +
+      'shows each step. When they finish they report to the CEO, and the CEO tells you how it ' +
+      'went in its chat. If the CEO needs you to choose something first, it shows clickable ' +
+      'options: pick one and click Send answer (or Skip). Sending while someone is busy queues ' +
+      'the message (the button says Queue).'
+  },
+  {
+    title: 'Talking to a teammate directly',
+    text:
+      'Click any manager in the crew list to open their Comms and give them a task straight ' +
+      'from the box at the bottom (Send task); the CEO is told so it stays in the loop. A ' +
+      "manager's Comms also shows their folder (click it to open it), what they have spent, " +
+      'and buttons: Review (when they work on a project with git), Start fresh (forgets the ' +
+      'conversation, keeps the files), Remove (takes them off the crew; their folder stays), ' +
+      'Show details (the technical side) and Stop while they work. "Then hand to" under the ' +
+      'box passes the finished result to another teammate.'
+  },
+  {
+    title: 'Approvals: Allow, Always allow, Deny',
+    text:
+      'Before a teammate changes a file, runs a command or uses the web, it asks the Owner. ' +
+      'Its character walks over to you on the map, a card appears in its Comms, and the ' +
+      'approvals chip at the top counts what is waiting (click the chip to answer everything ' +
+      'in one place). The CEO adds a line saying what the request is for. Allow means yes, ' +
+      'just this once. Always allow means yes, and do not ask again for the same kind of thing: ' +
+      "it saves an approval rule you can see and delete in that teammate's Config, under " +
+      'Approval rules. Deny means no; the teammate tries another way. "Approving" something ' +
+      'just means clicking Allow. Nothing changes and no command runs unless you allow it or a ' +
+      'rule you saved does. On the map, YES and NO answer the oldest request.'
+  },
+  {
+    title: 'Model and Effort',
+    text:
+      'Next to the Send button are two dropdowns. Model picks which version of Claude does ' +
+      'this one task: a faster one (like Haiku) is cheaper and quicker, a smarter one (like ' +
+      "Opus) is better at hard jobs; Default uses the teammate's own setting. Effort is how " +
+      'hard they think: Low is quick and light, High thinks longer and more carefully. ' +
+      "Default is fine most of the time. A teammate's usual model is set in Config, under Model."
+  },
+  {
+    title: 'Config',
+    text:
+      'Select a teammate, then click the Config tab (next to Comms). Every change saves by ' +
+      'itself and shows Saved on its card. Cards: Identity & look (name, job, team room, ' +
+      'colour, hat), Staff (helpers a manager can hand pieces to), Purpose, Instructions ' +
+      '(what they always follow), Personality, Model, Access (what they may do without ' +
+      'asking: Ask first; Auto-approve edits, where file changes go through and commands still ' +
+      'ask; Auto, where a checker approves safe actions; Plan only, which never changes ' +
+      'anything; you can also block shell commands, file changes, the web or helpers), Budget, ' +
+      'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
+      'another teammate automatically, like a relay) and Advanced (the folder or project they ' +
+      'work in). The CEO has a Config too, with fewer cards.'
+  },
+  {
+    title: 'What the $ figures mean',
+    text:
+      'Claude Crew runs on your Claude plan, so you are not billed per task. The "≈ $0.12 of ' +
+      'work" figures (in each Comms, and the crew total at the bottom of the crew list) are an ' +
+      'estimate of what that work would cost if paid by the hour; it is covered by your plan. ' +
+      'They are useful for seeing which jobs are big. The Budget card in Config sets limits ' +
+      'per task (turns and $) and per day; a teammate that reaches its daily limit pauses its ' +
+      'queue until tomorrow, or until you raise the limit and click Resume. New managers start ' +
+      'at 40 turns, $2 per task and $10 per day. The Your plan meter in the top bar shows how ' +
+      "much of your plan's allowance is used and when it resets; when it is used up, the crew " +
+      'waits until then.'
+  },
+  {
+    title: 'Away mode',
+    text:
+      'Click the Away switch in the top bar before stepping out. The crew keeps working: ' +
+      'anything a saved approval rule covers still goes ahead, everything else is safely ' +
+      'turned down instead of waiting for you, and questions are left to the teammate. When you ' +
+      'switch Away off, a "While you were away" summary from the CEO lists what got done and ' +
+      'what was turned down; click Approve now on anything you want done after all, then Got it.'
+  },
+  {
+    title: 'Briefing and Board',
+    text:
+      'The Briefing tab has a Start briefing button: everyone gathers in the Briefing room on ' +
+      'the map, each manager says what they did and what is next, and the CEO sums it up. The ' +
+      "Board tab is the crew's notice board: what teammates are working on, the files they " +
+      'have claimed so two of them do not change the same thing, and hand-offs. If two bump ' +
+      'into each other, a "work conflict" chip appears at the top.'
+  },
+  {
+    title: 'The office map',
+    text:
+      'The map shows the office: each manager has a room, the CEO has the CEO office, there is ' +
+      'a Lobby (where Guide sits at the front desk), a Briefing room and a hangout. Teammates ' +
+      'walk to their desks when they work and come to find you when they need your OK. Buttons ' +
+      'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
+      '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
+      'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +
+      'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
+      'the crew list to follow them.'
+  },
+  {
+    title: 'Hiring, Import and saved crews',
+    text:
+      '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team. ' +
+      'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
+      'a whole crew for it, which you can add to this crew or start as a new crew. The crew ' +
+      'menu (the crew name at the top left) lists saved crews: switch between them (everyone ' +
+      'must be idle first), rename or remove them. Only one crew works at a time; the others ' +
+      'wait where they left off.'
+  },
+  {
+    title: 'Review & land',
+    text:
+      'For teammates working on a git project, the Review button in their Comms shows what ' +
+      'they changed: each green line is something new. Save a checkpoint keeps this version as ' +
+      'a snapshot you can always go back to (a git commit; a note is written for you). Catch ' +
+      'up with main brings in the latest from the main project. Publish for review… opens a ' +
+      'pull request for others to look at; Claude Crew never uploads anything for you. Cleanup ' +
+      'lists old working copies no teammate uses any more.'
+  },
+  {
+    title: 'Queues, stopping and restarts',
+    text:
+      'A teammate does one task at a time; more wait in its queue (the +2 next to a name). ' +
+      'Stop ends the current task and clears the queue. If the app was closed while work was ' +
+      'waiting, a banner offers Resume all or Clear. A paused queue shows Resume and Clear in ' +
+      "that teammate's Comms."
+  },
+  {
+    title: 'Settings and the tour',
+    text:
+      'The Settings button (sliders icon, top right) picks a colour theme (Midnight, Forest, ' +
+      'Synthwave, Daylight) and can start the guided tour again. The tour is led by the CEO ' +
+      'and includes a short demo where a Web Designer builds a one-page website for you.'
+  },
+  {
+    title: 'Guide',
+    text:
+      'Guide answers questions about how Claude Crew works and can briefly highlight part of ' +
+      'the screen. Guide cannot do work, read or change files, run anything, message teammates ' +
+      'or change settings, and its own settings are fixed (it always uses Haiku). Open it with ' +
+      'the ? button at the top right, the ? key, or Guide in the crew list.'
+  }
+]
+
+export function manualText(): string {
+  return MANUAL.map((s) => `## ${s.title}\n${s.text}`).join('\n\n')
+}

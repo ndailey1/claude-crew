@@ -1,4 +1,4 @@
-import { CEO_ID, type AgentInfo, type LookId } from '../../../shared/types'
+import { CEO_ID, GUIDE_ID, type AgentInfo, type LookId } from '../../../shared/types'
 import type { Palette } from './palette'
 
 // Legend: . transparent, 0-3 palette shades (light→dark), a accent, A darker accent, s skin,
@@ -47,6 +47,46 @@ const CEO: Head = {
     '..3aaaaaaaaa3...',
     '.3333333333333..',
     ...PROFILE
+  ]
+}
+
+// Guide, the receptionist: a headset band in its colour, an earpiece and a mic by the mouth.
+const GUIDE: Head = {
+  front: [
+    '................',
+    '.....333333.....',
+    '....3aaaaaa3....',
+    '...3hhhhhhhh3...',
+    '...3hhhhhhhh3...',
+    '..33hhhhhhhh3...',
+    '.3a3hssssssh3...',
+    '.3a3s3ssss3s3...',
+    '..3003ssssss3...',
+    '....3000ss3.....'
+  ],
+  back: [
+    '................',
+    '.....333333.....',
+    '....3aaaaaa3....',
+    '...3hhhhhhhh3...',
+    '...3hhhhhhhh3...',
+    '...3hhhhhhhh33..',
+    '...3hhhhhhhh3a3.',
+    '...3hhhhhhhh3a3.',
+    '...3hhhhhhhh33..',
+    '....3hhhhhh3....'
+  ],
+  side: [
+    '................',
+    '.....333333.....',
+    '....3aaaaaa3....',
+    '...3hhhhhhhh3...',
+    '...3hhhhhhhh3...',
+    '...3hhhh33hh3...',
+    '...3ssh3aa3h3...',
+    '...3s3s3aa3h3...',
+    '...3000s33hh3...',
+    '....3sssshh3....'
   ]
 }
 
@@ -527,12 +567,18 @@ const LOOK_HEADS: Record<LookId, Head> = {
   }
 }
 
-export type Look = LookId | 'staff' | 'ceo' | 'owner'
+export type Look = LookId | 'staff' | 'ceo' | 'owner' | 'guide'
 
-// Managers wear their own look; the CEO always wears the cap and crown; staff and contractors
+// Managers wear their own look; the CEO always wears the cap and crown, Guide its headset; staff and contractors
 // share the plain one.
 export const lookOf = (agent: { id: string; kind: AgentInfo['kind']; look?: LookId }): Look =>
-  agent.id === CEO_ID ? 'ceo' : agent.kind === 'manager' && agent.look ? agent.look : 'staff'
+  agent.id === CEO_ID
+    ? 'ceo'
+    : agent.id === GUIDE_ID
+      ? 'guide'
+      : agent.kind === 'manager' && agent.look
+        ? agent.look
+        : 'staff'
 
 // Front and back views alternate two steps with the legs swapped; side views use one step,
 // mirrored for walking right.
@@ -563,10 +609,9 @@ const figure = (head: Head): Record<Pose, Grid> => ({
 
 // Every character pose, by look.
 export const FIGURES = Object.fromEntries(
-  Object.entries({ ...LOOK_HEADS, staff: STAFF, ceo: CEO, owner: OWNER }).map(([look, head]) => [
-    look,
-    figure(head)
-  ])
+  Object.entries({ ...LOOK_HEADS, staff: STAFF, ceo: CEO, owner: OWNER, guide: GUIDE }).map(
+    ([look, head]) => [look, figure(head)]
+  )
 ) as Record<Look, Record<Pose, Grid>>
 
 export const SPRITES = {

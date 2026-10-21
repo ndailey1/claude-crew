@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   CEO_ID,
+  GUIDE_ID,
   TEAMS,
   type AgentInfo,
   type AgentSnapshot,
@@ -49,7 +50,9 @@ function Row({
               ·{' '}
               {agent.id === CEO_ID
                 ? 'runs the crew'
-                : (TEAMS.find((t) => t.id === agent.team)?.name ?? agent.team)}
+                : agent.id === GUIDE_ID
+                  ? 'ask me anything'
+                  : (TEAMS.find((t) => t.id === agent.team)?.name ?? agent.team)}
             </span>
           )}
         </span>
