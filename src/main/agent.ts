@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { claudeBinary } from './claudeBinary'
-import type { AgentDefinition, PermissionResult, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  AgentDefinition,
+  McpServerConfig,
+  PermissionResult,
+  SDKMessage
+} from '@anthropic-ai/claude-agent-sdk'
 import type {
   AgentEvent,
   AgentInfo,
@@ -55,6 +60,9 @@ export interface AgentConfig {
   staff: StaffMember[]
   caps: BudgetCaps
   rules: ApprovalRule[]
+  // Guide only (see guide.ts): its own system prompt, built per task, and the point_at server
+  // instead of Claude Code's prompt, settings and the crew tools; decide() allows nothing else.
+  guide?: { prompt: () => string; server: () => Promise<McpServerConfig>; tool: string }
 }
 
 export type SessionSnapshot = Omit<AgentSnapshot, 'settings' | 'policy'>
@@ -516,13 +524,18 @@ export class AgentSession {
             tools: this.config.tools,
             disallowedTools: this.config.blockedTools,
             agents: this.config.staff.length ? this.staffDefinitions() : undefined,
-            systemPrompt: {
+            systemPrompt: this.config.guide?.prompt() ?? {
               type: 'preset',
               preset: 'claude_code',
               append: [this.config.persona, coord?.context(), notes && `Notes for you:\n${notes}`]
                 .filter(Boolean)
                 .join('\n\n')
             },
+            ...(this.config.guide && {
+              mcpServers: { guide: await this.config.guide.server() },
+              settingSources: [],
+              strictMcpConfig: true
+            }),
             ...(coord && {
               mcpServers: { crew: await coord.server() },
               // Crew tools are approved in canUseTool below (an allowedTools entry would shadow it).
@@ -843,6 +856,13 @@ export class AgentSession {
     agentID?: string
   ): Promise<PermissionResult> {
     const allow: PermissionResult = { behavior: 'allow', updatedInput: input }
+    // Guide may point at the screen and nothing else, ever (no approvals, rules or grants).
+    if (this.config.guide)
+      return Promise.resolve(
+        toolName === this.config.guide.tool
+          ? allow
+          : { behavior: 'deny', message: 'Guide has no tools: answer in words.' }
+      )
     if (toolName.startsWith(`${CREW_TOOLS}__`)) return Promise.resolve(allow)
     // A question for the Owner: no rule can answer it; while they're away, the agent decides.
     if (toolName === 'AskUserQuestion') {

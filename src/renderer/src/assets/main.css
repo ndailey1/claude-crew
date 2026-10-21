@@ -2573,3 +2573,37 @@ textarea:focus {
 .composer-actions .effort-pick select {
   max-width: 190px;
 }
+
+/* Guide: the Help button, its suggested questions and its point_at highlight (the tour's
+   spotlight, lighter, and never in the way of clicks). */
+.help-button {
+  font: 10px var(--pixel);
+}
+.guide-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.guide-starters button {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 11px;
+}
+.guide-starters button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.guide-point {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+.guide-point .tour-dim {
+  background: rgba(4, 6, 14, 0.45);
+}
+.guide-point .tour-block {
+  display: none;
+}

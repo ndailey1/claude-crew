@@ -24,6 +24,8 @@ import {
   type CrewIndex
 } from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
+import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
+import { loadTour } from './tour'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planReady, refreshPlan } from './plan'
@@ -39,6 +41,7 @@ import {
 import {
   ACCESS_MODES,
   CEO_ID,
+  GUIDE_ID,
   LOOKS,
   PERSONALITIES,
   TEAMS,
@@ -268,6 +271,8 @@ function autoLook(id: string, others: { look?: LookId }[]): LookId {
 
 const isLook = (value: unknown): value is LookId => LOOKS.some((l) => l.id === value)
 const isCeo = (a: { id: string }): boolean => a.id === CEO_ID
+const isGuide = (a: { id: string }): boolean => a.id === GUIDE_ID
+const GUIDE_FIXED = "Guide's settings are fixed: it always uses Haiku and can't touch anything"
 
 // Crews saved before looks existed (or with an unknown one) get the automatic pick, around
 // the looks already chosen.
@@ -420,13 +425,15 @@ export class Crew {
     this.board = new Board(
       join(app.getPath('userData'), 'board.json'),
       () =>
-        this.agents.map((a) => ({
-          id: a.id,
-          name: a.name,
-          workdir: a.workdir,
-          repo: a.repo,
-          ceo: isCeo(a)
-        })),
+        this.agents
+          .filter((a) => !isGuide(a))
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            workdir: a.workdir,
+            repo: a.repo,
+            ceo: isCeo(a)
+          })),
       this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
@@ -496,7 +503,7 @@ export class Crew {
   }
 
   private managers(): StoredAgent[] {
-    return this.agents.filter((a) => !isCeo(a))
+    return this.agents.filter((a) => !isCeo(a) && !isGuide(a))
   }
 
   // Keeps an auto-generated HQ in step with the roster (hires, team moves, staff changes).
@@ -536,7 +543,7 @@ export class Crew {
   async importOrg(raw: OrgProposal, repo: string, mode: ImportMode): Promise<void> {
     const proposal = cleanProposal(
       raw,
-      (mode === 'new' ? [this.ceoAgent()] : this.agents).map((a) => a.name)
+      (mode === 'new' ? [this.ceoAgent(), this.guideAgent()] : this.agents).map((a) => a.name)
     )
     if (!proposal.managers.length) throw new Error('The proposal has no managers')
     const root = await repoRoot(repo)
@@ -621,6 +628,7 @@ export class Crew {
   async update(id: string, patch: Partial<AgentSettings>): Promise<void> {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent) throw new Error(`Unknown agent: ${id}`)
+    if (isGuide(agent)) throw new Error(GUIDE_FIXED)
     const settings = { ...patch } as Partial<StoredAgent>
     for (const key of POLICY_KEYS) delete settings[key]
     // The CEO has no workspace, team room, look, staff or access mode of its own to change.
@@ -724,7 +732,7 @@ export class Crew {
         return {
           id: c.id,
           name: c.name,
-          managers: agents.filter((a) => !isCeo(a)).length,
+          managers: agents.filter((a) => !isCeo(a) && !isGuide(a)).length,
           projects: [...new Set(agents.flatMap((a) => (a.repo ? [basename(a.repo)] : [])))]
         }
       })
@@ -832,6 +840,13 @@ export class Crew {
     }
     const agent = this.agents.find((a) => a.id === id)
     if (!agent) throw new Error(`Unknown agent: ${id}`)
+    // Guide answers questions only: always low effort on its own model, never handed on.
+    if (isGuide(agent))
+      return this.session(id).enqueue({
+        prompt: prompt.trim(),
+        effort: GUIDE_EFFORT,
+        source: 'owner'
+      })
     if (isCeo(agent))
       return this.session(id).enqueue({
         prompt: prompt.trim(),
@@ -956,13 +971,14 @@ export class Crew {
   setPolicy(id: string, patch: Partial<AgentPolicy>): void {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent) throw new Error(`Unknown agent: ${id}`)
+    if (isGuide(agent)) throw new Error(GUIDE_FIXED)
     const next: Partial<AgentPolicy> = {}
     if (patch.caps !== undefined) next.caps = cleanCaps(patch.caps)
     if (patch.rules !== undefined) next.rules = cleanRules(patch.rules)
     if (patch.handoffs !== undefined)
       next.handoffs = cleanHandoffs(
         patch.handoffs,
-        (to) => to !== id && this.agents.some((a) => a.id === to)
+        (to) => to !== id && !isGuide({ id: to }) && this.agents.some((a) => a.id === to)
       )
     Object.assign(agent, next)
     this.session(id).applyConfig(this.config(agent))
@@ -988,7 +1004,8 @@ export class Crew {
     dropped: QueuedTask[]
   ): void {
     const source = this.agents.find((a) => a.id === id)
-    if (!source) return
+    // Guide's answers are for the Owner alone: no hand-offs, away digest or CEO report.
+    if (!source || isGuide(source)) return
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed, dropped)
   }
@@ -1497,6 +1514,7 @@ export class Crew {
 
   // A hand-picked folder replaces any worktree, so the agent no longer counts as on the repo.
   setWorkdir(id: string, workdir: string): void {
+    if (isGuide({ id })) throw new Error(GUIDE_FIXED)
     this.session(id).setWorkdir(workdir)
     const agent = this.agents.find((a) => a.id === id)!
     agent.workdir = workdir
@@ -1589,6 +1607,7 @@ export class Crew {
 
   remove(id: string): void {
     if (isCeo({ id })) throw new Error("The CEO can't be removed; every crew has one")
+    if (isGuide({ id })) throw new Error("Guide can't be removed; it's there to help")
     const session = this.session(id)
     if (session.busy) throw new Error('Stop the agent before removing it')
     // Delegated work still queued is reported to the CEO as cancelled.
@@ -1641,8 +1660,56 @@ export class Crew {
       staff: isCeo(a) ? [] : a.staff,
       persona: persona(a),
       caps: policyOf(a).caps,
-      rules: policyOf(a).rules
+      rules: policyOf(a).rules,
+      ...(isGuide(a) && {
+        tools: [],
+        guide: {
+          prompt: () => guidePrompt(this.guideState()),
+          server: () => pointServer((target, name) => this.point(target, name)),
+          tool: GUIDE_TOOL
+        }
+      })
     }
+  }
+
+  // ---- Guide ----
+
+  // What Guide is told about the Owner's situation, read fresh for each question.
+  private guideState(): Parameters<typeof guidePrompt>[0] {
+    const snaps = this.agentSnapshots()
+    return {
+      crewName: this.crews.crews.find((c) => c.id === this.crews.active)?.name ?? 'Crew',
+      roster: snaps
+        .filter((s) => !isGuide(s.agent))
+        .flatMap((s) => [
+          s.agent,
+          ...s.staff.map((p) => s.subagents.find((x) => x.id === p.id) ?? p)
+        ])
+        .map((a) => ({
+          name: a.name,
+          role: a.role,
+          status: a.status,
+          queued: a.queued,
+          ceo: isCeo(a)
+        })),
+      approvals: snaps.reduce((n, s) => n + s.permissions.length, 0),
+      away: this.runtime.away.on,
+      tourDone: loadTour().done,
+      platform: process.platform
+    }
+  }
+
+  // point_at: tells the dashboard to highlight one of the allowed targets; nothing else.
+  private point(target: string, name?: string): string {
+    if (target !== 'roster row') {
+      this.emit({ type: 'point', target })
+      return `Highlighted the ${target} for a few seconds.`
+    }
+    const key = name?.toLowerCase().replace(/^the /, '') ?? ''
+    const who = this.agents.find((a) => a.name.toLowerCase() === key || a.id === key)
+    if (!who) return `No teammate called "${name ?? ''}" in the crew list.`
+    this.emit({ type: 'point', target, agent: who.id })
+    return `Highlighted ${who.name} in the crew list for a few seconds.`
   }
 
   private start(a: StoredAgent, restored?: StoredSession): void {
@@ -1653,7 +1720,8 @@ export class Crew {
       new AgentSession(
         this.config(a),
         (event) => this.emit({ agentId: id, ...event }),
-        this.board.forAgent(id),
+        // Guide gets no crew board: no crew tools, notes or messages.
+        isGuide(a) ? undefined : this.board.forAgent(id),
         {
           away: () => this.runtime.away.on,
           planBlock: () => planBlock(),
@@ -1776,6 +1844,7 @@ export class Crew {
   private load(): StoredAgent[] {
     const crew: StoredAgent[] = [
       this.ceoAgent(),
+      this.guideAgent(),
       ...DEFAULT_CREW.map((a) => ({
         ...a,
         ...SETTING_DEFAULTS,
@@ -1792,7 +1861,21 @@ export class Crew {
           // A crew saved before the CEO was an agent gets one, written first in the roster
           // file with the other agents' data left exactly as it was.
           if (!stored.some(isCeo)) writeJson(this.file, [this.ceoAgent(), ...stored])
-          return this.withCeo(withLooks(stored.map((a) => ({ ...SETTING_DEFAULTS, ...a }))))
+          // Crews saved before Guide existed get one too, after the CEO, the same way.
+          if (!stored.some(isGuide))
+            writeJson(
+              this.file,
+              this.withGuide(stored.some(isCeo) ? stored : [this.ceoAgent(), ...stored])
+            )
+          // Guide's stored settings never count: a fresh copy goes in (see withGuide).
+          const agents = this.withGuide(
+            this.withCeo(
+              withLooks(
+                stored.filter((a) => !isGuide(a)).map((a) => ({ ...SETTING_DEFAULTS, ...a }))
+              )
+            )
+          )
+          return agents
         }
       } catch (err) {
         // Never overwrite a roster we couldn't read: keep a copy and run the default crew
@@ -1816,6 +1899,18 @@ export class Crew {
 
   private ceoAgent(): StoredAgent {
     return { ...CEO_AGENT, workdir: this.defaultWorkdir(CEO_ID) }
+  }
+
+  // Guide's settings never change, so a fresh copy replaces whatever was stored.
+  private guideAgent(): StoredAgent {
+    return { ...GUIDE_AGENT, workdir: join(app.getPath('userData'), 'guide') }
+  }
+
+  // The roster with Guide right after the CEO.
+  private withGuide(agents: StoredAgent[]): StoredAgent[] {
+    const rest = agents.filter((a) => !isGuide(a))
+    const at = rest.findIndex(isCeo) + 1
+    return [...rest.slice(0, at), this.guideAgent(), ...rest.slice(at)]
   }
 
   // The roster with the CEO first (added when a saved crew has none; see load).

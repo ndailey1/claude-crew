@@ -13,6 +13,9 @@ import { ApprovalsInbox } from './components/ApprovalsInbox'
 import { Popover } from './components/Popover'
 import { changedKeys, type ConfigEdits } from './components/configDraft'
 import { AwayDigest, AwayToggle } from './components/AwayDigest'
+import { GuideConfig } from './components/GuideConfig'
+import { GuidePointer } from './components/GuidePointer'
+import { overlayOpen, typingIn } from './world/keys'
 import { World } from './world/World'
 import { Tour } from './tour/Tour'
 import { TourMenu } from './tour/TourMenu'
@@ -22,6 +25,7 @@ import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
 import {
   CEO_ID,
+  GUIDE_ID,
   type AgentSnapshot,
   type Effort,
   type PermissionDecision,
@@ -236,6 +240,8 @@ function App(): React.JSX.Element {
   }, [])
 
   const crew = useMemo(() => state.order.map((id) => state.byId[id]), [state])
+  // The crew the CEO runs: everyone but Guide, who only helps the Owner.
+  const team = useMemo(() => crew.filter((a) => a.agent.id !== GUIDE_ID), [crew])
   // The tour starts by itself on a fresh crew: nobody has done any work yet.
   const tour = useTour(
     state.loaded,
@@ -317,6 +323,20 @@ function App(): React.JSX.Element {
 
   useEffect(() => window.api.onFocusAgent((id) => focus(id, id, 'comms')), [focus])
 
+  // Help: the ? button, or the ? key when nothing has the focus, opens Guide's chat.
+  const openGuide = useCallback(() => focus(GUIDE_ID, undefined, 'comms'), [focus])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const el = document.activeElement
+      if (e.key !== '?' || typingIn(e.target) || (el && el !== document.body) || overlayOpen())
+        return
+      e.preventDefault()
+      openGuide()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openGuide])
+
   if (!state.loaded) return <div className="loading">Assembling the crew…</div>
 
   const briefingLive = !!state.briefing && !state.briefing.finishedAt
@@ -359,7 +379,7 @@ function App(): React.JSX.Element {
           </div>
           <CrewPicker
             crews={state.crews}
-            managers={crew.filter((a) => a.agent.id !== CEO_ID).length}
+            managers={team.filter((a) => a.agent.id !== CEO_ID).length}
             working={crew.filter((a) => a.agent.running).length}
           />
         </div>
@@ -423,6 +443,14 @@ function App(): React.JSX.Element {
               </>
             )}
           </Popover>
+          <button
+            className={`icon-button help-button ${selectedId === GUIDE_ID ? 'on' : ''}`}
+            onClick={openGuide}
+            aria-label="Help: ask Guide"
+            title="Help: ask Guide how anything works (?)"
+          >
+            ?
+          </button>
         </div>
       </header>
       <SignInBanner crew={crew} />
@@ -475,12 +503,14 @@ function App(): React.JSX.Element {
           <BoardPanel
             board={state.board}
             handoffs={state.handoffs}
-            crew={crew}
+            crew={team}
             palette={palette}
             tabs={tabs}
           />
         ) : tab === 'briefing' ? (
           <BriefingPanel briefing={state.briefing} palette={palette} tabs={tabs} />
+        ) : tab === 'config' && current?.agent.id === GUIDE_ID ? (
+          <GuideConfig snapshot={current} palette={palette} tabs={tabs} />
         ) : tab === 'config' && current ? (
           <ConfigPanel
             key={current.agent.id}
@@ -511,9 +541,10 @@ function App(): React.JSX.Element {
       </main>
 
       <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />
+      <GuidePointer />
       {tour.running && tour.saved && (
         <Tour
-          crew={crew}
+          crew={team}
           away={state.away}
           rateLimit={state.rateLimit}
           selectedId={selectedId}

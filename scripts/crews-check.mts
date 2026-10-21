@@ -215,11 +215,14 @@ const shot = (page: Page, name: string): Promise<unknown> =>
   page.screenshot({ path: join(shots, `${name}.png`) })
 const pickerName = async (page: Page): Promise<string> =>
   (await page.locator('.crew-switch-name').textContent()) ?? ''
-// The managers and staff, without the Owner's and the CEO's rows.
+// The managers and staff, without the Owner's, the CEO's and Guide's rows.
 const rosterNames = (page: Page): Promise<string[]> =>
-  page.locator('.crew-row:not(.ceo-row):not(.owner-row) .crew-name').allTextContents()
-// A stored roster without the CEO the app adds to every crew.
-const withoutCeo = (roster: { id: string }[]): unknown[] => roster.filter((a) => a.id !== 'ceo')
+  page
+    .locator('.crew-row:not(.ceo-row):not(.owner-row):not([data-agent="guide"]) .crew-name')
+    .allTextContents()
+// A stored roster without the CEO and Guide the app adds to every crew.
+const withoutCeo = (roster: { id: string }[]): unknown[] =>
+  roster.filter((a) => a.id !== 'ceo' && a.id !== 'guide')
 
 async function importRepo(app: ElectronApplication, page: Page, repo: string): Promise<void> {
   await app.evaluate((_, repo) => {
@@ -349,9 +352,10 @@ const upgraded = readJson(join(userData, 'crew.json'))
 check('upgrade: roster file keeps the old agents', same(withoutCeo(upgraded), oldCrew), upgraded)
 check(
   'upgrade: a CEO agent is added first',
-  upgraded[0]?.id === 'ceo' && upgraded[0]?.model === 'sonnet' && upgraded.length === 3,
+  upgraded[0]?.id === 'ceo' && upgraded[0]?.model === 'sonnet' && upgraded.length === 4,
   upgraded[0]
 )
+check('upgrade: Guide is added after the CEO', upgraded[1]?.id === 'guide', upgraded[1])
 check(
   "upgrade: legacy queued task counts as the Owner's",
   agentOf(await snap(page), 'Eng')?.agent.queued === 1
@@ -445,7 +449,7 @@ check(
   'new crew B: ids unique across crews',
   same(
     betaSnap.agents.map((a) => a.agent.id),
-    ['ceo', 'ada-2', 'cy']
+    ['ceo', 'guide', 'ada-2', 'cy']
   ),
   betaSnap.agents.map((a) => a.agent.id)
 )
