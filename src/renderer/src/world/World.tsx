@@ -92,6 +92,12 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
       return `${name} is heading to the briefing.`
     case 'game':
       return ''
+    case 'visit': {
+      const to = (action.summary ?? '').toUpperCase()
+      if (action.tool === 'delegate') return `${name} goes to give ${to} a job.`
+      if (action.tool === 'report') return `${name} goes to tell ${to} how it went.`
+      return `${name} goes over to talk to ${to}.`
+    }
   }
 }
 
@@ -395,6 +401,15 @@ export function World({
   useEffect(() => {
     engineRef.current?.sync(agents)
   }, [agents])
+
+  // Agents who hand over work, report back or message each other walk over to talk.
+  useEffect(
+    () =>
+      window.api.onEvent((e) => {
+        if (e.type === 'visit') engineRef.current?.visit(e.from, e.to, e.why)
+      }),
+    []
+  )
 
   // A new work conflict replaces whatever the text box was saying, and holds the box for a
   // few seconds before ambient chatter resumes.

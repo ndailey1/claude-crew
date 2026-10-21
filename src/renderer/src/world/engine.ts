@@ -3,7 +3,8 @@ import {
   GUIDE_ID,
   type AgentInfo,
   type OfficeLayout,
-  type RoomSpec
+  type RoomSpec,
+  type VisitReason
 } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
 import { drawText, textWidth } from './font'
@@ -32,6 +33,7 @@ export type ActionKind =
   | 'leave'
   | 'meeting'
   | 'game'
+  | 'visit'
 
 export interface WorldAction {
   kind: ActionKind
@@ -63,6 +65,16 @@ export interface WorldCallbacks {
   onInvite: (agent: AgentInfo, game: GameId | null) => void
 }
 
+// A trip to another agent to talk (a job handed over, a report back, a message).
+interface Visit {
+  to: string
+  why: VisitReason
+  at: number
+  // When they set off, and when they stop talking once there (0 until then).
+  started: number
+  talkUntil: number
+}
+
 interface Character {
   id: string
   name: string
@@ -91,6 +103,7 @@ interface Character {
   invite: GameId | null
   inviteUntil: number
   deskIndex: number
+  visits: Visit[]
   // Tiles per second for the current trip, picked when the trip starts.
   speed: number
   // Offsets the working bob so a room full of people doesn't bob in unison.
@@ -117,6 +130,12 @@ const UNBLOCK_AFTER_MS = 1200
 // Games are a rare break, not a nag: the first ask comes after a good while, then well apart.
 const INVITE_EVERY_MS = 45 * 60_000
 const INVITE_LASTS_MS = 90_000
+// A visit waits at most this long to start, talks this long once there, and gives up after
+// VISIT_MAX_MS in all (a target that keeps walking away).
+const VISIT_STALE_MS = 20_000
+const VISIT_TALK_MS = 3000
+const VISIT_MAX_MS = 20_000
+const MAX_VISITS = 3
 // Everything about a layout except room names.
 const layoutShape = (l: OfficeLayout): string =>
   JSON.stringify(l.rooms.map((r) => [r.id, r.kind, r.x, r.y, r.w, r.h, r.owner, r.seats]))
@@ -142,7 +161,7 @@ const BUSY_STATUS = ['running_tool', 'thinking', 'waiting_approval']
 const CALM_FRAME_MS = 50
 const BUILD_PANEL_CSS = 270
 const GAMES: GameId[] = ['pong', 'tetris', 'asteroids', 'pool']
-const URGENT: ActionKind[] = ['approval', 'done', 'failed', 'idle', 'meeting', 'game']
+const URGENT: ActionKind[] = ['approval', 'done', 'failed', 'idle', 'meeting', 'game', 'visit']
 const OFF_DUTY: ActionKind[] = ['idle', 'done', 'failed']
 const OFF_DUTY_STATUS = ['idle', 'done', 'failed']
 const DELTA: Record<Dir, [number, number]> = {
@@ -429,6 +448,30 @@ export class WorldEngine {
     this.callbacks.onInvite(c.info, null)
   }
 
+  // Someone went to talk to someone else: they walk over, talk for a moment and go back.
+  // Background staff stay at their desks, and nobody walks to themselves.
+  visit(fromId: string, toId: string, why: VisitReason): void {
+    const c = this.chars.get(fromId)
+    const target = this.chars.get(toId)
+    if (!c || !target || c === target || c.leaving || c.info.parentId) return
+    const queued = c.visits.filter((v) => v.to !== toId || v.started)
+    c.visits = [...queued, { to: toId, why, at: performance.now(), started: 0, talkUntil: 0 }]
+    c.visits = c.visits.slice(-MAX_VISITS)
+    this.wake()
+  }
+
+  // The visit someone should be on now, dropping the ones that are over, stale or whose
+  // target has gone.
+  private currentVisit(c: Character, now: number): Visit | null {
+    c.visits = c.visits.filter((v) => {
+      const target = this.chars.get(v.to)
+      if (!target || target.leaving) return false
+      if (v.talkUntil) return now < v.talkUntil
+      return v.started ? now - v.started < VISIT_MAX_MS : now - v.at < VISIT_STALE_MS
+    })
+    return c.visits[0] ?? null
+  }
+
   inviteOf(id: string): GameId | null {
     return this.chars.get(id)?.invite ?? null
   }
@@ -595,6 +638,7 @@ export class WorldEngine {
       invite: null,
       inviteUntil: 0,
       deskIndex: 0,
+      visits: [],
       speed: WALK_SPEED,
       phase: Math.random() * BOB_MS * 2
     }
@@ -753,7 +797,12 @@ export class WorldEngine {
 
   // Free tile next to the Owner, closest to the agent, facing the Owner.
   private besideOwner(c: Character): Slot | null {
-    const { nx: cx, ny: cy } = this.owner
+    return this.beside(c, this.owner)
+  }
+
+  // Free tile next to someone, closest to the agent, facing them.
+  private beside(c: Character, other: Character): Slot | null {
+    const { nx: cx, ny: cy } = other
     let best: Slot | null = null
     let bestDist = Infinity
     for (const [dx, dy] of Object.values(DELTA)) {
@@ -775,6 +824,9 @@ export class WorldEngine {
     const offDuty = OFF_DUTY_STATUS.includes(info.status)
     if (offDuty && !info.parentId && this.briefing.active) return { kind: 'meeting' }
     if (offDuty && c.invite && info.kind !== 'staff') return { kind: 'game', tool: c.invite }
+    const visit =
+      info.status === 'waiting_approval' ? null : this.currentVisit(c, performance.now())
+    if (visit) return { kind: 'visit', tool: visit.why, summary: this.chars.get(visit.to)!.name }
     switch (info.status) {
       case 'waiting_approval':
         return { kind: 'approval', tool: info.tool?.name, summary: info.tool?.summary }
@@ -804,6 +856,13 @@ export class WorldEngine {
     if (c.info.id === GUIDE_ID) {
       // Guide never leaves the front desk; it only answers questions there.
       slot = this.pickSlot(c, o.slots('lobby', 'home'))
+    } else if (action.kind === 'visit') {
+      const visit = c.visits[0]
+      const target = this.chars.get(visit.to)!
+      visit.started = now
+      slot =
+        this.beside(c, target) ??
+        this.nearbyFree(c, { x: target.nx, y: target.ny, dir: 'down', tag: '' })
     } else if (staff && action.kind !== 'approval') {
       slot = this.deskSlot(c) ?? this.pickSlot(c, o.slots(room, 'think'))
     } else if (ceo && action.kind !== 'approval' && action.kind !== 'meeting') {
@@ -904,10 +963,26 @@ export class WorldEngine {
         if (!adjacent && next && (next.x !== c.slot?.x || next.y !== c.slot?.y)) this.goTo(c, next)
       }
 
+      // On the way to a visit: keep heading for the target if they've moved.
+      if (c.action.kind === 'visit' && !c.arrived && now > c.retargetAt) {
+        c.retargetAt = now + 400
+        const target = c.visits[0] && this.chars.get(c.visits[0].to)
+        const next = target && this.beside(c, target)
+        const adjacent = target && Math.abs(c.nx - target.nx) + Math.abs(c.ny - target.ny) === 1
+        if (next && !adjacent && (next.x !== c.slot?.x || next.y !== c.slot?.y)) this.goTo(c, next)
+      }
+
       this.advance(c, dt, c.speed)
 
       if (c.id === this.talking) {
         if (!this.moving(c)) c.dir = facingDir(c.x, c.y, this.owner.x, this.owner.y)
+        continue
+      }
+
+      // Someone came over to talk: stop and listen (an approval still goes to the Owner).
+      const visitor = c.action.kind === 'approval' ? null : this.visitorOf(c, now)
+      if (visitor) {
+        if (!this.moving(c)) c.dir = facingDir(c.x, c.y, visitor.x, visitor.y)
         continue
       }
 
@@ -923,6 +998,7 @@ export class WorldEngine {
         c.dwellUntil = Math.max(c.dwellUntil, now + STATION_DWELL_MS)
         if (c.action.kind === 'think') c.emote = '…'
         if (c.action.kind === 'approval') c.dir = facingDir(c.x, c.y, this.owner.x, this.owner.y)
+        if (c.action.kind === 'visit' && c.visits[0]) this.arriveOnVisit(c, c.visits[0], now)
         if (OFF_DUTY.includes(c.action.kind)) c.funUntil = now + 6000 + Math.random() * 8000
       }
 
@@ -994,6 +1070,38 @@ export class WorldEngine {
     c.invite = GAMES[Math.floor(Math.random() * GAMES.length)]
     c.inviteUntil = now + INVITE_LASTS_MS
     this.callbacks.onInvite(c.info, c.invite)
+  }
+
+  // Arrived on a visit: if the target walked off meanwhile, follow them; else talk.
+  private arriveOnVisit(c: Character, visit: Visit, now: number): void {
+    const target = this.chars.get(visit.to)
+    if (target && Math.abs(c.nx - target.nx) + Math.abs(c.ny - target.ny) !== 1) {
+      const spot = this.beside(c, target)
+      if (spot) return this.goTo(c, spot)
+    }
+    this.startTalking(c, visit, now)
+  }
+
+  // Someone who has come over and is talking to this character right now.
+  private visitorOf(c: Character, now: number): Character | null {
+    for (const o of this.chars.values()) {
+      const v = o.visits[0]
+      if (v && v.to === c.id && v.talkUntil > now && o.action.kind === 'visit') return o
+    }
+    return null
+  }
+
+  // Face each other, and a speech bubble for a moment.
+  private startTalking(c: Character, visit: Visit, now: number): void {
+    const target = this.chars.get(visit.to)
+    visit.talkUntil = now + VISIT_TALK_MS
+    c.dwellUntil = Math.max(c.dwellUntil, visit.talkUntil)
+    c.emote = '…'
+    c.emoteUntil = visit.talkUntil
+    if (!target) return
+    c.dir = facingDir(c.x, c.y, target.x, target.y)
+    if (!this.moving(target) && target.id !== this.talking && target.action.kind !== 'approval')
+      target.dir = facingDir(target.x, target.y, c.x, c.y)
   }
 
   private hangOut(c: Character, now: number): void {

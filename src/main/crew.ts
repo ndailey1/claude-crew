@@ -29,7 +29,6 @@ import { loadTour } from './tour'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
-import { loadTour } from './tour'
 import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
   commitAll,
@@ -986,6 +985,7 @@ export class Crew {
       .join('\n\n')
     const session = this.session(target.id)
     const pos = session.enqueue({ prompt, source: 'delegated', from: from.name, request })
+    this.emit({ type: 'visit', from: from.id, to: target.id, why: 'delegate' })
     // The queue may be on hold (budget, plan, after a restart): then nothing has started.
     const paused = session.snapshot().agent.paused
     const where = paused
@@ -1173,6 +1173,7 @@ export class Crew {
         task.source === 'delegated'
           ? 'the task you delegated'
           : 'the hand-off that followed a task you delegated'
+      this.emit({ type: 'visit', from: source.id, to: CEO_ID, why: 'report' })
       const also = cancelled.length
         ? ` Cancelled with it, before starting: ${this.taskList(cancelled)}.`
         : ''

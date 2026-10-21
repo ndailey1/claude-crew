@@ -400,6 +400,7 @@ export class Board {
     const msg = body.trim().slice(0, MAX_DM_CHARS)
     this.note(to.id, `DM from ${from.name}: ${msg}`)
     this.hooks.log(from.id, `DM to ${to.name}: ${msg}`)
+    this.emit({ type: 'visit', from: from.id, to: to.id, why: 'message' })
     // A task started by a message can't start another, so agents can't wake each other in a loop.
     const woke =
       !this.wokenTask.has(from.id) &&

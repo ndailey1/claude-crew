@@ -60,6 +60,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'handoffs') return { ...state, handoffs: e.handoffs }
   if (e.type === 'crews') return { ...state, crews: e.crews }
   if (e.type === 'autoBriefing') return { ...state, autoBriefing: e.on }
+  if (e.type === 'visit') return state
   if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   if (e.type === 'point') return state
   const current = state.byId[e.agentId]
