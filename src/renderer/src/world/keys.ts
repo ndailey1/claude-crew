@@ -15,6 +15,19 @@ export function mapHasKeys(): boolean {
   return onMap && !overlayOpen()
 }
 
+// The arrow keys reach the map from anywhere, except a field being typed in or something open
+// over the app: they move a map menu's cursor (or walk), and bring the keyboard to the map, so
+// Enter or Space picks next. Every other key stays with whatever has the focus, so a lone Enter
+// on a focused button (Deny, a tab) only ever presses that button. True when the map now has
+// the keys.
+const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+export function arrowReachesMap(e: KeyboardEvent): boolean {
+  if (!ARROWS.includes(e.key) || typingIn(e.target) || overlayOpen()) return false
+  if (!mapHasKeys())
+    (document.querySelector('.cam-screen') as HTMLElement | null)?.focus({ preventScroll: true })
+  return mapHasKeys()
+}
+
 // A text field, dropdown or editable area has the keys typed into it.
 export const typingIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLTextAreaElement ||

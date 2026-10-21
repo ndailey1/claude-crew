@@ -1,5 +1,6 @@
 // Keys on the map, without any Claude calls: the arrows and W A S D walk the Owner; Enter and
-// Space talk to whoever is in front of you; a map menu answers keys only when the focus is on
+// Space talk to whoever is in front of you; an arrow reaches a map menu from anywhere and brings
+// the keys to the map; otherwise a map menu answers keys only when the focus is on
 // the page or the map, never a focused button elsewhere (Enter on "Deny" denies, it never also
 // says YES), a popover or the away box (Escape closes it, it never also says NO), Build mode, or
 // the composer while a game is on (Escape still leaves the game; X and the rest stay typed); the
@@ -146,14 +147,9 @@ await page.waitForTimeout(400)
 check('Space talks too', await menuOpen())
 const opened = await owner()
 
-// A tab button gets the focus, as a click on it would: its keys are its own.
+// A tab button gets the focus, as a click on it would: a lone Enter is its own.
 await focus('.tabs button:nth-child(2)')
 check('A tab button outside the map has the focus', (await focused()).startsWith('button.'))
-const i0 = await selectedIndex()
-await page.keyboard.press('ArrowDown')
-await page.waitForTimeout(150)
-const i1 = await selectedIndex()
-check('Arrows leave the menu alone while a button elsewhere has the focus', i0 === 0 && i1 === 0)
 await page.keyboard.press('Enter')
 await page.waitForTimeout(400)
 check(
@@ -161,7 +157,17 @@ check(
   (await activeTab()) === 'Config' && !(await has('.gb-request')) && (await menuOpen()),
   `tab ${await activeTab()}, request form=${await has('.gb-request')}`
 )
+// An arrow reaches the menu from anywhere and brings the keys to the map, so Enter picks next.
+await focus('.tabs button:nth-child(2)')
+const i0 = await selectedIndex()
+await page.keyboard.press('ArrowDown')
+await page.waitForTimeout(150)
+const i1 = await selectedIndex()
+check('An arrow moves the menu cursor while a button elsewhere had the focus', i0 === 0 && i1 === 1)
+check('That arrow brought the keys to the map', (await focused()) === 'div.cam-screen')
 check('Arrows did not walk while the menu was open', at(opened) === at(await owner()))
+await page.keyboard.press('ArrowUp')
+await page.waitForTimeout(150)
 // Focus back on the page itself: the menu's keys work.
 await blur()
 await page.keyboard.press('ArrowDown')

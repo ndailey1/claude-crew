@@ -20,7 +20,7 @@ import { BuildEditor } from './BuildEditor'
 import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
-import { mapHasKeys, typingIn } from './keys'
+import { arrowReachesMap, mapHasKeys, typingIn } from './keys'
 
 const TEXTBOX_SPACE = 80
 const TEXTBOX_MAX_W = 760
@@ -123,9 +123,11 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
     const onKey = (e: KeyboardEvent): void => {
       if (e.repeat) return
       // Only keys meant for the map: focus on the page itself or inside the map's screen, and
-      // nothing open over the app (see mapHasKeys). A focused button or field elsewhere keeps
-      // its own keys, so Enter on "Deny" in Comms or Escape in a popover never answers here.
-      if (typingIn(e.target) || !mapHasKeys()) return
+      // nothing open over the app (see mapHasKeys). An arrow reaches the menu from anywhere and
+      // brings the keys with it (see arrowReachesMap); any other key on a focused button or
+      // field elsewhere stays there, so Enter on "Deny" in Comms never answers here.
+      if (typingIn(e.target)) return
+      if (!mapHasKeys() && !arrowReachesMap(e)) return
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault()
         setCursor((c) => (c + options.length - 1) % options.length)
@@ -638,8 +640,10 @@ export function World({
   // Enter, Space or Z talks to whoever is in front of you or uses what is there.
   useEffect(() => {
     const onDown = (e: KeyboardEvent): void => {
-      // The same rule as the menus: the map's keys only with the focus on the page or the map.
-      if (typingIn(e.target) || game || !mapHasKeys()) return
+      // The same rule as the menus: the map's keys only with the focus on the page or the map,
+      // except that while walking an arrow reaches the map from anywhere.
+      if (typingIn(e.target) || game) return
+      if (!mapHasKeys() && !(playing && arrowReachesMap(e))) return
       if (e.key === 'p' && !(playing && dialog) && !building) {
         close()
         onView(playing ? { mode: 'map' } : { mode: 'play' })
