@@ -379,6 +379,8 @@ export interface CrewSnapshot {
   autoBriefing: boolean
 }
 
+export type VisitReason = 'delegate' | 'report' | 'message'
+
 export type CrewEvent =
   | ({ agentId: string } & AgentEvent)
   | { type: 'roster'; agents: AgentSnapshot[] }
@@ -391,6 +393,9 @@ export type CrewEvent =
   | { type: 'handoffs'; handoffs: HandoffEvent[] }
   | { type: 'crews'; crews: CrewList }
   | { type: 'autoBriefing'; on: boolean }
+  // One agent went to talk to another (a hand-off of work, a report back, a message): the map
+  // walks the visitor over.
+  | { type: 'visit'; from: string; to: string; why: VisitReason }
   // Another crew took over: everything in the snapshot replaces what was shown.
   | { type: 'switched'; snapshot: CrewSnapshot }
 
