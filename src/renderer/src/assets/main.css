@@ -2710,6 +2710,8 @@ textarea:focus {
 }
 
 .new-project-button {
+  /* The top bar drags the window on a Mac; its buttons must opt out to take clicks. */
+  -webkit-app-region: no-drag;
   padding: 4px 10px;
   font-size: 12px;
   white-space: nowrap;

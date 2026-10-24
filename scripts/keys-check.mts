@@ -538,6 +538,20 @@ check(
   JSON.stringify(tour)
 )
 
+// The top bar drags the window on a Mac, and a real click on a control inside a drag area moves
+// the window instead (Playwright's clicks don't show this), so every control there opts out.
+const dragging = await page.evaluate(() =>
+  [...document.querySelectorAll('.topbar button, .topbar a, .topbar input, .topbar select')]
+    .filter((el) => (el as HTMLElement).offsetParent !== null)
+    .filter((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region') !== 'no-drag')
+    .map((el) => el.textContent?.trim() || el.getAttribute('aria-label') || el.tagName)
+)
+check(
+  'every top bar control takes real clicks (not a window drag area)',
+  !dragging.length,
+  dragging.join(', ')
+)
+
 await page.screenshot({ path: resolve(userData, '..', 'keys.png') })
 await app.close()
 console.log(failures ? `${failures} failure(s)` : 'All checks passed')
