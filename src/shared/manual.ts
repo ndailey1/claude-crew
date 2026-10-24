@@ -151,7 +151,7 @@ export const MANUAL: ManualSection[] = [
       'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
       'a whole crew for it, which you can add to this crew or start as a new crew. + New ' +
       'project (top bar, next to the crew name) starts from nothing: name your idea, and the ' +
-      'app makes an empty folder for it (in Documents, Claude Crew Projects, unless you pick ' +
+      'app makes an empty folder for it (in a Claude Crew Projects folder, unless you pick ' +
       'another place) and a new crew of just the CEO and Guide. The CEO asks you a few ' +
       'clickable questions, then shows a card with a plan and a team; click Hire this team, ' +
       'or tell the CEO what to change. The plan is saved as PLAN.md in the folder and the CEO ' +

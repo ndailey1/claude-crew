@@ -10,8 +10,26 @@ import { hasGit } from './tour'
 import { TEAMS, type ProjectPlan, type ProjectState } from '../shared/types'
 
 // Checks set CREW_PROJECTS_DIR so test projects never land in the real Documents folder.
+// Projects go in the home folder on a Mac: macOS guards Documents (and Desktop) and can refuse
+// a new app's first try to make a folder there. Windows has no such guard. Checks set
+// CREW_PROJECTS_DIR so test projects never land in the real folders.
 export const defaultParent = (): string =>
-  process.env.CREW_PROJECTS_DIR || join(app.getPath('documents'), 'Claude Crew Projects')
+  process.env.CREW_PROJECTS_DIR ||
+  join(
+    process.platform === 'darwin' ? app.getPath('home') : app.getPath('documents'),
+    'Claude Crew Projects'
+  )
+
+// A folder that can't be made, in plain words.
+function folderError(err: unknown, parent: string): Error {
+  const code = (err as NodeJS.ErrnoException)?.code
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS')
+    return new Error(
+      `Your computer didn't let Claude Crew make a folder in ${parent}. Click Change… and ` +
+        'pick another place, such as a folder in your home folder.'
+    )
+  return err instanceof Error ? err : new Error(String(err))
+}
 
 // The project's name, made safe for a folder name on Mac and Windows.
 const folderName = (name: string): string =>
@@ -30,12 +48,16 @@ export async function makeProjectFolder(
 ): Promise<{ dir: string; git: boolean }> {
   if (!isAbsolute(parent)) throw new Error('Choose a folder for the project')
   const base = folderName(name)
-  mkdirSync(parent, { recursive: true })
   let dir = join(parent, base)
-  for (let i = 2; existsSync(dir) && readdirSync(dir).length; i++)
-    dir = join(parent, `${base} ${i}`)
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'README.md'), `# ${name}\n\n${idea}\n`)
+  try {
+    mkdirSync(parent, { recursive: true })
+    for (let i = 2; existsSync(dir) && readdirSync(dir).length; i++)
+      dir = join(parent, `${base} ${i}`)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'README.md'), `# ${name}\n\n${idea}\n`)
+  } catch (err) {
+    throw folderError(err, parent)
+  }
   if (!(await hasGit())) return { dir, git: false }
   try {
     if ((await repoRoot(dir)) !== dir)
