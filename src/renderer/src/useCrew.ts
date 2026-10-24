@@ -9,7 +9,8 @@ import type {
   CrewSnapshot,
   HandoffEvent,
   OfficeLayout,
-  RateLimit
+  RateLimit,
+  ProjectState
 } from '../../shared/types'
 import { DEFAULT_LAYOUT } from '../../shared/layout'
 
@@ -25,6 +26,7 @@ export interface CrewState {
   handoffs: HandoffEvent[]
   crews: CrewList
   autoBriefing: boolean
+  project: ProjectState | null
   loaded: boolean
 }
 
@@ -44,6 +46,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       handoffs: action.handoffs ?? state.handoffs,
       crews: action.crews ?? state.crews,
       autoBriefing: action.autoBriefing ?? state.autoBriefing,
+      project: action.project === undefined ? state.project : action.project,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -60,6 +63,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'handoffs') return { ...state, handoffs: e.handoffs }
   if (e.type === 'crews') return { ...state, crews: e.crews }
   if (e.type === 'autoBriefing') return { ...state, autoBriefing: e.on }
+  if (e.type === 'project') return { ...state, project: e.project }
   if (e.type === 'visit') return state
   if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   if (e.type === 'point') return state
@@ -105,6 +109,7 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     handoffs: [],
     crews: { active: '', crews: [] },
     autoBriefing: true,
+    project: null,
     loaded: false
   })
 

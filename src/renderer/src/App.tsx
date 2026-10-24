@@ -6,6 +6,7 @@ import { SignInBanner } from './components/SignInBanner'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
 import { ImportDialog } from './components/ImportDialog'
+import { NewProjectDialog, ProjectPlanCard } from './components/NewProjectDialog'
 import { BriefingPanel } from './components/BriefingPanel'
 import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
@@ -169,6 +170,7 @@ function App(): React.JSX.Element {
       .catch(() => undefined)
   }, [])
   const [importing, setImporting] = useState(false)
+  const [newProject, setNewProject] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
@@ -384,6 +386,13 @@ function App(): React.JSX.Element {
             managers={team.filter((a) => a.agent.id !== CEO_ID).length}
             working={crew.filter((a) => a.agent.running).length}
           />
+          <button
+            className="new-project-button"
+            onClick={() => setNewProject(true)}
+            title="Start a new project from scratch and plan it with your CEO"
+          >
+            + New project
+          </button>
         </div>
         <div className="topbar-right">
           <ApprovalsInbox
@@ -557,6 +566,11 @@ function App(): React.JSX.Element {
             setEfforts={setEfforts}
             taskModels={taskModels}
             setTaskModels={setTaskModels}
+            above={
+              current.agent.id === CEO_ID && state.project ? (
+                <ProjectPlanCard project={state.project} />
+              ) : null
+            }
           />
         ) : (
           <aside className="panel comms-panel empty">No crew loaded yet.</aside>
@@ -577,6 +591,9 @@ function App(): React.JSX.Element {
           resume={tour.running.resume}
           onClose={tour.stop}
         />
+      )}
+      {newProject && (
+        <NewProjectDialog crewSize={team.length} onClose={() => setNewProject(false)} />
       )}
       {importing && (
         <ImportDialog

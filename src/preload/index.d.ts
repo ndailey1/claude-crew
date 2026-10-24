@@ -10,6 +10,7 @@ import type {
   GitStatus,
   ModelOption,
   NewAgentInput,
+  NewProjectInput,
   OfficeLayout,
   PermissionDecision,
   HandoffSpec,
@@ -72,6 +73,14 @@ interface CrewApi {
     rename(id: string, name: string): Promise<void>
     /** Deletes a saved crew that isn't active; its worktrees stay on disk. */
     remove(id: string): Promise<void>
+  }
+  /** New project: a crew started from scratch, planned with the CEO. */
+  project: {
+    create(input: NewProjectInput): Promise<void>
+    hire(): Promise<void>
+    defaultParent(): Promise<string>
+    pickParent(): Promise<string | null>
+    reveal(): Promise<void>
   }
   setLayout(layout: OfficeLayout | null): Promise<void>
   removeAgent(id: string): Promise<void>

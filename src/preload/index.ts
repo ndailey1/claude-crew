@@ -8,6 +8,7 @@ import type {
   OrgProposal,
   CrewEvent,
   NewAgentInput,
+  NewProjectInput,
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
@@ -65,6 +66,14 @@ const api = {
     switch: (id: string) => ipcRenderer.invoke('crews:switch', id),
     rename: (id: string, name: string) => ipcRenderer.invoke('crews:rename', id, name),
     remove: (id: string) => ipcRenderer.invoke('crews:remove', id)
+  },
+  // New project: start a crew from scratch and plan it with the CEO.
+  project: {
+    create: (input: NewProjectInput) => ipcRenderer.invoke('project:new', input),
+    hire: () => ipcRenderer.invoke('project:hire'),
+    defaultParent: (): Promise<string> => ipcRenderer.invoke('project:defaultParent'),
+    pickParent: (): Promise<string | null> => ipcRenderer.invoke('project:pickParent'),
+    reveal: () => ipcRenderer.invoke('project:reveal')
   },
   setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),

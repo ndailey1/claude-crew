@@ -8,6 +8,7 @@ import { Alerts } from './alerts'
 import { openSignIn } from './claudeBinary'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
+import { defaultParent } from './project'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
 import type {
   AgentPolicy,
@@ -18,6 +19,7 @@ import type {
   OrgProposal,
   CrewEvent,
   NewAgentInput,
+  NewProjectInput,
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
@@ -191,6 +193,22 @@ function registerIpc(): void {
   handle('crews:switch', (_, id: string) => crew.switchCrew(String(id)))
   handle('crews:rename', (_, id: string, name: string) => crew.renameCrew(String(id), name))
   handle('crews:remove', (_, id: string) => crew.removeCrew(String(id)))
+  handle('project:new', (_, input: NewProjectInput) => crew.newProject(input))
+  handle('project:hire', () => crew.hireTeam())
+  handle('project:defaultParent', () => defaultParent())
+  handle('project:pickParent', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory', 'createDirectory'],
+      title: 'Choose where to make the project folder'
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  // Only ever the current project's own folder: the renderer can't pass a path.
+  handle('project:reveal', async () => {
+    const dir = crew.snapshot().project?.dir
+    if (dir) await shell.openPath(dir)
+  })
   handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
   handle('crew:pickRepo', async () => {
     if (!mainWindow) return null

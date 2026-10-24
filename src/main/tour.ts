@@ -66,7 +66,7 @@ export function saveTour(raw: Partial<TourState>, trusted = false): TourState {
 
 // Whether git can run without side effects. On a Mac without the developer tools, /usr/bin/git
 // is a stub that pops up an installer, so ask xcode-select first.
-async function hasGit(): Promise<boolean> {
+export async function hasGit(): Promise<boolean> {
   try {
     if (process.platform === 'darwin') await run('xcode-select', ['-p'])
     await run('git', ['--version'])

@@ -2628,3 +2628,89 @@ textarea:focus {
   font-size: 13px;
   cursor: pointer;
 }
+
+/* New project: the dialog, and the CEO's plan card above the CEO's chat */
+.new-project {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.new-project label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.new-project textarea {
+  resize: vertical;
+}
+.new-project-where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.new-project-where .mono {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.new-project .panel-foot {
+  margin: 4px -16px -16px;
+}
+.project-card {
+  margin: 10px 12px 0;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  font-size: 13px;
+  max-height: 60%;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+.project-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.project-card-plan {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.project-card-sub {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.project-card-team {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.project-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.new-project-button {
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

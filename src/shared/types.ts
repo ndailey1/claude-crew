@@ -251,6 +251,30 @@ export interface OrgProposal {
   managers: ProposedManager[]
 }
 
+// A project started from scratch (New project): its folder, the Owner's idea, and the plan and
+// team the CEO proposes while planning it with the Owner. 'planning' until the Owner hires the
+// proposed team, 'hired' after.
+export interface ProjectPlan {
+  summary: string
+  managers: { name: string; team: TeamId; role: string; purpose: string }[]
+}
+
+export interface ProjectState {
+  name: string
+  dir: string
+  idea: string
+  git: boolean
+  stage: 'planning' | 'hired'
+  plan: ProjectPlan | null
+}
+
+export interface NewProjectInput {
+  name: string
+  idea: string
+  // The folder the project's own folder is made in.
+  parent: string
+}
+
 // 'new' saves the current crew (it can be switched back to) and starts a crew for the project.
 export type ImportMode = 'add' | 'new'
 
@@ -380,6 +404,8 @@ export interface CrewSnapshot {
   crews: CrewList
   // The daily briefing runs by itself once a day (the Owner can turn that off).
   autoBriefing: boolean
+  // Set for a crew started with New project.
+  project: ProjectState | null
 }
 
 export type VisitReason = 'delegate' | 'report' | 'message'
@@ -396,6 +422,7 @@ export type CrewEvent =
   | { type: 'handoffs'; handoffs: HandoffEvent[] }
   | { type: 'crews'; crews: CrewList }
   | { type: 'autoBriefing'; on: boolean }
+  | { type: 'project'; project: ProjectState | null }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }

@@ -26,6 +26,15 @@ import {
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
 import { loadTour } from './tour'
+import {
+  cleanPlan,
+  defaultParent,
+  hiredPrompt,
+  makeProjectFolder,
+  planningPrompt,
+  storedProject,
+  writePlan
+} from './project'
 import { analyzeRepo, cleanProposal } from './importer'
 import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
@@ -75,6 +84,9 @@ import {
   type CrewList,
   type CrewSnapshot,
   type NewAgentInput,
+  type NewProjectInput,
+  type ProjectPlan,
+  type ProjectState,
   type PermissionDecision,
   type RateLimit,
   type TeamId
@@ -93,6 +105,8 @@ interface Runtime {
   limit: { until: number | null; reason: string } | null
   // The daily briefing runs by itself (see maybeDailyBriefing); on unless the Owner turns it off.
   autoBriefing: boolean
+  // A crew started with New project (see newProject).
+  project: ProjectState | null
 }
 
 const emptyRuntime = (): Runtime => ({
@@ -100,7 +114,8 @@ const emptyRuntime = (): Runtime => ({
   handoffs: [],
   repos: [],
   limit: null,
-  autoBriefing: true
+  autoBriefing: true,
+  project: null
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -452,7 +467,8 @@ export class Crew {
           return true
         },
         crewReport: () => this.crewReport(),
-        delegate: (from, manager, task, context) => this.delegate(from, manager, task, context)
+        delegate: (from, manager, task, context) => this.delegate(from, manager, task, context),
+        proposeTeam: (plan) => this.proposeTeam(plan)
       }
     )
     this.loadRuntime()
@@ -725,7 +741,8 @@ export class Crew {
       away: this.runtime.away,
       handoffs: this.runtime.handoffs,
       crews: this.crewList(),
-      autoBriefing: this.runtime.autoBriefing
+      autoBriefing: this.runtime.autoBriefing,
+      project: this.runtime.project
     }
   }
 
@@ -997,6 +1014,112 @@ export class Crew {
       `Delegated to ${target.name}: ${where}. Their result reaches you in your notes when they ` +
       "finish and you'll be woken to report it. Tell the Owner what's in motion and end your turn."
     )
+  }
+
+  // ---- New project: a crew started from scratch, planned with the CEO ----
+
+  // Makes the project's folder and a new crew of just the CEO and Guide (the current crew is
+  // saved and can be switched back to), then starts the CEO planning it with the Owner.
+  async newProject(input: NewProjectInput): Promise<void> {
+    const name = cleanName(String(input?.name ?? ''))
+    if (!name) throw new Error('Give your project a name')
+    const idea = String(input?.idea ?? '')
+      .trim()
+      .slice(0, 2000)
+    if (!idea) throw new Error('Say in a sentence or two what you want to make')
+    // Plan only: re-check once in case the Owner just signed in, then refuse.
+    if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
+    this.assertIdle('starting a new project')
+    const { dir, git } = await makeProjectFolder(
+      name,
+      idea,
+      String(input?.parent || defaultParent())
+    )
+    this.assertIdle('starting a new project')
+    const [crews, id] = addCrew(this.crews, name, [this.ceoAgent(), this.guideAgent()])
+    this.crews = crews
+    this.switchTo(id)
+    const project: ProjectState = { name, dir, idea, git, stage: 'planning', plan: null }
+    this.runtime = { ...this.runtime, project }
+    this.saveRuntime()
+    this.emit({ type: 'project', project })
+    this.session(CEO_ID).enqueue({
+      prompt: planningPrompt(project),
+      effort: 'low',
+      source: 'owner',
+      request: randomUUID(),
+      display: `New project "${name}": ${idea}`
+    })
+  }
+
+  // The CEO's propose_team tool: the plan and team wait on a card for the Owner.
+  private proposeTeam(raw: ProjectPlan): string {
+    const p = this.runtime.project
+    if (!p || p.stage !== 'planning')
+      return 'Not shown: there is no new project being planned. Hand work out with delegate.'
+    const plan = cleanPlan(raw, [this.ceoAgent().name, this.guideAgent().name])
+    if (!plan.managers.length || !plan.summary)
+      return 'Not shown: give a plan and at least one manager with a name.'
+    this.runtime = { ...this.runtime, project: { ...p, plan } }
+    this.saveRuntime()
+    this.emit({ type: 'project', project: this.runtime.project })
+    return (
+      'The Owner now sees your plan and team as a card with a Hire button. Tell them in one or ' +
+      'two sentences to look at it (they can also tell you what to change), and end your turn.'
+    )
+  }
+
+  // The Owner hires the proposed team: each manager works in the project folder itself, the
+  // plan is saved there as PLAN.md, and the CEO hands out the first steps.
+  async hireTeam(): Promise<void> {
+    const p = this.runtime.project
+    if (!p?.plan || p.stage !== 'planning') throw new Error('There is no proposed team to hire')
+    if (!existsSync(p.dir)) throw new Error(`The project folder is gone: ${p.dir}`)
+    const taken = new Set([...this.agents, ...this.restingAgents()].map((a) => a.id))
+    let accent = this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0)
+    const worn: { look: LookId }[] = [...this.agents]
+    const added = p.plan.managers.map((m): StoredAgent => {
+      let id = slug(m.name)
+      for (let i = 2; taken.has(id); i++) id = `${slug(m.name)}-${i}`
+      taken.add(id)
+      const look = autoLook(id, worn)
+      worn.push({ look })
+      return {
+        ...SETTING_DEFAULTS,
+        id,
+        name: m.name,
+        role: m.role,
+        team: m.team,
+        accent: accent++,
+        look,
+        purpose: m.purpose,
+        instructions:
+          `You work on the project "${p.name}" in its folder ${p.dir}, together with the rest of ` +
+          'the team, who work in the same folder. The plan is in PLAN.md there. Claim the files ' +
+          "you change so nobody overwrites each other's work.",
+        repo: p.git ? p.dir : null,
+        workdir: p.dir,
+        staff: []
+      }
+    })
+    await writePlan(p)
+    this.agents.push(...added)
+    for (const a of added) this.start(a)
+    this.save()
+    this.emitRoster()
+    this.refreshLayout()
+    const project: ProjectState = { ...p, stage: 'hired' }
+    this.runtime = { ...this.runtime, project }
+    this.saveRuntime()
+    this.emit({ type: 'project', project })
+    const names = added.map((a) => a.name)
+    this.session(CEO_ID).enqueue({
+      prompt: hiredPrompt(project, names),
+      effort: 'low',
+      source: 'owner',
+      request: randomUUID(),
+      display: `Hired the team: ${names.join(', ')}`
+    })
   }
 
   resumeQueue(id: string): void {
@@ -1864,7 +1987,8 @@ export class Crew {
           limit && typeof limit.reason === 'string'
             ? { until: typeof limit.until === 'number' ? limit.until : null, reason: limit.reason }
             : null,
-        autoBriefing: stored.autoBriefing !== false
+        autoBriefing: stored.autoBriefing !== false,
+        project: storedProject(stored.project)
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

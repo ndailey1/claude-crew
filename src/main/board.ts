@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
-import type { BoardClaim, BoardConflict, BoardState, CrewEvent } from '../shared/types'
+import type { BoardClaim, BoardConflict, BoardState, CrewEvent, ProjectPlan } from '../shared/types'
 
 const TOUCH_TTL_MS = 2 * 60 * 60 * 1000
 const CLAIM_TTL_MS = 24 * 60 * 60 * 1000
@@ -70,6 +70,8 @@ export interface BoardHooks {
   crewReport(): string
   // The CEO hands a task to a manager; returns what the delegate tool answers.
   delegate(from: BoardAgent, manager: string, task: string, context: string): string
+  // While planning a new project: the CEO's plan and team go to the Owner to approve.
+  proposeTeam(plan: ProjectPlan): string
 }
 
 // One agent's handle on the board: its MCP tools, its task context and notes waiting for it.
@@ -294,6 +296,30 @@ export class Board {
         },
         async ({ manager, task, context }) =>
           text(this.hooks.delegate(me(), manager, task.trim(), (context ?? '').trim()))
+      ),
+      tool(
+        'propose_team',
+        "Only while planning a new project with the Owner: show them your plan and the team you'd hire for it, as a card they approve. Call it again to replace the proposal after they ask for changes. After calling it, tell the Owner in one or two sentences to look at the card, and end your turn.",
+        {
+          plan: z
+            .string()
+            .describe(
+              'The plan in plain words for a beginner: what will be made, the main parts, and the first steps, as short lines'
+            ),
+          managers: z
+            .array(
+              z.object({
+                name: z.string().describe('A short job title used as their name, e.g. "Builder"'),
+                team: z.enum(['engineering', 'research', 'product', 'ops', 'design']),
+                role: z.string().describe('Two to four words, e.g. "Writes the website"'),
+                purpose: z.string().describe('One sentence: what they own in this project')
+              })
+            )
+            .min(1)
+            .max(5)
+            .describe('One to five managers, each with a clear part of the work')
+        },
+        async ({ plan, managers }) => text(this.hooks.proposeTeam({ summary: plan, managers }))
       )
     ]
     const claimTools = [

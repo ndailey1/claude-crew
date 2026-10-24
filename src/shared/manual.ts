@@ -149,7 +149,13 @@ export const MANUAL: ManualSection[] = [
     text:
       '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team. ' +
       'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
-      'a whole crew for it, which you can add to this crew or start as a new crew. The crew ' +
+      'a whole crew for it, which you can add to this crew or start as a new crew. + New ' +
+      'project (top bar, next to the crew name) starts from nothing: name your idea, and the ' +
+      'app makes an empty folder for it (in Documents, Claude Crew Projects, unless you pick ' +
+      'another place) and a new crew of just the CEO and Guide. The CEO asks you a few ' +
+      'clickable questions, then shows a card with a plan and a team; click Hire this team, ' +
+      'or tell the CEO what to change. The plan is saved as PLAN.md in the folder and the CEO ' +
+      'hands out the first steps. Your previous crew is saved. The crew ' +
       'menu (the crew name at the top left) lists saved crews: switch between them (everyone ' +
       'must be idle first), rename or remove them. Only one crew works at a time; the others ' +
       'wait where they left off.'

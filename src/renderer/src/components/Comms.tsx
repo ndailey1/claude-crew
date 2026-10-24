@@ -40,6 +40,8 @@ interface Props {
   setTaskModels: React.Dispatch<React.SetStateAction<Record<string, string>>>
   // Answers to a teammate's multiple-choice question.
   onAnswer: (answers: Record<string, string>) => void
+  // Shown above the feed (the CEO's plan for a new project).
+  above?: React.ReactNode
 }
 
 export function Comms({
@@ -53,7 +55,8 @@ export function Comms({
   setEfforts,
   taskModels,
   setTaskModels,
-  onAnswer
+  onAnswer,
+  above
 }: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
   // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
@@ -268,6 +271,7 @@ export function Comms({
       </div>
 
       <QueueNotice agent={agent} />
+      {above}
       <Feed
         key={agent.id}
         log={log}
