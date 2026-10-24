@@ -320,7 +320,7 @@ interface Props {
   crew: AgentSnapshot[]
   agents: AgentInfo[]
   selectedId: string | null
-  onSelect: (id: string, followId?: string) => void
+  onSelect: (id: string, followId?: string, tab?: 'comms') => void
   view: View
   onView: (view: View) => void
   approvalId: string | null
@@ -912,7 +912,27 @@ export function World({
                 setHovering(false)
               }}
             />
-            {approvalMenu && !mapQuestion && (
+            {approvalMenu && !mapQuestion && asked.length > 0 && (
+              // Several questions (or several picks) don't fit a map menu: open the card in
+              // Comms, or skip like the card's own Skip button.
+              <ChoiceMenu
+                key={approvalMenu}
+                options={['SEE QUESTIONS', 'SKIP']}
+                onPick={(i) =>
+                  i === 0
+                    ? // A helper's question waits in its manager's Comms.
+                      onSelect(
+                        agents.find((a) => a.id === askingRequest!.agentId)?.parentId ??
+                          askingRequest!.agentId,
+                        undefined,
+                        'comms'
+                      )
+                    : onDecide('deny')
+                }
+                onCancel={() => onDecide('deny')}
+              />
+            )}
+            {approvalMenu && !mapQuestion && !asked.length && (
               <ChoiceMenu
                 key={approvalMenu}
                 options={['YES', 'NO']}

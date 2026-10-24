@@ -1,4 +1,5 @@
 // A long request in Comms (here the CEO asking four questions at once) scrolls inside its card:
+// on the map it offers SEE QUESTIONS (opens the card) and SKIP, not YES/NO;
 // the mouse wheel over the card reaches its Send answers button, the chat above keeps some
 // room, at the usual window size and at the smallest one. The question is faked through the
 // main process (no agent runs). Throwaway userData, window off-screen.
@@ -23,9 +24,13 @@ if (actual !== userData) {
 }
 await app.evaluate(({ BrowserWindow, ipcMain }) => {
   BrowserWindow.getAllWindows()[0].setPosition(-6000, -6000)
+  const g = globalThis as unknown as { __sent: string[] }
+  g.__sent = []
   for (const channel of ['crew:respond', 'crew:answer']) {
     ipcMain.removeHandler(channel)
-    ipcMain.handle(channel, () => undefined)
+    ipcMain.handle(channel, () => {
+      g.__sent.push(channel)
+    })
   }
 })
 const page = await app.firstWindow()
@@ -104,6 +109,29 @@ for (const [w, h] of [
   )
   await page.screenshot({ path: resolve(userData, '..', `question-scroll-${w}.png`) })
 }
+
+// ---- On the map: several questions offer SEE QUESTIONS / SKIP, never YES / NO ----
+await page.setViewportSize({ width: 1440, height: 900 })
+await page
+  .click('.tabs button:text-is("Config")')
+  .catch(() => page.click('button:text-is("Config")'))
+await page.waitForTimeout(300)
+const menu = (await page.textContent('.cam-screen .gb-menu'))?.trim()
+check(
+  'the map offers SEE QUESTIONS and SKIP for several questions',
+  menu === 'SEE QUESTIONSSKIP',
+  menu
+)
+await page.mouse.move(5, 5)
+await page.click('.cam-screen .gb-menu button:text-is("SEE QUESTIONS")')
+await page.waitForTimeout(400)
+const tab = (await page.textContent('button.on:is(:text-is("Comms"), :text-is("Config"))'))?.trim()
+const sent = await app.evaluate(() => (globalThis as unknown as { __sent: string[] }).__sent)
+check(
+  'SEE QUESTIONS opens the Comms card without answering',
+  tab === 'Comms' && !sent.length,
+  `tab ${tab}, sent ${sent.join(',')}`
+)
 
 await app.close()
 console.log(failures ? `${failures} failure(s)` : 'All checks passed')
