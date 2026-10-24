@@ -23,6 +23,7 @@ import { useTour } from './tour/useTour'
 import type { TourHost } from './tour/steps'
 import type { View } from './world/engine'
 import { PALETTES } from './world/palette'
+import { play, setSoundOn, soundOn } from './sfx'
 import {
   CEO_ID,
   GUIDE_ID,
@@ -171,6 +172,7 @@ function App(): React.JSX.Element {
   const [paletteIdx, setPaletteIdx] = useState(loadPalette)
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
+  const [sound, setSound] = useState(soundOn)
   const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
@@ -439,6 +441,22 @@ function App(): React.JSX.Element {
                     </button>
                   ))}
                 </div>
+                <div className="popover-head">Sound</div>
+                <label
+                  className="sound-toggle"
+                  title="Little Game Boy-style beeps and jingles when something happens"
+                >
+                  <input
+                    type="checkbox"
+                    checked={sound}
+                    onChange={(e) => {
+                      setSoundOn(e.target.checked)
+                      setSound(e.target.checked)
+                      if (e.target.checked) play('select')
+                    }}
+                  />
+                  Sound effects
+                </label>
                 <TourMenu tour={tour} close={close} />
               </>
             )}

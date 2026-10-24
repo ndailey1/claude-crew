@@ -2618,3 +2618,13 @@ textarea:focus {
 .guide-point .tour-block {
   display: none;
 }
+
+/* Settings: the Game Boy sound effects switch */
+.sound-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}

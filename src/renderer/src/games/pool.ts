@@ -1,4 +1,5 @@
 import { centered, H, line, rect, text, W, type GameFactory } from './common'
+import { play } from '../sfx'
 
 const R = 3
 const LEFT = 10
@@ -67,6 +68,7 @@ export const pool: GameFactory = (g) => {
     cue.vx = Math.cos(angle) * strength
     cue.vy = Math.sin(angle) * strength
     shooting = true
+    play('hit')
     pottedThisShot = 0
     scratched = false
   }
@@ -119,6 +121,7 @@ export const pool: GameFactory = (g) => {
       if (POCKETS.some(([px, py]) => Math.hypot(b.x - px, b.y - py) < POCKET_R)) {
         b.sunk = true
         b.vx = b.vy = 0
+        play(b.cue ? 'miss' : 'point')
         if (b.cue) scratched = true
         else {
           potted = { ...potted, [turn]: potted[turn] + 1 }

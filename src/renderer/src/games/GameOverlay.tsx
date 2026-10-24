@@ -7,6 +7,7 @@ import { H, W, type GameColors, type GameFactory, type GameResult } from './comm
 import { pong } from './pong'
 import { pool } from './pool'
 import { tetris } from './tetris'
+import { play } from '../sfx'
 
 const GAMES: Record<GameId, GameFactory> = { pong, tetris, asteroids, pool }
 // Largest on-screen size, in CSS pixels per game pixel.
@@ -79,6 +80,7 @@ export function GameOverlay({ game, opponent, palette, onExit }: Props): React.J
       opponent,
       colors: colors.current!,
       end: (r) => {
+        play(r.won ? 'win' : 'lose')
         ended.current = true
         setResult(r)
       }

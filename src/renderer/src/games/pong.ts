@@ -1,4 +1,5 @@
 import { centered, H, rect, text, W, type GameFactory } from './common'
+import { play } from '../sfx'
 
 const WIN_SCORE = 5
 const PADDLE_H = 22
@@ -30,6 +31,7 @@ export const pong: GameFactory = (g) => {
     const angle = offset * 0.9
     ball.vx = Math.cos(angle) * speed * dir
     ball.vy = Math.sin(angle) * speed
+    play('hit')
   }
 
   const clamp = (y: number): number => Math.min(Math.max(y, TOP), H - PADDLE_H)
@@ -81,6 +83,7 @@ export const pong: GameFactory = (g) => {
         const youScored = ball.x > W
         if (youScored) you = { ...you, score: you.score + 1 }
         else them = { ...them, score: them.score + 1 }
+        play(youScored ? 'point' : 'miss')
         if (you.score === WIN_SCORE || them.score === WIN_SCORE) {
           const won = you.score === WIN_SCORE
           g.end({ won, headline: `${you.score} - ${them.score}` })

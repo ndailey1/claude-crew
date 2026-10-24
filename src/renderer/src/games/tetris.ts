@@ -1,4 +1,5 @@
 import { H, rect, rivalScore, text, type GameFactory } from './common'
+import { play } from '../sfx'
 
 const COLS = 10
 const ROWS = 18
@@ -90,6 +91,7 @@ export const tetris: GameFactory = (g) => {
       }
     }
     lines += cleared
+    play(cleared ? 'clear' : 'hit')
     score += LINE_POINTS[cleared] * (1 + Math.floor(lines / 10))
     piece = { ...next, x: Math.floor((COLS - next.shape[0].length) / 2), y: 0 }
     next = spawn()
@@ -115,6 +117,7 @@ export const tetris: GameFactory = (g) => {
       else if (key === 'ArrowUp' || key === 'w' || key === 'z') {
         const turned = rotate(piece.shape)
         if (!tryMove(0, 0, turned) && !tryMove(-1, 0, turned)) tryMove(1, 0, turned)
+        play('cursor')
       } else if (key === ' ') {
         while (tryMove(0, 1)) score += 2
         lock()

@@ -21,6 +21,7 @@ import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
 import { arrowReachesMap, mapHasKeys, typingIn } from './keys'
+import { play } from '../sfx'
 
 const TEXTBOX_SPACE = 80
 const TEXTBOX_MAX_W = 760
@@ -65,6 +66,16 @@ function askLine(name: string, tool: string, ask: string): string {
   return tool === 'AskUserQuestion'
     ? `${name} has a question for you: ${firstLine(ask.replace(/^ask you a question:?\s*/, ''), 100)}`
     : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
+}
+
+// The little sounds that go with what happens on the map. Background staff finishing their
+// part makes no sound; their manager's own finish does.
+function sound(agent: AgentInfo, action: WorldAction): void {
+  if (action.kind === 'approval') play('alert')
+  else if (action.kind === 'visit') play('talk')
+  else if (agent.parentId) return
+  else if (action.kind === 'done') play('done')
+  else if (action.kind === 'failed') play('failed')
 }
 
 function dialogue(agent: AgentInfo, action: WorldAction): string {
@@ -136,15 +147,19 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
       if (!mapHasKeys() && !arrowReachesMap(e)) return
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault()
+        play('cursor')
         setCursor((c) => (c + options.length - 1) % options.length)
       } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
         e.preventDefault()
+        play('cursor')
         setCursor((c) => (c + 1) % options.length)
       } else if (OK_KEYS.includes(e.key)) {
         e.preventDefault()
+        play('select')
         onPick(cursor)
       } else if (BACK_KEYS.includes(e.key) && onCancel) {
         e.preventDefault()
+        play('back')
         onCancel()
       }
     }
@@ -160,7 +175,10 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
           role="menuitem"
           className={cursor === i ? 'selected' : ''}
           onMouseEnter={() => setCursor(i)}
-          onClick={() => onPick(i)}
+          onClick={() => {
+            play('select')
+            onPick(i)
+          }}
         >
           {label}
         </button>
@@ -368,10 +386,13 @@ export function World({
         onAction: (agent, action) => {
           const text = dialogue(agent, action)
           if (text) announce(text, agent)
+          sound(agent, action)
         },
         onRoom: setShownRoom,
+        onBump: () => play('bump'),
         onInvite: (agent, g) => {
           setInvite(g ? { agent, game: g } : (cur) => (cur?.agent.id === agent.id ? null : cur))
+          if (g) play('invite')
           if (g)
             announce(
               `${agent.name.toUpperCase()} wants to play ${GAME_NAMES[g].toUpperCase()}!`,
@@ -638,6 +659,7 @@ export function World({
   }
 
   const advancePages = (): void => {
+    play('select')
     setDialog((d) => {
       if (d?.kind !== 'pages') return d
       if (d.page + 1 < d.pages.length) return { ...d, page: d.page + 1 }

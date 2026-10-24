@@ -1,4 +1,5 @@
 import { centered, H, line, rect, rivalScore, text, W, type GameFactory } from './common'
+import { play } from '../sfx'
 
 interface Rock {
   x: number
@@ -79,6 +80,7 @@ export const asteroids: GameFactory = (g) => {
       cooldown -= dt
       if (keys.fire && cooldown <= 0 && shots.length < 6) {
         cooldown = 0.22
+        play('shoot')
         shots.push({
           x: ship.x + Math.cos(ship.a) * 6,
           y: ship.y + Math.sin(ship.a) * 6,
@@ -106,6 +108,7 @@ export const asteroids: GameFactory = (g) => {
           continue
         }
         shot.life = 0
+        play('boom')
         score += r.r >= 12 ? 20 : r.r >= 7 ? 50 : 100
         if (r.r > 5) survivors.push(makeRock(r.x, r.y, r.r * 0.6), makeRock(r.x, r.y, r.r * 0.6))
       }
@@ -115,6 +118,7 @@ export const asteroids: GameFactory = (g) => {
 
       if (!ship.invuln && rocks.some((r) => Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + 3)) {
         lives--
+        play('miss')
         if (lives <= 0) {
           over = true
           g.end({ won: score > target, headline: `${score} vs ${target}` })

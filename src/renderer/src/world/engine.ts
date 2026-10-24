@@ -63,6 +63,8 @@ export interface WorldCallbacks {
   onAction: (agent: AgentInfo, action: WorldAction) => void
   onRoom: (room: { id: RoomId; name: string } | null) => void
   onInvite: (agent: AgentInfo, game: GameId | null) => void
+  // The Owner walked into a wall or someone (play mode).
+  onBump?: () => void
 }
 
 // A trip to another agent to talk (a job handed over, a report back, a message).
@@ -220,6 +222,7 @@ export class WorldEngine {
   private layoutShape = ''
   private shownRoom: RoomId | null | undefined = undefined
   private held: Dir[] = []
+  private bumpedAt = 0
   private talking: string | null = null
   private briefing = { active: false, speakingId: null as string | null }
   private build: BuildOverlay | null = null
@@ -1038,6 +1041,9 @@ export class WorldEngine {
       if (this.office.canStep(c.x, c.y, tx, ty) && !this.occupied(tx, ty, c)) {
         c.nx = tx
         c.ny = ty
+      } else if (now - this.bumpedAt > 350) {
+        this.bumpedAt = now
+        this.callbacks.onBump?.()
       }
       return
     }

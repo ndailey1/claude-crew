@@ -80,7 +80,9 @@ function createWindow(): void {
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      // The Game Boy sound effects play as things happen, not only after a click.
+      autoplayPolicy: 'no-user-gesture-required'
     }
   })
 
