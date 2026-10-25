@@ -30,7 +30,6 @@ import type {
   Usage
 } from '../shared/types'
 import type { Coordination } from './board'
-import { currentBranch } from './git'
 import { describeRule, emptyAgentUsage, matchRule, rollDay, addUsage, suggestRule } from './policy'
 
 interface PendingPermission {
@@ -242,6 +241,8 @@ export class AgentSession {
   // Forks answering a question (briefing updates, the CEO's summaries); stop() aborts them.
   private asks = new Set<AbortController>()
   private subs = new Map<string, Subagent>()
+  // Bash calls awaiting their result; each is followed by a git check of what it changed.
+  private bashCalls = new Set<string>()
   private queue: QueuedTask[] = []
   private current: QueuedTask | null = null
   private usage: AgentUsage = emptyAgentUsage()
@@ -501,8 +502,7 @@ export class AgentSession {
       const coord = this.coord
       let notes: string | null = null
       if (coord) {
-        const branch = await currentBranch(this.config.workdir)
-        if (branch) coord.setBranch(branch)
+        await coord.sync(true).catch(() => undefined)
         coord.beginTask(task.source === 'dm')
         notes = coord.drainNotes()
         if (notes) this.push({ kind: 'board', ts: Date.now(), text: notes })
@@ -1095,6 +1095,7 @@ export class AgentSession {
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
             this.coord?.observe(block.name, input)
+            if (block.name === 'Bash') this.bashCalls.add(block.id)
             if (SPAWN_TOOLS.has(block.name)) this.spawnSub(block.id, input)
             this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
               name: block.name,
@@ -1117,6 +1118,9 @@ export class AgentSession {
         for (const block of content) {
           if (block.type !== 'tool_result') continue
           const text = toolResultText(block.content)
+          // A shell command may have edited files or switched branch: ask git what changed.
+          if (this.bashCalls.delete(block.tool_use_id))
+            void this.coord?.sync().catch(() => undefined)
           const sub = this.subs.get(block.tool_use_id)
           // Without a task_started message, the placeholder result is the only sign that the
           // staff member carries on in the background (and will report back later).

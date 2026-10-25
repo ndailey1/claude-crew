@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { isAbsolute, relative, sep } from 'node:path'
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+import { currentBranch, run } from './git'
 import type { BoardClaim, BoardConflict, BoardState, CrewEvent, ProjectPlan } from '../shared/types'
 
 const TOUCH_TTL_MS = 2 * 60 * 60 * 1000
@@ -15,12 +16,6 @@ const MAX_DM_CHARS = 1000
 // Notes waiting for an agent (the CEO collects one per direct request); older ones are dropped.
 const MAX_NOTES = 20
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
-const REDIRECT = /(?:^|\s)>>?\s*([^\s;&|<>()]+)/g
-// `git switch [-c] <branch>` / `git checkout -b <branch>`, or a bare `git checkout <name>` that
-// doesn't look like a pathspec (`.`, `--`, `./x`, `src/x`, `file.ts`).
-const SWITCH_BRANCH =
-  /\bgit\s+(?:(?:switch\s+(?:-[bBcC]\s+)?|checkout\s+-[bBcC]\s+)(\w[\w./-]*)|checkout\s+(\w[\w-]*))\s*(?:$|[;&|])/
-
 // Writes via a temp file and a rename, so a crash mid-write can't leave half a file behind.
 // On Windows the rename fails with EPERM or EBUSY while an indexer or antivirus has the file
 // open, so it is tried again a few times.
@@ -84,7 +79,10 @@ export interface Coordination {
   // started by a message or a report, so it can't wake anyone else (no wake-up loops).
   beginTask(woken: boolean): void
   observe(toolName: string, input: Record<string, unknown>): void
-  setBranch(branch: string): void
+  // Reads the real branch and changed files from git. With `baseline` it only records where the
+  // agent starts (no edits are attributed, no branch conflict is raised); otherwise whatever
+  // changed since the last call is credited to the agent. Call it after a Bash command ran.
+  sync(baseline?: boolean): Promise<void>
 }
 
 interface Held {
@@ -159,6 +157,9 @@ export class Board {
   private sent = new Map<string, number>()
   // Agents whose current task was started by a direct message or a report.
   private wokenTask = new Set<string>()
+  // Per agent: the files git showed as changed at the last sync, to spot what a command changed.
+  private snapshots = new Map<string, Map<string, string>>()
+  private syncedAt = new Map<string, number>()
 
   constructor(
     private file: string,
@@ -257,14 +258,10 @@ export class Board {
         if (EDIT_TOOLS.has(toolName)) {
           const raw = input.file_path ?? input.notebook_path
           if (typeof raw === 'string') this.touch(agent, raw)
-        } else if (toolName === 'Bash' && typeof input.command === 'string') {
-          const m = SWITCH_BRANCH.exec(input.command)
-          if (m) this.setBranch(agent, m[1] ?? m[2])
-          for (const [, path] of input.command.matchAll(REDIRECT))
-            if (!path.startsWith('/dev/')) this.touch(agent, path)
         }
+        // Bash is not parsed: its effects are read from git by sync() once the command is done.
       },
-      setBranch: (branch) => this.setBranch(me(), branch)
+      sync: (baseline) => this.sync(me(), baseline === true)
     }
   }
 
@@ -486,13 +483,73 @@ export class Board {
     this.changed()
   }
 
-  private setBranch(agent: BoardAgent, branch: string): void {
+  // Files git reports as changed in the agent's folder, each with a fingerprint (status, size,
+  // mtime) so editing an already-modified file again still shows up. Null outside a repo.
+  private async gitFiles(agent: BoardAgent): Promise<Map<string, string> | null> {
+    let out: string
+    try {
+      // Not git(): its trimming would eat the leading space of " M file".
+      out = (
+        await run('git', ['-C', agent.workdir, 'status', '--porcelain=v1', '-z', '-uall'], {
+          maxBuffer: 4 * 1024 * 1024
+        })
+      ).stdout
+    } catch {
+      return null
+    }
+    const snap = new Map<string, string>()
+    const parts = out.split('\0')
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i]
+      if (entry.length < 4) continue
+      const path = entry.slice(3)
+      // A rename or copy is followed by the path it came from.
+      if (entry[0] === 'R' || entry[0] === 'C') i++
+      let stamp = ''
+      try {
+        const st = statSync(join(agent.workdir, path))
+        stamp = `${st.size}:${st.mtimeMs}`
+      } catch {
+        // deleted
+      }
+      snap.set(path, `${entry.slice(0, 2)}:${stamp}`)
+    }
+    return snap
+  }
+
+  private async sync(agent: BoardAgent, baseline: boolean): Promise<void> {
+    const branch = await currentBranch(agent.workdir)
+    if (branch) this.setBranch(agent, branch, !baseline)
+    const snap = await this.gitFiles(agent)
+    const before = this.snapshots.get(agent.id)
+    const since = this.syncedAt.get(agent.id) ?? 0
+    this.syncedAt.set(agent.id, Date.now())
+    if (snap) this.snapshots.set(agent.id, snap)
+    else this.snapshots.delete(agent.id)
+    if (baseline || !snap || !before) return
+    // Agents sharing one folder see each other's changes in git; a file someone else touched
+    // since this agent last looked is theirs, not this agent's.
+    const theirs = (path: string): boolean =>
+      this.state.touches.some(
+        (t) =>
+          t.agentId !== agent.id &&
+          t.ts >= since &&
+          this.agents().some((o) => o.id === t.agentId && o.workdir === agent.workdir) &&
+          t.path === this.normalize(agent, path)
+      )
+    for (const [path, stamp] of snap)
+      if (before.get(path) !== stamp && !theirs(path)) this.touch(agent, path)
+  }
+
+  // `announce` is false when only noting where the agent starts: being on a branch at the start
+  // of a task is not a switch, so it must not raise a conflict.
+  private setBranch(agent: BoardAgent, branch: string, announce = true): void {
     // "HEAD" means detached: on no branch, so it can't collide with anyone's.
     if ((this.state.branches[agent.id] ?? 'HEAD') === branch) return
     const branches = { ...this.state.branches, [agent.id]: branch }
     if (branch === 'HEAD') delete branches[agent.id]
     this.state.branches = branches
-    if (branch !== 'HEAD') this.check(agent, `branch:${branch}`, 'switched to', true)
+    if (announce && branch !== 'HEAD') this.check(agent, `branch:${branch}`, 'switched to', true)
     this.changed()
   }
 
