@@ -36,7 +36,14 @@ import {
   writePlan
 } from './project'
 import { analyzeRepo, cleanProposal } from './importer'
-import { ensureWorktree, removeWorktree, repoRoot, worktreePath, worktreeStatus } from './git'
+import {
+  branchFor,
+  ensureWorktree,
+  removeWorktree,
+  repoRoot,
+  worktreePath,
+  worktreeStatus
+} from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
 import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
@@ -1069,8 +1076,9 @@ export class Crew {
     )
   }
 
-  // The Owner hires the proposed team: each manager works in the project folder itself, the
-  // plan is saved there as PLAN.md, and the CEO hands out the first steps.
+  // The Owner hires the proposed team: the plan is saved in the project folder as PLAN.md, each
+  // manager gets their own worktree and branch of it (or works in the folder itself when there
+  // is no git), and the CEO hands out the first steps.
   async hireTeam(): Promise<void> {
     const p = this.runtime.project
     if (!p?.plan || p.stage !== 'planning') throw new Error('There is no proposed team to hire')
@@ -1078,9 +1086,14 @@ export class Crew {
     const taken = new Set([...this.agents, ...this.restingAgents()].map((a) => a.id))
     let accent = this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0)
     const worn: { look: LookId }[] = [...this.agents]
+    // Saved (and committed) first, so every worktree starts with PLAN.md in it.
+    await writePlan(p)
+    const root = p.git ? await repoRoot(p.dir) : null
+    const free = (id: string): boolean =>
+      !taken.has(id) && !(root && existsSync(worktreePath(this.worktreeRoot, root, id)))
     const added = p.plan.managers.map((m): StoredAgent => {
       let id = slug(m.name)
-      for (let i = 2; taken.has(id); i++) id = `${slug(m.name)}-${i}`
+      for (let i = 2; !free(id); i++) id = `${slug(m.name)}-${i}`
       taken.add(id)
       const look = autoLook(id, worn)
       worn.push({ look })
@@ -1093,16 +1106,30 @@ export class Crew {
         accent: accent++,
         look,
         purpose: m.purpose,
-        instructions:
-          `You work on the project "${p.name}" in its folder ${p.dir}, together with the rest of ` +
-          'the team, who work in the same folder. The plan is in PLAN.md there. Claim the files ' +
-          "you change so nobody overwrites each other's work.",
-        repo: p.git ? p.dir : null,
-        workdir: p.dir,
+        instructions: root
+          ? `You work on the project "${p.name}" (folder ${p.dir}) together with the rest of the ` +
+            `team. You have your own worktree on branch ${branchFor(id)}, so commit there and ` +
+            'nobody overwrites your work. The plan is in PLAN.md. Claim the files you change ' +
+            'anyway, so others know what you are on.'
+          : `You work on the project "${p.name}" in its folder ${p.dir}, together with the rest ` +
+            'of the team, who work in the same folder. The plan is in PLAN.md there. Claim the ' +
+            "files you change so nobody overwrites each other's work.",
+        repo: root,
+        workdir: root ? worktreePath(this.worktreeRoot, root, id) : p.dir,
         staff: []
       }
     })
-    await writePlan(p)
+    const made: string[] = []
+    try {
+      if (root)
+        for (const a of added) {
+          await ensureWorktree(root, a.workdir, a.id)
+          made.push(a.workdir)
+        }
+    } catch (err) {
+      for (const path of made) await removeWorktree(root!, path).catch(() => undefined)
+      throw err
+    }
     this.agents.push(...added)
     for (const a of added) this.start(a)
     this.save()
