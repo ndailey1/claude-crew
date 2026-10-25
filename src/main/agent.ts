@@ -1380,6 +1380,9 @@ export class AgentSession {
       (q) => !q.askerKey || !this.subs.has(q.askerKey)
     )
     if (waiting && (status === 'thinking' || status === 'running_tool')) return
+    // A late message after the task finished (e.g. a background command reporting back) must
+    // not turn "Done" back into "Thinking…" with nothing running.
+    if (this.outcome && (status === 'thinking' || status === 'running_tool')) return
     this.update({ status, activity, tool })
   }
 
