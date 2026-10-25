@@ -18,6 +18,9 @@ if ((await app.evaluate(({ app }) => app.getPath('userData'))) !== scratch) {
 const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.comms-agent')
+// The app opens on the CEO, whose button says "Send"; the tasks below are for the Engineer.
+await page.click('.crew-row:has-text("Engineer")')
+await page.waitForSelector('button:has-text("Send task")')
 await page.screenshot({ path: `${shots}/1-idle.png` })
 
 async function runTask(page: Page, prompt: string, decide: string, tag: string): Promise<string[]> {

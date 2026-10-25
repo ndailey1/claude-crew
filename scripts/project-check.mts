@@ -169,8 +169,11 @@ check(
   managers.map((m) => m.agent.name).join(', ')
 )
 check(
-  'every manager works in the project folder itself',
-  managers.length > 0 && managers.every((m) => m.agent.workdir === dir)
+  'every manager has their own worktree of the project',
+  managers.length > 0 &&
+    managers.every(
+      (m) => m.agent.workdir !== dir && existsSync(m.agent.workdir) && m.settings.repo === dir
+    )
 )
 check('PLAN.md is saved in the project', existsSync(join(dir, 'PLAN.md')))
 const planCommitted = (() => {
