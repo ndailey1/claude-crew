@@ -530,6 +530,7 @@ function App(): React.JSX.Element {
           <BoardPanel
             board={state.board}
             handoffs={state.handoffs}
+            hiring={state.hiring}
             crew={team}
             palette={palette}
             tabs={tabs}

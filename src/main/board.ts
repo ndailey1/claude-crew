@@ -3,7 +3,15 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
 import { currentBranch, run } from './git'
-import type { BoardClaim, BoardConflict, BoardState, CrewEvent, ProjectPlan } from '../shared/types'
+import type { Decision } from './hiring'
+import type {
+  BoardClaim,
+  BoardConflict,
+  BoardState,
+  CrewEvent,
+  HireSpec,
+  ProjectPlan
+} from '../shared/types'
 
 const TOUCH_TTL_MS = 2 * 60 * 60 * 1000
 const CLAIM_TTL_MS = 24 * 60 * 60 * 1000
@@ -67,6 +75,10 @@ export interface BoardHooks {
   delegate(from: BoardAgent, manager: string, task: string, context: string): string
   // While planning a new project: the CEO's plan and team go to the Owner to approve.
   proposeTeam(plan: ProjectPlan): string
+  // A manager asks the CEO to hire; returns what request_hire answers.
+  requestHire(from: BoardAgent, spec: Partial<HireSpec>, why: string): string
+  // The CEO approves or declines a request (or hires on its own); returns what hire answers.
+  hire(from: BoardAgent, decision: Decision): Promise<string>
 }
 
 // One agent's handle on the board: its MCP tools, its task context and notes waiting for it.
@@ -317,6 +329,30 @@ export class Board {
             .describe('One to five managers, each with a clear part of the work')
         },
         async ({ plan, managers }) => text(this.hooks.proposeTeam({ summary: plan, managers }))
+      ),
+      tool(
+        'hire',
+        "Hire a new manager, or answer a manager's request_hire. Hiring is off unless the Owner turned it on, and the number of hires is limited. Approve only when the work is ongoing or no existing manager (see list_crew) could do it; decline when someone free could. Pass the request id from the note you were given; leave it out to hire on your own, and then give name, role, team and purpose. After approving, hand the new manager a first task with delegate.",
+        {
+          decision: z.enum(['approve', 'decline']),
+          reason: z.string().describe('One line: why. The requesting manager is told this'),
+          request: z.string().optional().describe("The request id from the manager's note"),
+          name: z.string().optional().describe('Short job title, 12 characters at most'),
+          role: z.string().optional().describe('Two to four words'),
+          team: z.enum(['engineering', 'research', 'product', 'ops', 'design']).optional(),
+          purpose: z.string().optional().describe('One sentence: what they own'),
+          why: z.string().optional().describe('For your own hire: why it is needed')
+        },
+        async ({ decision, reason, request, name, role, team, purpose, why }) =>
+          text(
+            await this.hooks.hire(me(), {
+              decision,
+              reason,
+              request,
+              why,
+              spec: { name, role, team, purpose }
+            })
+          )
       )
     ]
     const claimTools = [
@@ -338,6 +374,19 @@ export class Board {
           this.changed()
           return text(this.reply(`Claimed ${label(res)}.`, found))
         }
+      ),
+      tool(
+        'request_hire',
+        'Ask the CEO to hire a new manager when you have ongoing work no one on the crew can take. This only sends a request; the CEO decides and you get a note with the answer. Hiring is off unless the Owner turned it on, and the number of hires is limited.',
+        {
+          name: z.string().describe('Short job title, 12 characters at most, e.g. "QA"'),
+          role: z.string().describe('Two to four words, e.g. "Tests the app"'),
+          team: z.enum(['engineering', 'research', 'product', 'ops', 'design']),
+          purpose: z.string().describe('One sentence: what they would own'),
+          why: z.string().describe('One or two sentences: why the current crew cannot do this')
+        },
+        async ({ name, role, team, purpose, why }) =>
+          text(this.hooks.requestHire(me(), { name, role, team, purpose }, why))
       ),
       tool(
         'release',

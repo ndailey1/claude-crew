@@ -195,6 +195,8 @@ function registerIpc(): void {
   handle('crews:remove', (_, id: string) => crew.removeCrew(String(id)))
   handle('project:new', (_, input: NewProjectInput) => crew.newProject(input))
   handle('project:hire', () => crew.hireTeam())
+  handle('hiring:set', (_, patch: { enabled?: boolean; cap?: number }) => crew.setHiring(patch))
+  handle('hiring:remove', (_, hireId: string) => crew.removeHire(String(hireId)))
   handle('project:defaultParent', () => defaultParent())
   handle('project:pickParent', async () => {
     if (!mainWindow) return null

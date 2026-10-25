@@ -37,6 +37,15 @@ import {
 } from './project'
 import { analyzeRepo, cleanProposal } from './importer'
 import {
+  cleanHiring,
+  decideHire,
+  emptyHiring,
+  HIRE_SPEND_CAPS,
+  markRemoved,
+  requestHire,
+  type Decision
+} from './hiring'
+import {
   branchFor,
   ensureWorktree,
   removeWorktree,
@@ -74,6 +83,8 @@ import {
   type CommandOutput,
   type HandoffEvent,
   type HandoffSpec,
+  type HireSpec,
+  type HiringState,
   type OrphanItem,
   type ReviewInfo,
   type RuleSuggestion,
@@ -114,6 +125,8 @@ interface Runtime {
   autoBriefing: boolean
   // A crew started with New project (see newProject).
   project: ProjectState | null
+  // Hiring on request (see hiring.ts).
+  hiring: HiringState
 }
 
 const emptyRuntime = (): Runtime => ({
@@ -122,7 +135,8 @@ const emptyRuntime = (): Runtime => ({
   repos: [],
   limit: null,
   autoBriefing: true,
-  project: null
+  project: null,
+  hiring: emptyHiring()
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -475,7 +489,9 @@ export class Crew {
         },
         crewReport: () => this.crewReport(),
         delegate: (from, manager, task, context) => this.delegate(from, manager, task, context),
-        proposeTeam: (plan) => this.proposeTeam(plan)
+        proposeTeam: (plan) => this.proposeTeam(plan),
+        requestHire: (from, spec, why) => this.requestHire(from, spec, why),
+        hire: (from, d) => this.hire(from, d)
       }
     )
     this.loadRuntime()
@@ -749,7 +765,8 @@ export class Crew {
       handoffs: this.runtime.handoffs,
       crews: this.crewList(),
       autoBriefing: this.runtime.autoBriefing,
-      project: this.runtime.project
+      project: this.runtime.project,
+      hiring: this.runtime.hiring
     }
   }
 
@@ -1083,15 +1100,39 @@ export class Crew {
     const p = this.runtime.project
     if (!p?.plan || p.stage !== 'planning') throw new Error('There is no proposed team to hire')
     if (!existsSync(p.dir)) throw new Error(`The project folder is gone: ${p.dir}`)
-    const taken = new Set([...this.agents, ...this.restingAgents()].map((a) => a.id))
-    let accent = this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0)
-    const worn: { look: LookId }[] = [...this.agents]
     // Saved (and committed) first, so every worktree starts with PLAN.md in it.
     await writePlan(p)
     const root = p.git ? await repoRoot(p.dir) : null
+    const added = await this.createManagers(p.plan.managers, { name: p.name, dir: p.dir, root })
+    const project: ProjectState = { ...p, stage: 'hired' }
+    this.runtime = { ...this.runtime, project }
+    this.saveRuntime()
+    this.emit({ type: 'project', project })
+    const names = added.map((a) => a.name)
+    this.session(CEO_ID).enqueue({
+      prompt: hiredPrompt(project, names),
+      effort: 'low',
+      source: 'owner',
+      request: randomUUID(),
+      display: `Hired the team: ${names.join(', ')}`
+    })
+  }
+
+  // Makes managers and starts them: each in its own worktree and branch of the repo when there
+  // is one (so nobody overwrites anybody), else in the shared folder. Used by hireTeam and
+  // hireOne. The roster only changes once every worktree exists, so a failure leaves it as it was.
+  private async createManagers(
+    specs: HireSpec[],
+    where: { name: string; dir: string | null; root: string | null },
+    caps?: BudgetCaps
+  ): Promise<StoredAgent[]> {
+    const { root } = where
+    const taken = new Set([...this.agents, ...this.restingAgents()].map((a) => a.id))
+    let accent = this.agents.reduce((m, a) => Math.max(m, a.accent + 1), 0)
+    const worn: { look: LookId }[] = [...this.agents]
     const free = (id: string): boolean =>
       !taken.has(id) && !(root && existsSync(worktreePath(this.worktreeRoot, root, id)))
-    const added = p.plan.managers.map((m): StoredAgent => {
+    const added = specs.map((m): StoredAgent => {
       let id = slug(m.name)
       for (let i = 2; !free(id); i++) id = `${slug(m.name)}-${i}`
       taken.add(id)
@@ -1107,16 +1148,21 @@ export class Crew {
         look,
         purpose: m.purpose,
         instructions: root
-          ? `You work on the project "${p.name}" (folder ${p.dir}) together with the rest of the ` +
+          ? `You work on the project "${where.name}" (folder ${where.dir}) together with the rest of the ` +
             `team. You have your own worktree on branch ${branchFor(id)}, so commit there and ` +
-            'nobody overwrites your work. The plan is in PLAN.md. Claim the files you change ' +
-            'anyway, so others know what you are on.'
-          : `You work on the project "${p.name}" in its folder ${p.dir}, together with the rest ` +
-            'of the team, who work in the same folder. The plan is in PLAN.md there. Claim the ' +
-            "files you change so nobody overwrites each other's work.",
+            'nobody overwrites your work. Claim the files you change anyway, so others know ' +
+            'what you are on.'
+          : where.dir
+            ? `You work on the project "${where.name}" in its folder ${where.dir}, together with ` +
+              'the rest of the team, who work in the same folder. Claim the files you change so ' +
+              "nobody overwrites each other's work."
+            : '',
         repo: root,
-        workdir: root ? worktreePath(this.worktreeRoot, root, id) : p.dir,
-        staff: []
+        workdir: root
+          ? worktreePath(this.worktreeRoot, root, id)
+          : (where.dir ?? this.defaultWorkdir(id)),
+        staff: [],
+        ...(caps && { caps })
       }
     })
     const made: string[] = []
@@ -1135,18 +1181,78 @@ export class Crew {
     this.save()
     this.emitRoster()
     this.refreshLayout()
-    const project: ProjectState = { ...p, stage: 'hired' }
-    this.runtime = { ...this.runtime, project }
+    return added
+  }
+
+  // ---- Hiring on request: a manager asks, the CEO approves or declines (see hiring.ts) ----
+
+  // One manager, hired by the CEO. It joins the hired project's repo (or the repo the crew
+  // already works in) with its own worktree, and gets the default spend caps for hires.
+  private async hireOne(spec: HireSpec): Promise<string> {
+    this.assertUniqueName(spec.name)
+    const p = this.runtime.project?.stage === 'hired' ? this.runtime.project : null
+    const base = p?.git
+      ? p.dir
+      : (this.agents.find((a) => a.repo && a.workdir !== a.repo)?.repo ?? null)
+    const root = base ? await repoRoot(base) : null
+    const where = {
+      name: p?.name ?? (root ? basename(root) : 'the crew'),
+      dir: p?.dir ?? root,
+      root
+    }
+    const [agent] = await this.createManagers([spec], where, { ...HIRE_SPEND_CAPS })
+    return agent.id
+  }
+
+  private saveHiring(): void {
     this.saveRuntime()
-    this.emit({ type: 'project', project })
-    const names = added.map((a) => a.name)
-    this.session(CEO_ID).enqueue({
-      prompt: hiredPrompt(project, names),
-      effort: 'low',
-      source: 'owner',
-      request: randomUUID(),
-      display: `Hired the team: ${names.join(', ')}`
-    })
+    this.emit({ type: 'hiring', hiring: { ...this.runtime.hiring } })
+  }
+
+  // request_hire: records the request and wakes the CEO to decide.
+  private requestHire(from: BoardAgent, raw: Partial<HireSpec>, why: string): string {
+    if (from.ceo) return 'You are the CEO: hire directly with the hire tool.'
+    const out = requestHire(this.runtime.hiring, from, raw, why)
+    if (out.ok && out.notify) {
+      this.saveHiring()
+      this.board.deliver(CEO_ID, out.notify.text, {
+        prompt: `${from.name} has asked for a new manager. Decide with the hire tool, then end your turn.`,
+        from: from.name,
+        display: `${from.name} asks to hire ${raw.name ?? 'a manager'}`
+      })
+    }
+    return out.message
+  }
+
+  // hire: the CEO's decision (or its own hire). The requester hears the answer in a note.
+  private async hire(from: BoardAgent, d: Decision): Promise<string> {
+    if (!from.ceo) return 'Only the CEO hires; use request_hire to ask.'
+    const out = await decideHire(this.runtime.hiring, d, (spec) => this.hireOne(spec))
+    if (out.ok) this.saveHiring()
+    if (out.notify) this.board.deliver(out.notify.agentId, out.notify.text)
+    return out.message
+  }
+
+  setHiring(patch: { enabled?: boolean; cap?: number }): void {
+    const h = this.runtime.hiring
+    if (patch.enabled !== undefined) h.enabled = !!patch.enabled
+    if (patch.cap !== undefined) {
+      const cap = Math.floor(Number(patch.cap))
+      if (!Number.isFinite(cap) || cap < 0 || cap > 20) throw new Error('The limit is 0 to 20')
+      h.cap = cap
+    }
+    this.saveHiring()
+  }
+
+  // The Hires list's Remove: stops the manager, then removes it. Its worktree and branch stay.
+  async removeHire(hireId: string): Promise<void> {
+    const rec = this.runtime.hiring.hires.find((r) => r.id === hireId)
+    if (!rec?.agentId || rec.status !== 'hired') throw new Error('That hire is already gone')
+    const session = this.session(rec.agentId)
+    session.clearQueue('the manager is being removed')
+    session.stop()
+    for (let i = 0; i < 20 && session.busy; i++) await new Promise((r) => setTimeout(r, 250))
+    this.remove(rec.agentId)
   }
 
   resumeQueue(id: string): void {
@@ -1806,6 +1912,7 @@ export class Crew {
     session.clearQueue('the agent was removed')
     this.sessions.delete(id)
     this.agents = this.agents.filter((a) => a.id !== id)
+    if (markRemoved(this.runtime.hiring, id)) this.saveHiring()
     for (const a of this.agents)
       if (a.handoffs?.some((h) => h.to === id)) {
         a.handoffs = a.handoffs.filter((h) => h.to !== id)
@@ -2015,7 +2122,8 @@ export class Crew {
             ? { until: typeof limit.until === 'number' ? limit.until : null, reason: limit.reason }
             : null,
         autoBriefing: stored.autoBriefing !== false,
-        project: storedProject(stored.project)
+        project: storedProject(stored.project),
+        hiring: cleanHiring(stored.hiring)
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

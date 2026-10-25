@@ -10,6 +10,7 @@ import type {
   HandoffEvent,
   OfficeLayout,
   RateLimit,
+  HiringState,
   ProjectState
 } from '../../shared/types'
 import { DEFAULT_LAYOUT } from '../../shared/layout'
@@ -27,6 +28,7 @@ export interface CrewState {
   crews: CrewList
   autoBriefing: boolean
   project: ProjectState | null
+  hiring: HiringState
   loaded: boolean
 }
 
@@ -47,6 +49,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       crews: action.crews ?? state.crews,
       autoBriefing: action.autoBriefing ?? state.autoBriefing,
       project: action.project === undefined ? state.project : action.project,
+      hiring: action.hiring ?? state.hiring,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -64,6 +67,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'crews') return { ...state, crews: e.crews }
   if (e.type === 'autoBriefing') return { ...state, autoBriefing: e.on }
   if (e.type === 'project') return { ...state, project: e.project }
+  if (e.type === 'hiring') return { ...state, hiring: e.hiring }
   if (e.type === 'visit') return state
   if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   if (e.type === 'point') return state
@@ -110,6 +114,7 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     crews: { active: '', crews: [] },
     autoBriefing: true,
     project: null,
+    hiring: { enabled: false, cap: 3, requests: [], hires: [] },
     loaded: false
   })
 

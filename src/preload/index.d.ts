@@ -74,6 +74,11 @@ interface CrewApi {
     /** Deletes a saved crew that isn't active; its worktrees stay on disk. */
     remove(id: string): Promise<void>
   }
+  /** Hiring on request: the switch and limit, and removing a hired manager. */
+  hiring: {
+    set(patch: { enabled?: boolean; cap?: number }): Promise<void>
+    remove(hireId: string): Promise<void>
+  }
   /** New project: a crew started from scratch, planned with the CEO. */
   project: {
     create(input: NewProjectInput): Promise<void>

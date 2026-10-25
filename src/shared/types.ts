@@ -406,6 +406,49 @@ export interface CrewSnapshot {
   autoBriefing: boolean
   // Set for a crew started with New project.
   project: ProjectState | null
+  hiring: HiringState
+}
+
+// ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----
+
+export interface HireSpec {
+  name: string
+  role: string
+  team: TeamId
+  purpose: string
+}
+
+// A manager's request, waiting for the CEO.
+export interface HireRequest extends HireSpec {
+  id: string
+  byId: string
+  by: string
+  why: string
+  ts: number
+}
+
+// One entry of the Hires list: a request that was approved (and its manager hired), declined,
+// or whose manager was removed again. Only 'hired' ones count against the cap.
+export interface HireRecord extends HireSpec {
+  id: string
+  // The new manager's agent id; null for a declined request.
+  agentId: string | null
+  by: string
+  byId: string
+  why: string
+  // The CEO's reason for its decision.
+  reason: string
+  status: 'hired' | 'declined' | 'removed'
+  ts: number
+}
+
+export interface HiringState {
+  // "Let the crew hire": off until the Owner turns it on.
+  enabled: boolean
+  // The most managers hired this way at once.
+  cap: number
+  requests: HireRequest[]
+  hires: HireRecord[]
 }
 
 export type VisitReason = 'delegate' | 'report' | 'message'
@@ -423,6 +466,7 @@ export type CrewEvent =
   | { type: 'crews'; crews: CrewList }
   | { type: 'autoBriefing'; on: boolean }
   | { type: 'project'; project: ProjectState | null }
+  | { type: 'hiring'; hiring: HiringState }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }

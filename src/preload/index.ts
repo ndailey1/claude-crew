@@ -67,6 +67,11 @@ const api = {
     rename: (id: string, name: string) => ipcRenderer.invoke('crews:rename', id, name),
     remove: (id: string) => ipcRenderer.invoke('crews:remove', id)
   },
+  // Hiring on request: the switch and limit, and removing a hired manager.
+  hiring: {
+    set: (patch: { enabled?: boolean; cap?: number }) => ipcRenderer.invoke('hiring:set', patch),
+    remove: (hireId: string) => ipcRenderer.invoke('hiring:remove', hireId)
+  },
   // New project: start a crew from scratch and plan it with the CEO.
   project: {
     create: (input: NewProjectInput) => ipcRenderer.invoke('project:new', input),
