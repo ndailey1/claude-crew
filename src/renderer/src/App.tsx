@@ -503,6 +503,11 @@ function App(): React.JSX.Element {
         </div>
       </header>
       <SignInBanner crew={crew} />
+      {state.claude.reason && (
+        <div className="setup-banner" role="status">
+          <span>Claude Crew is running its own copy of Claude. {state.claude.reason}</span>
+        </div>
+      )}
       <RestartBanner crew={crew} />
       {needsGit && (
         <div className="setup-banner" role="alert">

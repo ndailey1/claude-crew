@@ -407,6 +407,8 @@ export interface CrewSnapshot {
   // Set for a crew started with New project.
   project: ProjectState | null
   hiring: HiringState
+  // Which Claude program sessions run on: the installed one, or GTS Crew's own copy and why.
+  claude: { installed: string | null; reason: string | null }
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----

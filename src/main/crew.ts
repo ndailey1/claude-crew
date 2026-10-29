@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
-import { claudeBinary } from './claudeBinary'
+import { claudeBinary, installedClaude } from './claudeBinary'
 import {
   AgentSession,
   PAUSED_RESTART,
@@ -766,7 +766,8 @@ export class Crew {
       crews: this.crewList(),
       autoBriefing: this.runtime.autoBriefing,
       project: this.runtime.project,
-      hiring: this.runtime.hiring
+      hiring: this.runtime.hiring,
+      claude: { installed: installedClaude().version, reason: installedClaude().reason }
     }
   }
 
