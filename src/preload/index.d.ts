@@ -67,6 +67,8 @@ interface CrewApi {
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
   gitStatus(id: string): Promise<GitStatus | null>
+  /** The files in the agent's folder (relative paths) that the composer's @ picker may name. */
+  files(id: string): Promise<string[]>
   dropWorktree(id: string): Promise<void>
   pickRepo(): Promise<string | null>
   analyzeRepo(repo: string): Promise<OrgProposal>

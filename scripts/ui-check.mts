@@ -1,10 +1,11 @@
 // Behaviour checks for the UI pass: roster clicks, Config saves, approvals inbox order,
-// Comms approval panel, reduced motion. Runs against a throwaway userData and sends no tasks.
+// Comms approval panel, the composer's @ picker and slash commands, reduced motion. Runs against
+// a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-check.mts
 import { _electron as electron } from 'playwright'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
 const wanted = process.env.USERDATA ?? join(tmpdir(), 'crew-ui-check', 'userData')
@@ -153,6 +154,51 @@ await row(b.agent.name).click()
 await page.waitForTimeout(300)
 check('approval panel in comms', await page.locator('.comms-panel .approval').isVisible())
 await page.screenshot({ path: `${shots}/check-comms-approval.png` })
+
+// Composer: @ lists the folder's files (never a secret) and Enter inserts the relative path;
+// "/" at the start offers the slash commands, and /clear empties the box and its files.
+const workdir = b.agent.workdir
+mkdirSync(join(workdir, 'notes'), { recursive: true })
+writeFileSync(join(workdir, 'notes', 'hello.md'), '# hi\n')
+writeFileSync(join(workdir, '.env'), 'SECRET=1\n')
+const box = page.locator('.composer textarea')
+const menu = (): Promise<string[]> => page.locator('.composer-menu li').allInnerTexts()
+await box.fill('look at @hel')
+await page.waitForTimeout(400)
+check(
+  '@ lists the folder files',
+  (await menu()).some((t) => t.includes('notes/hello.md'))
+)
+await page.screenshot({ path: `${shots}/check-composer-menu.png` })
+await box.fill('look at @.env')
+await page.waitForTimeout(100)
+check('…but never a secret', (await menu()).length === 0, (await menu()).join(', '))
+await box.fill('look at @hel')
+await page.waitForTimeout(100)
+await page.keyboard.press('Enter')
+check(
+  'Enter inserts the relative path',
+  (await box.inputValue()) === 'look at @notes/hello.md ',
+  await box.inputValue()
+)
+rmSync(join(workdir, 'notes'), { recursive: true, force: true })
+rmSync(join(workdir, '.env'), { force: true })
+await page
+  .locator('.composer input[type=file]')
+  .setInputFiles([{ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') }])
+await box.fill('/cl')
+await page.waitForTimeout(100)
+check(
+  '/ offers /clear',
+  (await menu()).some((t) => t.startsWith('/clear')),
+  (await menu()).join(', ')
+)
+await page.keyboard.press('Enter')
+await page.waitForTimeout(100)
+check(
+  '/clear empties the box and its files',
+  (await box.inputValue()) === '' && (await page.locator('.attachment').count()) === 0
+)
 
 // Reduced motion stops every animation, including the approvals pulse.
 const cdp = await page.context().newCDPSession(page)

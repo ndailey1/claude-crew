@@ -2808,3 +2808,39 @@ textarea:focus {
 .composer-tools button {
   min-width: 28px;
 }
+
+/* The composer's menus: the @ file picker and the slash commands, above the box. */
+.composer-box {
+  position: relative;
+}
+.composer-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  z-index: 5;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.composer-menu li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.composer-menu li.active,
+.composer-menu li:hover {
+  background: var(--border);
+}
+.composer-menu li .muted {
+  margin-left: auto;
+  text-align: right;
+}

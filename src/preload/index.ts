@@ -66,6 +66,7 @@ const api = {
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
   gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
+  files: (id: string) => ipcRenderer.invoke('crew:files', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
   pickRepo: () => ipcRenderer.invoke('crew:pickRepo'),
   analyzeRepo: (repo: string) => ipcRenderer.invoke('crew:analyze', repo),
