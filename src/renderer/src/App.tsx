@@ -7,6 +7,7 @@ import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
 import { ImportDialog } from './components/ImportDialog'
 import { NewProjectDialog, ProjectPlanCard } from './components/NewProjectDialog'
+import { COMMS_MIN, CommsSplitter } from './components/CommsSplitter'
 import { BriefingPanel } from './components/BriefingPanel'
 import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
@@ -36,6 +37,7 @@ import {
 } from '../../shared/types'
 
 const PALETTE_KEY = 'crew.palette'
+const COMMS_KEY = 'crew.commsWidth'
 const VIEW_KEY = 'crew.view'
 const THEME_KEY = 'crew.theme'
 const THEMES = [
@@ -61,6 +63,16 @@ function loadView(): View {
     return saved === 'follow' ? { mode: 'follow' } : { mode: 'map' }
   } catch {
     return { mode: 'map' }
+  }
+}
+
+// The width Nate dragged the right panel to, or null for the default.
+function loadCommsWidth(): number | null {
+  try {
+    const n = Number(localStorage.getItem(COMMS_KEY))
+    return Number.isFinite(n) && n >= COMMS_MIN ? n : null
+  } catch {
+    return null
   }
 }
 
@@ -176,6 +188,7 @@ function App(): React.JSX.Element {
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
   const [sound, setSound] = useState(soundOn)
   const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
+  const [commsWidth, setCommsWidth] = useState<number | null>(loadCommsWidth)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
   const [taskModels, setTaskModels] = useState<Record<string, string>>({})
@@ -223,6 +236,15 @@ function App(): React.JSX.Element {
       // storage unavailable; view just won't persist
     }
   }, [view])
+
+  useEffect(() => {
+    try {
+      if (commsWidth === null) localStorage.removeItem(COMMS_KEY)
+      else localStorage.setItem(COMMS_KEY, String(commsWidth))
+    } catch {
+      // storage unavailable; the width just won't persist
+    }
+  }, [commsWidth])
 
   useEffect(() => {
     try {
@@ -494,7 +516,10 @@ function App(): React.JSX.Element {
         </div>
       )}
 
-      <main className="layout">
+      <main
+        className="layout"
+        style={commsWidth ? ({ '--comms-w': `${commsWidth}px` } as React.CSSProperties) : undefined}
+      >
         <CrewList
           agents={crew}
           selectedId={selectedId}
@@ -526,56 +551,59 @@ function App(): React.JSX.Element {
           guideRoom={tour.running ? guideRoom : null}
           touring={!!tour.running}
         />
-        {tab === 'board' ? (
-          <BoardPanel
-            board={state.board}
-            handoffs={state.handoffs}
-            hiring={state.hiring}
-            crew={team}
-            palette={palette}
-            tabs={tabs}
-          />
-        ) : tab === 'briefing' ? (
-          <BriefingPanel
-            briefing={state.briefing}
-            palette={palette}
-            tabs={tabs}
-            auto={state.autoBriefing}
-          />
-        ) : tab === 'config' && current?.agent.id === GUIDE_ID ? (
-          <GuideConfig snapshot={current} palette={palette} tabs={tabs} />
-        ) : tab === 'config' && current ? (
-          <ConfigPanel
-            key={current.agent.id}
-            snapshot={current}
-            crew={crew}
-            palette={palette}
-            tabs={tabs}
-            edits={configEdits}
-            setEdits={setConfigEdits}
-          />
-        ) : current ? (
-          <Comms
-            snapshot={current}
-            palette={palette}
-            tabs={tabs}
-            onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
-            onAnswer={answerFor(current.agent.id, current.permission?.id ?? '')}
-            drafts={drafts}
-            setDrafts={setDrafts}
-            efforts={efforts}
-            setEfforts={setEfforts}
-            taskModels={taskModels}
-            setTaskModels={setTaskModels}
-            above={
-              current.agent.id === CEO_ID && state.project ? (
-                <ProjectPlanCard project={state.project} />
-              ) : null
-            }
-          />
-        ) : (
-          <aside className="panel comms-panel empty">No crew loaded yet.</aside>
-        )}
+        <div className="side">
+          <CommsSplitter onWidth={setCommsWidth} />
+          {tab === 'board' ? (
+            <BoardPanel
+              board={state.board}
+              handoffs={state.handoffs}
+              hiring={state.hiring}
+              crew={team}
+              palette={palette}
+              tabs={tabs}
+            />
+          ) : tab === 'briefing' ? (
+            <BriefingPanel
+              briefing={state.briefing}
+              palette={palette}
+              tabs={tabs}
+              auto={state.autoBriefing}
+            />
+          ) : tab === 'config' && current?.agent.id === GUIDE_ID ? (
+            <GuideConfig snapshot={current} palette={palette} tabs={tabs} />
+          ) : tab === 'config' && current ? (
+            <ConfigPanel
+              key={current.agent.id}
+              snapshot={current}
+              crew={crew}
+              palette={palette}
+              tabs={tabs}
+              edits={configEdits}
+              setEdits={setConfigEdits}
+            />
+          ) : current ? (
+            <Comms
+              snapshot={current}
+              palette={palette}
+              tabs={tabs}
+              onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
+              onAnswer={answerFor(current.agent.id, current.permission?.id ?? '')}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              efforts={efforts}
+              setEfforts={setEfforts}
+              taskModels={taskModels}
+              setTaskModels={setTaskModels}
+              above={
+                current.agent.id === CEO_ID && state.project ? (
+                  <ProjectPlanCard project={state.project} />
+                ) : null
+              }
+            />
+          ) : (
+            <aside className="panel comms-panel empty">No crew loaded yet.</aside>
+          )}
+        </div>
       </main>
 
       <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />

@@ -303,12 +303,65 @@ textarea:focus {
 }
 
 .layout {
+  --layout-gap: clamp(12px, 0.8vw, 16px);
+  --crew-w: clamp(220px, 14vw, 300px);
   flex: 1;
   display: grid;
-  grid-template-columns: clamp(220px, 14vw, 300px) minmax(0, 1fr) clamp(380px, 27vw, 560px);
-  gap: clamp(12px, 0.8vw, 16px);
-  padding: clamp(12px, 0.8vw, 16px);
+  /* The right panel is as wide as Nate dragged it (--comms-w, set by App; CommsSplitter), but
+     never so wide that the map gets less than 420px; unset, it is the default. */
+  grid-template-columns:
+    var(--crew-w) minmax(0, 1fr)
+    min(
+      var(--comms-w, clamp(380px, 27vw, 560px)),
+      max(380px, calc(100% - var(--crew-w) - 420px - 2 * var(--layout-gap)))
+    );
+  gap: var(--layout-gap);
+  padding: var(--layout-gap);
   min-height: 0;
+}
+/* The right column: whichever panel the tabs show, with the resize handle in the gap to its
+   left. */
+.side {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.side > .panel {
+  flex: 1;
+  min-width: 0;
+}
+.splitter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--layout-gap));
+  width: var(--layout-gap);
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: 1px;
+}
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.resizing .splitter::after {
+  background: var(--accent);
+}
+.splitter:focus-visible {
+  outline: none;
+}
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 /* Panels */
@@ -779,10 +832,10 @@ textarea:focus {
 }
 .entry.task {
   align-self: flex-end;
-  max-width: min(85%, 68ch);
+  max-width: min(85%, 88ch);
 }
 .entry.text {
-  max-width: 68ch;
+  max-width: 88ch;
 }
 .entry.task .entry-meta {
   text-align: right;

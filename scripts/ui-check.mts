@@ -164,6 +164,61 @@ const anim = await page.evaluate(
 )
 check('reduced motion', anim === 'none', anim)
 
+// The right panel's edge drags wider, the map gives way, the width survives a reload, and a
+// double-click puts it back.
+const commsW = async (): Promise<number> =>
+  (await page.locator('.comms-panel').boundingBox())!.width
+const mapW = async (): Promise<number> => (await page.locator('.cam-panel').boundingBox())!.width
+const [comms0, map0] = [await commsW(), await mapW()]
+const grip = (await page.locator('.splitter').boundingBox())!
+const gx = grip.x + grip.width / 2
+const gy = grip.y + grip.height / 2
+await page.mouse.move(gx, gy)
+await page.mouse.down()
+await page.mouse.move(gx - 75, gy, { steps: 5 })
+await page.mouse.move(gx - 150, gy, { steps: 5 })
+await page.mouse.up()
+await page.waitForTimeout(200)
+const [comms1, map1] = [await commsW(), await mapW()]
+check(
+  'dragging the edge 150px left widens Comms by 150px',
+  Math.abs(comms1 - comms0 - 150) <= 3,
+  `${comms0} -> ${comms1}`
+)
+check('…and the map gives the room', Math.abs(map0 - map1 - 150) <= 3, `${map0} -> ${map1}`)
+await page.mouse.move(gx - 150, gy)
+await page.mouse.down()
+await page.mouse.move(0, gy, { steps: 10 })
+await page.mouse.up()
+await page.waitForTimeout(200)
+check('the map keeps at least 420px', (await mapW()) >= 419, String(await mapW()))
+await page.locator('.splitter').focus()
+const beforeKey = await commsW()
+await page.keyboard.press('ArrowRight')
+await page.waitForTimeout(100)
+check(
+  'the arrow keys on the edge resize it (and stay off the map)',
+  Math.abs(beforeKey - (await commsW()) - 24) <= 2 &&
+    !(await page.evaluate(() => !!document.activeElement?.closest('.cam-screen'))),
+  `${beforeKey} -> ${await commsW()}`
+)
+const kept = await commsW()
+await page.reload()
+await page.waitForSelector('.comms-panel')
+await page.waitForTimeout(300)
+check(
+  'the width survives a reload',
+  Math.abs((await commsW()) - kept) <= 2,
+  `${kept} -> ${await commsW()}`
+)
+await page.locator('.splitter').dblclick()
+await page.waitForTimeout(200)
+check(
+  'a double-click puts it back',
+  Math.abs((await commsW()) - comms0) <= 2,
+  String(await commsW())
+)
+
 await app.close()
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed')
 process.exit(failed ? 1 : 0)
