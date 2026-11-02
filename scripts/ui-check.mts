@@ -8,6 +8,8 @@ import { mkdirSync, realpathSync } from 'node:fs'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
 const wanted = process.env.USERDATA ?? join(tmpdir(), 'crew-ui-check', 'userData')
+// Fresh each run: a colour saved by the last run would make the same click a no-op below.
+rmSync(wanted, { recursive: true, force: true })
 mkdirSync(wanted, { recursive: true })
 // Real path, so a symlinked temp dir (/var -> /private/var on macOS) still matches below.
 const userData = realpathSync(wanted)
