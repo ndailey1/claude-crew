@@ -17,6 +17,7 @@ import type {
   HandoffSpec,
   ImportMode,
   OrgProposal,
+  NewAttachment,
   CrewEvent,
   NewAgentInput,
   NewProjectInput,
@@ -52,6 +53,26 @@ function isAppUrl(url: string | undefined): boolean {
 
 function openExternal(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+// The composer's files as the page sent them: a name, a type, base64 data and maybe a path.
+function cleanAttachments(raw: unknown): NewAttachment[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new Error('Files must be a list')
+  return raw.map((a: Partial<NewAttachment>) => {
+    if (
+      typeof a?.name !== 'string' ||
+      typeof a.data !== 'string' ||
+      typeof a.mediaType !== 'string'
+    )
+      throw new Error('A file is missing its name, type or contents')
+    return {
+      name: a.name,
+      mediaType: a.mediaType,
+      data: a.data,
+      ...(typeof a.path === 'string' && a.path && { path: a.path })
+    }
+  })
 }
 
 // Like ipcMain.handle, but refuses calls from any frame that isn't the app's renderer.
@@ -139,8 +160,15 @@ function registerIpc(): void {
   handle('crew:snapshot', () => crew.snapshot())
   handle(
     'crew:run',
-    (_, id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec, model?: string) =>
-      crew.run(id, prompt, effort, handoff, model)
+    (
+      _,
+      id: string,
+      prompt: string,
+      effort?: Effort,
+      handoff?: HandoffSpec,
+      model?: string,
+      attachments?: unknown
+    ) => crew.run(id, prompt, effort, handoff, model, cleanAttachments(attachments))
   )
   handle('crew:answer', (_, id: string, requestId: string, answers: unknown) => {
     const clean: Record<string, string> = {}

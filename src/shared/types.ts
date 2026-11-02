@@ -114,6 +114,8 @@ export type LogEntry =
       from?: string
       // Handed out by the CEO on the Owner's behalf.
       delegated?: boolean
+      // The names of the files attached from the composer.
+      attachments?: string[]
     }
   | { kind: 'text'; ts: number; text: string }
   | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
@@ -407,7 +409,7 @@ export interface CrewSnapshot {
   // Set for a crew started with New project.
   project: ProjectState | null
   hiring: HiringState
-  // Which Claude program sessions run on: the installed one, or GTS Crew's own copy and why.
+  // Which Claude program sessions run on: the installed one, or Claude Crew's own copy and why.
   claude: { installed: string | null; reason: string | null }
 }
 
@@ -665,3 +667,66 @@ export interface TourState {
 export type AccountCheck =
   | { ok: true; plan: string | null }
   | { ok: false; reason: 'signin' | 'apikey' | 'start'; detail?: string }
+
+// ---- Files attached from the composer ----
+
+// A file dropped, pasted or picked in the composer: an image, a PDF or a text file. The
+// renderer sends it as base64 (NewAttachment); the main process checks it against the policy,
+// keeps a copy in Claude Crew's own data folder (Attachment) and sends it to the manager with the
+// prompt, as content blocks of the same user message.
+export interface NewAttachment {
+  name: string
+  // Where the file lives on disk when the browser knows (a drop or a pick), for the policy
+  // check; absent for a pasted image.
+  path?: string
+  mediaType: string
+  data: string
+}
+export interface Attachment {
+  name: string
+  mediaType: string
+  size: number
+  file: string
+}
+export const ATTACHMENT_LIMITS = {
+  count: 10,
+  image: 5 * 1024 * 1024,
+  pdf: 10 * 1024 * 1024,
+  text: 200 * 1024
+}
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const TEXT_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  json: 'application/json',
+  log: 'text/plain',
+  py: 'text/x-python',
+  ts: 'text/plain',
+  tsx: 'text/plain',
+  js: 'text/plain',
+  html: 'text/html',
+  xml: 'text/xml',
+  yaml: 'text/yaml',
+  yml: 'text/yaml'
+}
+// What the composer accepts, as the type it is sent with: images, PDFs and text files, by the
+// browser's type or by the name when the browser gives none. Null for anything else.
+export function attachmentType(name: string, mediaType: string): string | null {
+  if (IMAGE_TYPES.includes(mediaType) || mediaType === 'application/pdf') return mediaType
+  if (mediaType.startsWith('text/') || mediaType === 'application/json') return mediaType
+  const ext = name.toLowerCase().split('.').pop() ?? ''
+  return TEXT_BY_EXT[ext] ?? null
+}
+export const attachmentLimit = (mediaType: string): number =>
+  IMAGE_TYPES.includes(mediaType)
+    ? ATTACHMENT_LIMITS.image
+    : mediaType === 'application/pdf'
+      ? ATTACHMENT_LIMITS.pdf
+      : ATTACHMENT_LIMITS.text

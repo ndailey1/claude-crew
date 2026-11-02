@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
@@ -54,7 +54,14 @@ import {
   worktreeStatus
 } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
-import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
+import {
+  EMPTY_CAPS,
+  attachmentProblem,
+  cleanCaps,
+  cleanHandoffs,
+  cleanRules,
+  describeRule
+} from './policy'
 import {
   commitAll,
   findOrphans,
@@ -107,7 +114,12 @@ import {
   type ProjectState,
   type PermissionDecision,
   type RateLimit,
-  type TeamId
+  type TeamId,
+  ATTACHMENT_LIMITS,
+  attachmentLimit,
+  attachmentType,
+  type Attachment,
+  type NewAttachment
 } from '../shared/types'
 
 // Approval rules, caps and standing hand-offs live next to the settings in crew.json, but are
@@ -901,9 +913,10 @@ export class Crew {
     prompt: string,
     effort?: Effort,
     handoff?: HandoffSpec | null,
-    model?: string
+    model?: string,
+    attachments: NewAttachment[] = []
   ): Promise<number> {
-    if (!prompt.trim()) throw new Error('Empty request')
+    if (!prompt.trim() && !attachments.length) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
     if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
     if (model !== undefined && !/^[\w.:-]{1,64}$/.test(model)) throw new Error('Unknown model')
@@ -929,20 +942,24 @@ export class Crew {
         effort: GUIDE_EFFORT,
         source: 'owner'
       })
+    const stored = this.storeAttachments(attachments)
+    const text = prompt.trim() || 'See the attached file(s).'
     if (isCeo(agent))
       return this.session(id).enqueue({
-        prompt: prompt.trim(),
+        prompt: text,
         effort: effort ?? 'low',
         model,
         source: 'owner',
-        request: randomUUID()
+        request: randomUUID(),
+        ...(stored.length && { attachments: stored })
       })
     const pos = this.session(id).enqueue({
-      prompt: prompt.trim(),
+      prompt: text,
       effort,
       model,
       source: 'owner',
-      handoff: spec
+      handoff: spec,
+      ...(stored.length && { attachments: stored })
     })
     if (this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -950,6 +967,31 @@ export class Crew {
         `The Owner asked ${agent.name} directly: "${clip(prompt.trim(), 300)}"${pos ? ' (queued)' : ''}.`
       )
     return pos
+  }
+
+  // The composer's files: checked against the policy (no secrets), of an accepted type and size, and kept in Claude Crew's own data folder for the
+  // task. A refusal names the file and the reason.
+  private storeAttachments(list: NewAttachment[]): Attachment[] {
+    if (list.length > ATTACHMENT_LIMITS.count)
+      throw new Error(`At most ${ATTACHMENT_LIMITS.count} files per request`)
+    const dir = join(app.getPath('userData'), 'attachments')
+    if (list.length) mkdirSync(dir, { recursive: true })
+    return list.map((a) => {
+      const name = basename(a.name).slice(0, 200) || 'file'
+      const problem = attachmentProblem(name, a.path || undefined)
+      if (problem) throw new Error(problem)
+      const mediaType = attachmentType(name, a.mediaType)
+      if (!mediaType) throw new Error(`${name}: Claude Crew attaches images, PDFs and text files only`)
+      const bytes = Buffer.from(a.data, 'base64')
+      const limit = attachmentLimit(mediaType)
+      if (bytes.length > limit)
+        throw new Error(
+          `${name} is too big (${Math.round(bytes.length / 1024)} KB; the limit is ${Math.round(limit / 1024)} KB)`
+        )
+      const file = join(dir, `${randomUUID()}-${name.replace(/[^\w.-]+/g, '_')}`)
+      writeFileSync(file, bytes)
+      return { name, mediaType, size: bytes.length, file }
+    })
   }
 
   // ---- The CEO's delegation ----

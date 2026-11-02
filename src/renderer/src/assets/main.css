@@ -2775,3 +2775,36 @@ textarea:focus {
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Files attached from the composer: a drop target, chips, and the + and mic buttons. */
+.composer.dropping {
+  outline: 2px dashed var(--border);
+  outline-offset: -4px;
+}
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.attachment button {
+  padding: 0 4px;
+  line-height: 1;
+}
+.composer-tools {
+  display: flex;
+  gap: 6px;
+  margin-right: auto;
+}
+.composer-tools button {
+  min-width: 28px;
+}

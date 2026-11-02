@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { claudeBinary } from './claudeBinary'
 import type {
   AgentDefinition,
   McpServerConfig,
   PermissionResult,
-  SDKMessage
+  SDKMessage,
+  SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
+import { IMAGE_TYPES, type Attachment } from '../shared/types'
 import type {
   AgentEvent,
   AgentInfo,
@@ -90,6 +92,8 @@ export interface QueuedTask {
   grant?: { toolName: string; key: string }
   // Interrupted by an app restart; resumed with a note to continue.
   resumed?: boolean
+  // Files from the composer, sent with the prompt as content blocks of the same message.
+  attachments?: Attachment[]
 }
 
 // What survives an app restart.
@@ -223,6 +227,42 @@ function summarizeToolInput(input: Record<string, unknown>): string {
 }
 
 const usd = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
+
+// The prompt with the composer's files in front of it, as one user message of content blocks:
+// images and PDFs as they are, text files inlined with their names. A streamed prompt of one
+// message: the session ends with its result as a string prompt does.
+async function* withAttachments(
+  text: string,
+  attachments: Attachment[]
+): AsyncIterable<SDKUserMessage> {
+  type Block = Exclude<SDKUserMessage['message']['content'], string>[number]
+  const content: Block[] = []
+  for (const a of attachments) {
+    const data = readFileSync(a.file)
+    if (IMAGE_TYPES.includes(a.mediaType))
+      content.push({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: a.mediaType as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
+          data: data.toString('base64')
+        }
+      })
+    else if (a.mediaType === 'application/pdf')
+      content.push({
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: data.toString('base64') },
+        title: a.name
+      })
+    else
+      content.push({
+        type: 'text',
+        text: `Attached file ${a.name}:\n\n${data.toString('utf8')}`
+      })
+  }
+  content.push({ type: 'text', text })
+  yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }
+}
 
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
@@ -465,6 +505,7 @@ export class AgentSession {
         : (caps.taskUsd ?? dayLeft)
     const dayBound = dayLeft !== null && (caps.taskUsd === null || dayLeft < caps.taskUsd)
     const prompt = task.resumed ? RESUME_NOTE + task.prompt : task.prompt
+    const input = task.attachments?.length ? withAttachments(prompt, task.attachments) : prompt
 
     this.abort = new AbortController()
     this.current = task
@@ -496,7 +537,8 @@ export class AgentSession {
         text: task.resumed ? `${shown}\n\n(Resumed after a restart.)` : shown,
         effort: task.effort,
         ...(task.from && { from: task.from }),
-        ...(task.source === 'delegated' && { delegated: true })
+        ...(task.source === 'delegated' && { delegated: true }),
+        ...(task.attachments?.length && { attachments: task.attachments.map((a) => a.name) })
       })
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const coord = this.coord
@@ -510,7 +552,7 @@ export class AgentSession {
       // Each attempt gets its own crew MCP server instance.
       const start = async (resume: string | undefined): Promise<ReturnType<typeof query>> =>
         query({
-          prompt,
+          prompt: input,
           options: {
             ...claudeBinary(),
             cwd: this.config.workdir,

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type {
   AgentPolicy,
   AgentSettings,
@@ -9,6 +9,7 @@ import type {
   CrewEvent,
   NewAgentInput,
   NewProjectInput,
+  NewAttachment,
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
@@ -22,8 +23,17 @@ const api = {
     prompt: string,
     effort?: Effort,
     handoff?: HandoffSpec | null,
-    model?: string
-  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model),
+    model?: string,
+    attachments?: NewAttachment[]
+  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, attachments),
+  // Where a dropped or picked file lives on disk (for the policy check); '' when unknown.
+  attachmentPath: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
+  },
   answer: (id: string, requestId: string, answers: Record<string, string>) =>
     ipcRenderer.invoke('crew:answer', id, requestId, answers),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),

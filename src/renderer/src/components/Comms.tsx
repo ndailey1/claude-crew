@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CEO_ID,
   EFFORTS,
@@ -8,8 +8,12 @@ import {
   type GitStatus,
   type HandoffSpec,
   type ModelOption,
+  type NewAttachment,
   type PermissionDecision,
-  type RuleSuggestion
+  type RuleSuggestion,
+  ATTACHMENT_LIMITS,
+  attachmentLimit,
+  attachmentType
 } from '../../../shared/types'
 import { GUIDE_STARTERS } from '../../../shared/guide'
 import { loadModels } from '../models'
@@ -71,6 +75,44 @@ export function Comms({
   const [details, setDetails] = useState(false)
   // A request on its way to the main process: a second Enter must not send it twice.
   const [sending, setSending] = useState(false)
+  // Files dropped, pasted or picked for the next request, per agent.
+  const [files, setFiles] = useState<Record<string, NewAttachment[]>>({})
+  const attached = files[agent.id] ?? []
+  const [dropping, setDropping] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const textBox = useRef<HTMLTextAreaElement>(null)
+  const addFiles = async (list: Iterable<File>): Promise<void> => {
+    const id = agent.id
+    const next = [...(files[id] ?? [])]
+    for (const file of list) {
+      const mediaType = attachmentType(file.name, file.type)
+      if (!mediaType) {
+        setFailure({ id, text: `${file.name}: Claude Crew attaches images, PDFs and text files only` })
+        continue
+      }
+      const limit = attachmentLimit(mediaType)
+      if (file.size > limit) {
+        setFailure({
+          id,
+          text: `${file.name} is too big (${Math.round(file.size / 1024)} KB; the limit is ${Math.round(limit / 1024)} KB)`
+        })
+        continue
+      }
+      if (next.length >= ATTACHMENT_LIMITS.count) {
+        setFailure({ id, text: `At most ${ATTACHMENT_LIMITS.count} files per request` })
+        break
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      const path = window.api.attachmentPath(file)
+      next.push({ name: file.name, mediaType, data: btoa(bin), ...(path && { path }) })
+    }
+    setFiles((f) => ({ ...f, [id]: next }))
+  }
+  const removeFile = (i: number): void =>
+    setFiles((f) => ({ ...f, [agent.id]: (f[agent.id] ?? []).filter((_, j) => j !== i) }))
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -128,15 +170,26 @@ export function Comms({
 
   const submit = async (text?: string): Promise<void> => {
     const prompt = (text ?? draft).trim()
-    if (!prompt || sending) return
+    const sendFiles = text === undefined ? attached : []
+    if ((!prompt && !sendFiles.length) || sending) return
     setSending(true)
     try {
       if (
         await attempt(() =>
-          window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
+          window.api.run(
+            agent.id,
+            prompt,
+            effort || undefined,
+            handoff,
+            taskModel || undefined,
+            sendFiles.length ? sendFiles : undefined
+          )
         )
       ) {
-        if (text === undefined) setDrafts((d) => ({ ...d, [agent.id]: '' }))
+        if (text === undefined) {
+          setDrafts((d) => ({ ...d, [agent.id]: '' }))
+          setFiles((f) => ({ ...f, [agent.id]: [] }))
+        }
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
       }
     } finally {
@@ -299,13 +352,37 @@ export function Comms({
       )}
 
       <form
-        className="composer"
+        className={`composer${dropping ? ' dropping' : ''}`}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
+        onDragOver={(e) => {
+          if (guide) return
+          e.preventDefault()
+          setDropping(true)
+        }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(e) => {
+          if (guide) return
+          e.preventDefault()
+          setDropping(false)
+          void addFiles(Array.from(e.dataTransfer.files))
+        }}
       >
         {error && <div className="composer-error">{error}</div>}
+        {attached.length > 0 && (
+          <div className="attachments">
+            {attached.map((a, i) => (
+              <span key={`${a.name}-${i}`} className="attachment" title={a.mediaType}>
+                📎 {a.name}
+                <button type="button" aria-label={`Remove ${a.name}`} onClick={() => removeFile(i)}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {guide && (
           <div className="guide-starters">
             {GUIDE_STARTERS.map((q) => (
@@ -316,8 +393,17 @@ export function Comms({
           </div>
         )}
         <textarea
+          ref={textBox}
           value={draft}
           onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
+          onPaste={(e) => {
+            // A pasted screenshot or file attaches; pasted text types as usual.
+            const pasted = [...e.clipboardData.files]
+            if (!guide && pasted.length) {
+              e.preventDefault()
+              void addFiles(pasted)
+            }
+          }}
           onKeyDown={(e) => {
             // Enter sends; Shift+Enter starts a new line. A held-down key sends nothing more.
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -346,6 +432,39 @@ export function Comms({
           />
         )}
         <div className="composer-actions">
+          {!guide && (
+            <div className="composer-tools">
+              <button
+                type="button"
+                className="attach"
+                title="Attach an image, PDF or text file (or drop or paste one here)"
+                aria-label="Attach a file"
+                onClick={() => fileInput.current?.click()}
+              >
+                +
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                hidden
+                accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.log,.py,.ts,.tsx,.js,.html,.xml,.yaml,.yml"
+                onChange={(e) => {
+                  void addFiles(Array.from(e.target.files ?? []))
+                  e.target.value = ''
+                }}
+              />
+              <button
+                type="button"
+                className="mic"
+                title="Dictate: with the cursor in the box, press the microphone key on your keyboard (or Edit › Start Dictation). The words land here."
+                aria-label="Dictate"
+                onClick={() => textBox.current?.focus()}
+              >
+                🎤
+              </button>
+            </div>
+          )}
           {!guide && choices.length > 0 && (
             <label
               className="effort-pick"
@@ -396,7 +515,11 @@ export function Comms({
               Stop
             </button>
           )}
-          <button type="submit" className="primary" disabled={!draft.trim() || sending}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={(!draft.trim() && !attached.length) || sending}
+          >
             {busy ? 'Queue' : guide ? 'Ask' : ceo ? 'Send' : 'Send task'}
           </button>
         </div>
