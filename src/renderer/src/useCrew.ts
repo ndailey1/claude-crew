@@ -28,7 +28,7 @@ export interface CrewState {
   crews: CrewList
   autoBriefing: boolean
   project: ProjectState | null
-  hiring: HiringState,
+  hiring: HiringState
   claude: CrewSnapshot['claude']
   loaded: boolean
 }

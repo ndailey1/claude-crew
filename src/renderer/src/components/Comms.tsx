@@ -100,7 +100,10 @@ export function Comms({
     for (const file of list) {
       const mediaType = attachmentType(file.name, file.type)
       if (!mediaType) {
-        setFailure({ id, text: `${file.name}: Claude Crew attaches images, PDFs and text files only` })
+        setFailure({
+          id,
+          text: `${file.name}: Claude Crew attaches images, PDFs and text files only`
+        })
         continue
       }
       const limit = attachmentLimit(mediaType)
