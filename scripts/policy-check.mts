@@ -1,4 +1,5 @@
-// Standing approval rules: what they allow and, more importantly, what they don't.
+// Standing approval rules: what they allow and, more importantly, what they don't, and what
+// "Always allow" suggests (no suggestion rather than a wide one).
 // Pure logic, no app or API calls: npx tsx scripts/policy-check.mts
 import { matchRule, suggestRule } from '../src/main/policy'
 import type { ApprovalRule } from '../src/shared/types'
@@ -27,6 +28,10 @@ check('npm test', 'Bash', { command: 'npm test' }, true)
 check('npm test -- --watch=false', 'Bash', { command: 'npm test -- --watch=false' }, true)
 check('npm test 2>&1', 'Bash', { command: 'npm test 2>&1' }, true)
 check('cd sub && npm test', 'Bash', { command: 'cd sub && npm test' }, true)
+check('cd out of the folder && npm test', 'Bash', { command: 'cd /elsewhere && npm test' }, false)
+check('cd .. && npm test', 'Bash', { command: 'cd .. && npm test' }, false)
+check('cd sub/../.. && npm test', 'Bash', { command: 'cd sub/../.. && npm test' }, false)
+check('cd ~ && npm test', 'Bash', { command: 'cd ~ && npm test' }, false)
 check('npm test && git status', 'Bash', { command: 'npm test && git status' }, true)
 check('npm testing (not a word match)', 'Bash', { command: 'npm testing' }, false)
 check('npm test && rm -rf /', 'Bash', { command: 'npm test && rm -rf /' }, false)
@@ -51,15 +56,59 @@ check('WebFetch example.com.evil.io', 'WebFetch', { url: 'https://example.com.ev
 check('WebSearch any', 'WebSearch', { query: 'x' }, true)
 check('Glob (no rule)', 'Glob', { pattern: '*' }, false)
 
+// A blank Bash rule can't be saved any more; one written by hand matches nothing.
 const anyBash: ApprovalRule[] = [{ id: 'a', tool: 'Bash', match: '' }]
-const any = !!matchRule(anyBash, 'Bash', { command: 'echo $(date) > f' }, wd)
-if (!any) failed++
-console.log(`${any ? 'PASS' : 'FAIL'}  allow  empty Bash rule allows any command`)
+const any = !!matchRule(anyBash, 'Bash', { command: 'echo hi' }, wd)
+if (any) failed++
+console.log(`${!any ? 'PASS' : 'FAIL'}  ask    empty Bash rule allows nothing`)
+
+// A path argument that leaves the folder takes the command somewhere else: no rule covers it.
+check('npm test sub/x.ts', 'Bash', { command: 'npm test sub/x.ts' }, true)
+check('npm test ./sub', 'Bash', { command: 'npm test ./sub' }, true)
+check('npm test --reporter=json', 'Bash', { command: 'npm test --reporter=json' }, true)
+check('git status origin/main..HEAD', 'Bash', { command: 'git status origin/main..HEAD' }, true)
+check('npm test --basetemp=/Users/x', 'Bash', { command: 'npm test --basetemp=/Users/x' }, false)
+check('npm test --output=~/.zshrc', 'Bash', { command: 'npm test --output=~/.zshrc' }, false)
+check('npm test /dev/null', 'Bash', { command: 'npm test /dev/null' }, false)
+check('npm test ../x', 'Bash', { command: 'npm test ../x' }, false)
+check('npm test sub/../../x', 'Bash', { command: 'npm test sub/../../x' }, false)
+check('npm test $HOME/x', 'Bash', { command: 'npm test $HOME/x' }, false)
+
+// A read rule names a folder; the file or folder read is resolved first, so ".." can't leave it.
+const reads: ApprovalRule[] = [{ id: 'r', tool: 'Read', match: '/work/data/' }]
+const read = (label: string, tool: string, input: Record<string, unknown>, want: boolean): void => {
+  const got = !!matchRule(
+    [...reads, { id: 'g', tool: 'Grep', match: '/work/data/' }],
+    tool,
+    input,
+    wd
+  )
+  if (got !== want) failed++
+  console.log(`${got === want ? 'PASS' : 'FAIL'}  ${want ? 'allow' : 'ask  '}  ${label}`)
+}
+read('Read /work/data/a.json', 'Read', { file_path: '/work/data/a.json' }, true)
+read('Read /work/data/../secret', 'Read', { file_path: '/work/data/../secret' }, false)
+read('Read /work/data2/x', 'Read', { file_path: '/work/data2/x' }, false)
+read('Grep path=/work/data', 'Grep', { pattern: 'x', path: '/work/data' }, true)
+read('Grep path=/work/data/sub', 'Grep', { pattern: 'x', path: '/work/data/sub' }, true)
+read('Grep pattern=/work/data/x (no path)', 'Grep', { pattern: '/work/data/x' }, false)
+read('Grep path=/work/data/../..', 'Grep', { pattern: 'x', path: '/work/data/../..' }, false)
 
 const sug = [
   suggestRule('Bash', { command: 'npm test -- --coverage' }, wd),
   suggestRule('Bash', { command: 'cd x && pytest tests/a.py' }, wd),
   suggestRule('Bash', { command: 'git status' }, wd),
+  suggestRule('Bash', { command: 'python3 scripts/golden_score.py abc' }, wd),
+  suggestRule('Bash', { command: 'python3 -m pytest tests/x.py -q' }, wd),
+  suggestRule('Bash', { command: 'python3 -u scripts/x.py' }, wd),
+  suggestRule('Bash', { command: 'FOO=1 python3 scripts/x.py --apply-not' }, wd),
+  suggestRule('Bash', { command: './scripts/x.sh arg' }, wd),
+  suggestRule('Bash', { command: 'gh pr view 12' }, wd),
+  suggestRule('Bash', { command: 'npx tsx scripts/a.mts' }, wd),
+  suggestRule('Bash', { command: 'python3 -c "print(1)"' }, wd),
+  suggestRule('Bash', { command: 'bash' }, wd),
+  suggestRule('Bash', { command: 'gh pr merge 3' }, wd),
+  suggestRule('Bash', { command: 'echo $(date)' }, wd),
   suggestRule('Write', { file_path: `${wd}/src/ui/a.tsx` }, wd),
   suggestRule('Edit', { file_path: `${wd}/a.md` }, wd),
   suggestRule('WebFetch', { url: 'https://docs.python.org/3/' }, wd)
@@ -68,14 +117,26 @@ const want = [
   'Bash:npm test',
   'Bash:pytest',
   'Bash:git status',
+  'Bash:python3 scripts/golden_score.py',
+  'Bash:python3 -m pytest',
+  'Bash:python3 -u scripts/x.py',
+  'Bash:FOO=1 python3 scripts/x.py',
+  'Bash:./scripts/x.sh',
+  'Bash:gh pr view',
+  'Bash:npx tsx scripts/a.mts',
+  'none',
+  'none',
+  'Bash:gh pr merge',
+  'none',
   'Edit:src/ui/**',
   'Edit:**',
   'WebFetch:docs.python.org'
 ]
 sug.forEach((s, i) => {
-  const ok = `${s.tool}:${s.match}` === want[i]
+  const got = s ? `${s.tool}:${s.match}` : 'none'
+  const ok = got === want[i]
   if (!ok) failed++
-  console.log(`${ok ? 'PASS' : 'FAIL'}  suggest ${s.tool}:${s.match} (want ${want[i]})`)
+  console.log(`${ok ? 'PASS' : 'FAIL'}  suggest ${got} (want ${want[i]})`)
 })
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)
