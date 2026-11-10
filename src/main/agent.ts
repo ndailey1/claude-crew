@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { claudeBinary } from './claudeBinary'
 import type {
@@ -156,7 +156,8 @@ export interface SessionHooks {
   // the agent removed).
   dropped(tasks: QueuedTask[], why: string): void
   // A request denied because the Owner is away.
-  denied(toolName: string, summary: string, agentName: string): void
+  // A request denied because the Owner is away; `key` is what its "Approve now" grant must match.
+  denied(toolName: string, summary: string, agentName: string, key: string): void
   budgetStop(text: string): void
   // The plan's usage limit was reached (status 'rejected') or is fine again.
   rateLimit(info: RateLimit): void
@@ -255,6 +256,24 @@ function summarizeToolInput(input: Record<string, unknown>): string {
     if (typeof input[key] === 'string') return input[key] as string
   }
   return JSON.stringify(input)
+}
+
+// What a one-shot grant after away mode must match: the exact action, as a hash. For a
+// Write or Edit that is the path and the text it writes, so an approved write can't land
+// different content with no card; for anything else the summary (a Bash command in full).
+function grantKey(toolName: string, input: Record<string, unknown>): string {
+  const body = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(toolName)
+    ? [
+        input.file_path,
+        input.notebook_path,
+        input.content,
+        input.old_string,
+        input.new_string,
+        input.edits,
+        input.new_source
+      ]
+    : [summarizeToolInput(input)]
+  return createHash('sha1').update(JSON.stringify(body)).digest('hex')
 }
 
 const usd = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
@@ -628,6 +647,17 @@ export class AgentSession {
                   {
                     hooks: [
                       async (input) => {
+                        // Only a call that was allowed and ran gets here, so this is where an
+                        // edit counts as a touch on the board (a refused one holds nothing).
+                        if (
+                          input.hook_event_name === 'PostToolUse' &&
+                          input.tool_input &&
+                          typeof input.tool_input === 'object'
+                        )
+                          coord.observe(
+                            input.tool_name,
+                            input.tool_input as Record<string, unknown>
+                          )
                         // A subagent's tool call: leave the notes for the manager to read.
                         if (input.agent_id) return {}
                         const note = coord.drainNotes()
@@ -959,7 +989,7 @@ export class AgentSession {
       }
       return this.requestPermission(toolName, input, signal, agentID)
     }
-    const key = summarizeToolInput(input)
+    const key = grantKey(toolName, input)
     const grant = this.grants.findIndex((g) => g.toolName === toolName && g.key === key)
     if (grant >= 0) {
       this.grants.splice(grant, 1)
@@ -995,7 +1025,7 @@ export class AgentSession {
     this.push({ kind: 'permission', ts: Date.now(), toolName, decision: 'deny', by: 'Owner away' })
     // A question has no action to "approve now" later: the agent picks an option itself.
     if (toolName !== 'AskUserQuestion')
-      this.hooks?.denied(toolName, summarizeToolInput(input), asker)
+      this.hooks?.denied(toolName, summarizeToolInput(input), asker, grantKey(toolName, input))
   }
 
   private requestPermission(
@@ -1181,7 +1211,6 @@ export class AgentSession {
             const input = (block.input ?? {}) as Record<string, unknown>
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
-            this.coord?.observe(block.name, input)
             if (block.name === 'Bash') this.bashCalls.add(block.id)
             if (SPAWN_TOOLS.has(block.name)) this.spawnSub(block.id, input)
             this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
@@ -1413,7 +1442,6 @@ export class AgentSession {
         this.updateSub(parentId, { status: 'thinking', tool: null, activity: 'Thinking…' })
       } else if (block.type === 'tool_use' && block.name) {
         const input = (block.input ?? {}) as Record<string, unknown>
-        this.coord?.observe(block.name, input)
         const summary = summarizeToolInput(input)
         this.updateSub(parentId, {
           status: 'running_tool',

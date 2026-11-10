@@ -595,6 +595,8 @@ export type AwayItem =
       agentName: string
       toolName: string
       summary: string
+      // What the one-shot grant from Approve now must match (the summary in older digests).
+      key?: string
       approved: boolean
     }
   | { kind: 'budget'; id: string; ts: number; agentId: string; agentName: string; text: string }

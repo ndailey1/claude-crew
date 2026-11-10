@@ -1683,7 +1683,9 @@ export class Crew {
         'The Owner has now approved it. Do that step now, finish whatever depended on it, and summarize.',
       source: 'approved',
       from: 'Owner (approved after away mode)',
-      grant: { toolName: item.toolName, key: item.summary }
+      // It continues the conversation it was denied in, so the agent remembers what it was doing.
+      followUp: true,
+      grant: { toolName: item.toolName, key: item.key ?? item.summary }
     })
     const mark = (list: AwayItem[]): AwayItem[] =>
       list.map((i) => (i.id === itemId ? { ...i, approved: true } : i))
@@ -2084,7 +2086,7 @@ export class Crew {
           changed: () => this.scheduleSave(),
           taskEnded: (task, outcome, dropped) => this.taskEnded(id, task, outcome, dropped),
           dropped: (tasks, why) => this.droppedTasks(id, tasks, why),
-          denied: (toolName, summary, agentName) =>
+          denied: (toolName, summary, agentName, key) =>
             this.addAwayItem({
               kind: 'denied',
               id: randomUUID(),
@@ -2093,6 +2095,7 @@ export class Crew {
               agentName,
               toolName,
               summary: clip(summary, 2000),
+              key,
               approved: false
             }),
           budgetStop: (text) =>
