@@ -307,7 +307,7 @@ textarea:focus {
   --crew-w: clamp(220px, 14vw, 300px);
   flex: 1;
   display: grid;
-  /* The right panel is as wide as Nate dragged it (--comms-w, set by App; CommsSplitter), but
+  /* The right panel is as wide as the Owner dragged it (--comms-w, set by App; CommsSplitter), but
      never so wide that the map gets less than 420px; unset, it is the default. */
   grid-template-columns:
     var(--crew-w) minmax(0, 1fr)
@@ -455,6 +455,13 @@ textarea:focus {
   --status: var(--ok);
 }
 .status-failed {
+  --status: var(--bad);
+}
+.status-waiting_slot,
+.status-paused {
+  --status: var(--warn);
+}
+.status-budget {
   --status: var(--bad);
 }
 
@@ -1019,6 +1026,16 @@ textarea:focus {
   align-items: center;
   margin-bottom: 8px;
 }
+/* The top bar's "at once" picker (run slots). */
+.slots-chip {
+  -webkit-app-region: no-drag;
+  gap: 6px;
+}
+.slots-chip select {
+  font: inherit;
+  padding: 0 2px;
+}
+
 .approval-badge {
   background: var(--warn);
   color: var(--accent-ink);

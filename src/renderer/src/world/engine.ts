@@ -1,6 +1,7 @@
 import {
   CEO_ID,
   GUIDE_ID,
+  PAUSED_BUDGET,
   type AgentInfo,
   type OfficeLayout,
   type RoomSpec,
@@ -34,6 +35,11 @@ export type ActionKind =
   | 'meeting'
   | 'game'
   | 'visit'
+  // A held queue (restart, plan, rollout step, usage limit), out of budget, or waiting for a
+  // run slot: each sits at its desk with its own bubble.
+  | 'paused'
+  | 'budget'
+  | 'slot'
 
 export interface WorldAction {
   kind: ActionKind
@@ -163,8 +169,26 @@ const BUSY_STATUS = ['running_tool', 'thinking', 'waiting_approval']
 const CALM_FRAME_MS = 50
 const BUILD_PANEL_CSS = 270
 const GAMES: GameId[] = ['pong', 'tetris', 'asteroids', 'pool']
-const URGENT: ActionKind[] = ['approval', 'done', 'failed', 'idle', 'meeting', 'game', 'visit']
-const OFF_DUTY: ActionKind[] = ['idle', 'done', 'failed']
+const URGENT: ActionKind[] = [
+  'approval',
+  'done',
+  'failed',
+  'idle',
+  'meeting',
+  'game',
+  'visit',
+  'paused',
+  'budget',
+  'slot'
+]
+// A failed manager stays put with its red "?" until its next task, instead of hanging out.
+const OFF_DUTY: ActionKind[] = ['idle', 'done']
+// Who sits at the desk, and the bubble it shows.
+const AT_DESK: Partial<Record<ActionKind, Emote>> = {
+  paused: '‖',
+  budget: '$',
+  slot: '⌛'
+}
 const OFF_DUTY_STATUS = ['idle', 'done', 'failed']
 const DELTA: Record<Dir, [number, number]> = {
   up: [0, -1],
@@ -477,6 +501,12 @@ export class WorldEngine {
 
   inviteOf(id: string): GameId | null {
     return this.chars.get(id)?.invite ?? null
+  }
+
+  // What a character is doing on the map and the bubble it shows (for the checks).
+  stateOf(id: string): { action: ActionKind; emote: Emote | null } | null {
+    const c = this.chars.get(id)
+    return c ? { action: c.action.kind, emote: this.emoteOf(c) } : null
   }
 
   // What the Owner is facing right now (play mode only).
@@ -830,6 +860,9 @@ export class WorldEngine {
     const visit =
       info.status === 'waiting_approval' ? null : this.currentVisit(c, performance.now())
     if (visit) return { kind: 'visit', tool: visit.why, summary: this.chars.get(visit.to)!.name }
+    if (info.status === 'waiting_slot') return { kind: 'slot' }
+    if (!info.running && info.paused)
+      return { kind: info.paused === PAUSED_BUDGET ? 'budget' : 'paused' }
     switch (info.status) {
       case 'waiting_approval':
         return { kind: 'approval', tool: info.tool?.name, summary: info.tool?.summary }
@@ -868,6 +901,14 @@ export class WorldEngine {
         this.nearbyFree(c, { x: target.nx, y: target.ny, dir: 'down', tag: '' })
     } else if (staff && action.kind !== 'approval') {
       slot = this.deskSlot(c) ?? this.pickSlot(c, o.slots(room, 'think'))
+    } else if (AT_DESK[action.kind]) {
+      c.emote = AT_DESK[action.kind]!
+      slot = ceo ? this.ceoSpot(c) : (this.deskSlot(c) ?? this.pickSlot(c, o.slots(room, 'think')))
+    } else if (action.kind === 'failed' && !ceo && c.info.kind !== 'staff') {
+      // Its station's rack smokes (drawn with the character) until the next task.
+      c.emote = 'fail'
+      const racks = o.slots(room, 'bash')
+      slot = racks.length ? this.pickSlot(c, racks) : this.deskSlot(c)
     } else if (ceo && action.kind !== 'approval' && action.kind !== 'meeting') {
       // The CEO runs the crew from its desk, and goes back to it (or where the tour wants it)
       // between tasks instead of hanging out.
@@ -1648,13 +1689,24 @@ export class WorldEngine {
       ctx.fillRect(px + 10, py - 1, 1, 1)
     }
 
+    // A failed manager's rack smokes: grey puffs rising above it.
+    if (c.action.kind === 'failed' && c.arrived && c.emote === 'fail') {
+      ctx.fillStyle = pal.shades[1]
+      for (let i = 0; i < 3; i++) {
+        const t = ((now / 900 + i / 3) % 1) * 10
+        ctx.fillRect(px + 12 + (i % 2), py + 2 - t, 2, 2)
+      }
+    }
+
     const emote = this.emoteOf(c)
     if (emote) {
       const lift = (emote === '!' || emote === '♥') && Math.floor(now / 200) % 2 ? 1 : 0
       const bx = px + 1
       const by = py - 14 - lift
       ctx.drawImage(bake('bubble', SPRITES.bubble, pal), bx, by)
-      ctx.drawImage(bake(`emote${emote}`, EMOTES[emote], pal), bx + 3, by + 1)
+      // The failed "?" is drawn in red; nothing else on the map uses that red.
+      const red = emote === 'fail' ? '#e5484d' : undefined
+      ctx.drawImage(bake(`emote${emote}`, EMOTES[emote], pal, red), bx + 3, by + 1)
     }
   }
 }

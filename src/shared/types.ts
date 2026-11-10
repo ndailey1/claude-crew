@@ -1,5 +1,15 @@
 export type AgentStatus =
-  'idle' | 'thinking' | 'running_tool' | 'waiting_approval' | 'done' | 'failed'
+  | 'idle'
+  | 'thinking'
+  | 'running_tool'
+  | 'waiting_approval'
+  | 'done'
+  | 'failed'
+  // A task is ready but every run slot is taken (at most N managers work at once).
+  | 'waiting_slot'
+
+// Why a queue is held when the agent is over its daily budget.
+export const PAUSED_BUDGET = 'Daily budget reached'
 
 // The CEO: a permanent AI agent that takes the Owner's (the user's) requests, hands the work
 // to the managers and reports back. Every crew has exactly one, with this id.
@@ -411,6 +421,8 @@ export interface CrewSnapshot {
   hiring: HiringState
   // Which Claude program sessions run on: the installed one, or Claude Crew's own copy and why.
   claude: { installed: string | null; reason: string | null }
+  // At most this many managers work at once; the rest wait for a run slot.
+  slots: number
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----
@@ -471,6 +483,7 @@ export type CrewEvent =
   | { type: 'autoBriefing'; on: boolean }
   | { type: 'project'; project: ProjectState | null }
   | { type: 'hiring'; hiring: HiringState }
+  | { type: 'slots'; slots: number }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }

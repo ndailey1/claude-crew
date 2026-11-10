@@ -29,8 +29,10 @@ import { HandoffPicker } from './HandoffPicker'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
-// Slash commands: the composer's own buttons, typed at the start of the box; they run on Enter.
+// Slash commands: the composer's own buttons, typed at the start of the box. /follow-up takes
+// the text to send after it; the others run on Enter.
 const SLASH = [
+  { name: 'follow-up', hint: 'Continue the last conversation with the text after it', text: true },
   { name: 'stop', hint: 'Stop the current task' },
   { name: 'clear', hint: 'Clear the draft and attached files' },
   { name: 'review', hint: 'See what changed; checkpoint, catch up, publish' }
@@ -180,6 +182,7 @@ export function Comms({
   // end offers the folder's files (fetched when it opens). Escape hides a menu until the box
   // changes; arrows move, Enter or Tab picks.
   const offered: Record<SlashName, boolean> = {
+    'follow-up': !ceo && !guide,
     stop: busy,
     clear: true,
     review: canReview
@@ -232,15 +235,24 @@ export function Comms({
     }
   }
 
-  const submit = async (text?: string): Promise<void> => {
-    const prompt = (text ?? draft).trim()
+  // A task starts a fresh conversation; Follow up continues the last one.
+  const submit = async (text?: string, followUp = false): Promise<void> => {
+    let prompt = (text ?? draft).trim()
     const typed = text === undefined && /^\/(\S+)\s*([\s\S]*)$/.exec(prompt)
     const cmd = typed && SLASH.find((c) => c.name === typed[1])
     if (cmd && !offered[cmd.name]) {
       setFailure({ id: agent.id, text: `/${cmd.name} isn't available right now` })
       return
     }
-    if (cmd) return runSlash(cmd.name)
+    if (cmd && !('text' in cmd)) return runSlash(cmd.name)
+    if (cmd) {
+      if (!agent.sessionId) {
+        setFailure({ id: agent.id, text: 'Nothing to follow up yet: send a task first' })
+        return
+      }
+      prompt = typed[2].trim()
+      followUp = true
+    }
     const sendFiles = text === undefined ? attached : []
     if ((!prompt && !sendFiles.length) || sending) return
     setSending(true)
@@ -253,7 +265,8 @@ export function Comms({
             effort || undefined,
             handoff,
             taskModel || undefined,
-            sendFiles.length ? sendFiles : undefined
+            sendFiles.length ? sendFiles : undefined,
+            followUp
           )
         )
       ) {
@@ -268,7 +281,7 @@ export function Comms({
     }
   }
 
-  const runSlash = (name: SlashName): void => {
+  const runSlash = (name: Exclude<SlashName, 'follow-up'>): void => {
     if (name === 'clear') {
       setFailure(null)
       setDraft('')
@@ -277,8 +290,11 @@ export function Comms({
     else setReviewOpen(true)
   }
   const pick = (item: MenuItem): void => {
-    if (slashQuery !== undefined) runSlash(item.key as SlashName)
-    else setDraft(draft.replace(/@[^\s@]*$/, `@${item.key} `))
+    if (slashQuery !== undefined) {
+      const cmd = SLASH.find((c) => c.name === item.key)!
+      if ('text' in cmd) setDraft(`/${cmd.name} `)
+      else runSlash(cmd.name)
+    } else setDraft(draft.replace(/@[^\s@]*$/, `@${item.key} `))
   }
 
   const remove = (): void => {
@@ -551,7 +567,7 @@ export function Comms({
                     : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
                   : busy
                     ? `Queue a request for ${agent.name}… (Enter to send)`
-                    : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (Enter to send)`
+                    : `Give a task to ${agent.name}… (Enter to send; Follow up continues the last one)`
             }
             rows={3}
           />
@@ -645,6 +661,17 @@ export function Comms({
               onClick={() => void attempt(() => window.api.stop(agent.id))}
             >
               Stop
+            </button>
+          )}
+          {!ceo && !guide && (
+            <button
+              type="button"
+              className="follow-up"
+              disabled={(!draft.trim() && !attached.length) || sending || !agent.sessionId}
+              onClick={() => void submit(undefined, true)}
+              title="Continue the last conversation instead of starting a fresh one"
+            >
+              Follow up
             </button>
           )}
           <button

@@ -66,7 +66,7 @@ function loadView(): View {
   }
 }
 
-// The width Nate dragged the right panel to, or null for the default.
+// The width the Owner dragged the right panel to, or null for the default.
 function loadCommsWidth(): number | null {
   try {
     const n = Number(localStorage.getItem(COMMS_KEY))
@@ -433,6 +433,23 @@ function App(): React.JSX.Element {
             </button>
           )}
           <AwayToggle away={state.away} />
+          <label
+            className="chip slots-chip"
+            title="At most this many managers work at once; the rest wait at their desks with an hourglass"
+          >
+            <span className="chip-label">At once</span>
+            <select
+              value={state.slots}
+              onChange={(e) => void window.api.setSlots(Number(e.target.value))}
+              aria-label="Managers working at once"
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
           <UsageMeter rateLimit={state.rateLimit} />
           <Popover
             label="Settings"

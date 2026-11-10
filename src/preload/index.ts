@@ -24,8 +24,20 @@ const api = {
     effort?: Effort,
     handoff?: HandoffSpec | null,
     model?: string,
-    attachments?: NewAttachment[]
-  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, attachments),
+    attachments?: NewAttachment[],
+    followUp?: boolean
+  ) =>
+    ipcRenderer.invoke(
+      'crew:run',
+      id,
+      prompt,
+      effort,
+      handoff ?? undefined,
+      model,
+      attachments,
+      followUp
+    ),
+  setSlots: (n: number) => ipcRenderer.invoke('crew:slots', n),
   // Where a dropped or picked file lives on disk (for the policy check); '' when unknown.
   attachmentPath: (file: File): string => {
     try {

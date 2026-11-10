@@ -33,10 +33,14 @@ interface CrewApi {
     /** A model for this task only; the agent's own setting otherwise. */
     model?: string,
     /** Files from the composer, sent with the prompt. */
-    attachments?: NewAttachment[]
+    attachments?: NewAttachment[],
+    /** Continue the last conversation instead of starting a fresh one. */
+    followUp?: boolean
   ): Promise<number>
   /** Where a dropped or picked file lives on disk, or '' when unknown. */
   attachmentPath(file: File): string
+  /** At most this many managers work at once. */
+  setSlots(n: number): Promise<void>
   /** Answers a teammate's multiple-choice question (question text → chosen label(s)). */
   answer(id: string, requestId: string, answers: Record<string, string>): Promise<void>
   startBriefing(): Promise<void>

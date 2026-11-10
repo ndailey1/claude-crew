@@ -198,9 +198,12 @@ function registerIpc(): void {
       effort?: Effort,
       handoff?: HandoffSpec,
       model?: string,
-      attachments?: unknown
-    ) => crew.run(id, prompt, effort, handoff, model, cleanAttachments(attachments))
+      attachments?: unknown,
+      followUp?: boolean
+    ) =>
+      crew.run(id, prompt, effort, handoff, model, cleanAttachments(attachments), followUp === true)
   )
+  handle('crew:slots', (_, n: number) => crew.setSlots(n))
   handle('crew:answer', (_, id: string, requestId: string, answers: unknown) => {
     const clean: Record<string, string> = {}
     if (answers && typeof answers === 'object')

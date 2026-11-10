@@ -30,6 +30,7 @@ export interface CrewState {
   project: ProjectState | null
   hiring: HiringState
   claude: CrewSnapshot['claude']
+  slots: number
   loaded: boolean
 }
 
@@ -52,6 +53,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       project: action.project === undefined ? state.project : action.project,
       hiring: action.hiring ?? state.hiring,
       claude: action.claude ?? state.claude,
+      slots: action.slots ?? state.slots,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -70,6 +72,7 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'autoBriefing') return { ...state, autoBriefing: e.on }
   if (e.type === 'project') return { ...state, project: e.project }
   if (e.type === 'hiring') return { ...state, hiring: e.hiring }
+  if (e.type === 'slots') return { ...state, slots: e.slots }
   if (e.type === 'visit') return state
   if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   if (e.type === 'point') return state
@@ -118,6 +121,7 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     project: null,
     hiring: { enabled: false, cap: 3, requests: [], hires: [] },
     claude: { installed: null, reason: null },
+    slots: 3,
     loaded: false
   })
 

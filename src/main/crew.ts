@@ -139,7 +139,12 @@ interface Runtime {
   project: ProjectState | null
   // Hiring on request (see hiring.ts).
   hiring: HiringState
+  // At most this many managers work at once; set in the top bar.
+  slots: number
 }
+
+const DEFAULT_SLOTS = 3
+const MAX_SLOTS = 9
 
 const emptyRuntime = (): Runtime => ({
   away: { on: false, since: null, items: [], digest: null },
@@ -148,7 +153,8 @@ const emptyRuntime = (): Runtime => ({
   limit: null,
   autoBriefing: true,
   project: null,
-  hiring: emptyHiring()
+  hiring: emptyHiring(),
+  slots: DEFAULT_SLOTS
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -779,6 +785,7 @@ export class Crew {
       autoBriefing: this.runtime.autoBriefing,
       project: this.runtime.project,
       hiring: this.runtime.hiring,
+      slots: this.runtime.slots,
       claude: { installed: installedClaude().version, reason: installedClaude().reason }
     }
   }
@@ -914,7 +921,8 @@ export class Crew {
     effort?: Effort,
     handoff?: HandoffSpec | null,
     model?: string,
-    attachments: NewAttachment[] = []
+    attachments: NewAttachment[] = [],
+    followUp = false
   ): Promise<number> {
     if (!prompt.trim() && !attachments.length) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
@@ -959,7 +967,8 @@ export class Crew {
       model,
       source: 'owner',
       handoff: spec,
-      ...(stored.length && { attachments: stored })
+      ...(stored.length && { attachments: stored }),
+      ...(followUp && { followUp: true })
     })
     if (this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -1996,6 +2005,9 @@ export class Crew {
       look: a.look,
       workdir: a.workdir,
       model: a.model,
+      // A fresh conversation per task (Follow up continues the last); the CEO keeps one per
+      // day; Guide keeps its own going.
+      conversation: isCeo(a) ? 'day' : isGuide(a) ? undefined : 'task',
       access: isCeo(a) ? 'default' : a.access,
       blockedTools: isCeo(a) ? [] : a.blockedTools,
       // The CEO works through the crew tools alone, plus questions to the Owner.
@@ -2092,7 +2104,12 @@ export class Crew {
               agentName: name(),
               text
             }),
-          rateLimit: (info) => this.rateLimit(id, info)
+          rateLimit: (info) => this.rateLimit(id, info),
+          // The CEO and Guide never wait for a slot: their turns are short.
+          ...(!isCeo(a) &&
+            !isGuide(a) && {
+              runSlot: (signal, waiting) => this.runSlot(signal, waiting)
+            })
         },
         restored
       )
@@ -2105,6 +2122,56 @@ export class Crew {
       settings: settingsOf(a),
       policy: policyOf(a)
     }))
+  }
+
+  // ---- Run slots: at most N managers work at once ----
+
+  private slotsUsed = 0
+  private slotWaiters: { grant: () => void; signal: AbortSignal }[] = []
+
+  private runSlot(signal: AbortSignal, waiting: () => void): Promise<() => void> {
+    return new Promise((resolve) => {
+      const grant = (): void => {
+        this.slotsUsed++
+        let released = false
+        resolve(() => {
+          if (released) return
+          released = true
+          this.slotsUsed--
+          this.nextSlot()
+        })
+      }
+      if (this.slotsUsed < this.runtime.slots) return grant()
+      const waiter = { grant, signal }
+      this.slotWaiters.push(waiter)
+      waiting()
+      // Stopped while waiting: it gives up its place and holds no slot.
+      signal.addEventListener(
+        'abort',
+        () => {
+          this.slotWaiters = this.slotWaiters.filter((w) => w !== waiter)
+          resolve(() => undefined)
+        },
+        { once: true }
+      )
+    })
+  }
+
+  private nextSlot(): void {
+    while (this.slotsUsed < this.runtime.slots && this.slotWaiters.length) {
+      const next = this.slotWaiters.shift()!
+      if (!next.signal.aborted) next.grant()
+    }
+  }
+
+  setSlots(n: number): void {
+    const slots = Math.floor(Number(n))
+    if (!Number.isFinite(slots) || slots < 1 || slots > MAX_SLOTS)
+      throw new Error(`Between 1 and ${MAX_SLOTS} managers at once`)
+    this.runtime = { ...this.runtime, slots }
+    this.saveRuntime()
+    this.emit({ type: 'slots', slots })
+    this.nextSlot()
   }
 
   // ---- Persistence of sessions and crew-wide runtime state ----
@@ -2167,7 +2234,11 @@ export class Crew {
             : null,
         autoBriefing: stored.autoBriefing !== false,
         project: storedProject(stored.project),
-        hiring: cleanHiring(stored.hiring)
+        hiring: cleanHiring(stored.hiring),
+        slots:
+          Number.isInteger(stored.slots) && stored.slots! >= 1 && stored.slots! <= MAX_SLOTS
+            ? stored.slots!
+            : DEFAULT_SLOTS
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

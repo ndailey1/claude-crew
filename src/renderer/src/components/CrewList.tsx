@@ -11,7 +11,7 @@ import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { activityOf } from './describe'
-import { STATUS_LABEL } from './status'
+import { stateOf } from './status'
 import { CrewSpend } from './UsageBadge'
 
 function Row({
@@ -30,10 +30,11 @@ function Row({
   onDoubleClick?: () => void
 }): React.JSX.Element {
   const activity = activityOf(agent)
+  const state = stateOf(agent)
   return (
     <button
       data-agent={agent.id}
-      className={`crew-row status-${agent.status} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''} ${agent.id === CEO_ID ? 'ceo-row' : ''}`}
+      className={`crew-row status-${state.key} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''} ${agent.id === CEO_ID ? 'ceo-row' : ''}`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       title={`${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
@@ -43,7 +44,7 @@ function Row({
         <span className="crew-name">{agent.name}</span>
         <span className="crew-status">
           <span className="dot" />
-          {STATUS_LABEL[agent.status]}
+          {state.label}
           {!sub && (
             <span className="crew-team">
               {' '}
@@ -56,7 +57,9 @@ function Row({
             </span>
           )}
         </span>
-        {agent.status !== 'idle' && activity && <span className="crew-activity">{activity}</span>}
+        {(agent.status !== 'idle' || state.key !== 'idle') && activity && (
+          <span className="crew-activity">{activity}</span>
+        )}
       </span>
       {agent.queued > 0 && (
         <span

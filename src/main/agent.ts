@@ -8,7 +8,7 @@ import type {
   SDKMessage,
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
-import { IMAGE_TYPES, type Attachment } from '../shared/types'
+import { IMAGE_TYPES, PAUSED_BUDGET, type Attachment } from '../shared/types'
 import type {
   AgentEvent,
   AgentInfo,
@@ -32,7 +32,15 @@ import type {
   Usage
 } from '../shared/types'
 import type { Coordination } from './board'
-import { describeRule, emptyAgentUsage, matchRule, rollDay, addUsage, suggestRule } from './policy'
+import {
+  addUsage,
+  dayKey,
+  describeRule,
+  emptyAgentUsage,
+  matchRule,
+  rollDay,
+  suggestRule
+} from './policy'
 
 interface PendingPermission {
   request: PermissionRequest
@@ -53,6 +61,9 @@ export interface AgentConfig {
   accent: number
   look: LookId
   model: string | null
+  // Which conversation a task continues: 'task' starts each one fresh (Follow up continues the
+  // last), 'day' keeps one for the local day; absent, every task continues the last one.
+  conversation?: 'task' | 'day'
   access: AccessMode
   blockedTools: string[]
   // The built-in tools the session may use; absent means Claude Code's usual set. The CEO
@@ -94,11 +105,15 @@ export interface QueuedTask {
   resumed?: boolean
   // Files from the composer, sent with the prompt as content blocks of the same message.
   attachments?: Attachment[]
+  // The Owner's Follow up: continues the last conversation instead of starting a fresh one.
+  followUp?: boolean
 }
 
 // What survives an app restart.
 export interface StoredSession {
   sessionId: string | null
+  // The local day the conversation started (see AgentConfig.conversation).
+  sessionDay?: string | null
   model?: string | null
   log: LogEntry[]
   queue: QueuedTask[]
@@ -145,10 +160,26 @@ export interface SessionHooks {
   budgetStop(text: string): void
   // The plan's usage limit was reached (status 'rejected') or is fine again.
   rateLimit(info: RateLimit): void
+  // One of the crew's run slots (at most N managers work at once): resolves with its release
+  // once one is free; `waiting` is called first if it has to wait. Absent: no limit.
+  runSlot?(signal: AbortSignal, waiting: () => void): Promise<() => void>
 }
 
 export const PAUSED_RESTART = 'Paused after the app restarted'
-const PAUSED_BUDGET = 'Daily budget reached'
+
+// Whether a task continues the last conversation: a task resumed after a restart or sent as a
+// Follow up always does; otherwise as the member's conversation setting says.
+export function continues(
+  task: QueuedTask,
+  config: AgentConfig,
+  sessionDay: string | null,
+  today = dayKey()
+): boolean {
+  if (task.resumed || task.followUp || !config.conversation) return true
+  return config.conversation === 'day' && sessionDay === today
+}
+
+const SLOT_WAIT = 'Waiting for a run slot'
 const PAUSED_PLAN = 'Not on a Claude plan'
 // A spawn tool's placeholder result when its subagent carries on in the background.
 const BACKGROUNDED = /running in the background/i
@@ -287,6 +318,7 @@ export class AgentSession {
   private current: QueuedTask | null = null
   private usage: AgentUsage = emptyAgentUsage()
   private totals: SessionTotals | null = null
+  private sessionDay: string | null = null
   private grants: { toolName: string; key: string }[] = []
   private shuttingDown = false
   // Per run: whether the task got past the plan check and the SDK session started, and how
@@ -329,6 +361,7 @@ export class AgentSession {
       this.log = restored.log ?? []
       this.usage = rollDay({ ...emptyAgentUsage(), ...restored.usage })
       this.totals = restored.totals ?? null
+      this.sessionDay = restored.sessionDay ?? null
       // A task cut off by quitting goes back to the front, marked to carry on. Tasks saved
       // before the CEO became an agent called the Owner's requests 'ceo'.
       this.queue = [
@@ -368,6 +401,7 @@ export class AgentSession {
     const waiting = this.busy && !this.started && this.current ? [this.current] : []
     return {
       sessionId: this.info.sessionId,
+      sessionDay: this.sessionDay,
       model: this.info.model,
       log,
       queue: [...waiting, ...this.queue],
@@ -517,6 +551,7 @@ export class AgentSession {
     // Why the task ended without a result (the SDK threw), for the report to the CEO.
     let failure: string | null = null
     let held = false
+    let release: (() => void) | null = null
 
     try {
       if (blocked === undefined && this.hooks) {
@@ -527,6 +562,12 @@ export class AgentSession {
           held = true
           return
         }
+      }
+      if (this.hooks?.runSlot) {
+        release = await this.hooks.runSlot(this.abort.signal, () =>
+          this.setStatus('waiting_slot', SLOT_WAIT)
+        )
+        if (this.abort.signal.aborted) throw new Error('Stopped')
       }
       this.started = true
       if (task.grant) this.grants.push(task.grant)
@@ -609,7 +650,9 @@ export class AgentSession {
               this.decide(toolName, input, signal, agentID)
           }
         })
-      const resume = this.info.sessionId ?? undefined
+      const resume = continues(task, this.config, this.sessionDay)
+        ? (this.info.sessionId ?? undefined)
+        : undefined
       this.sawInit = false
       try {
         for await (const msg of await start(resume)) this.handle(msg, dayBound)
@@ -635,6 +678,7 @@ export class AgentSession {
         this.setStatus('failed', 'Session error')
       }
     } finally {
+      release?.()
       this.clearPending({ behavior: 'deny', message: 'Session ended' })
       const aborted = this.abort.signal.aborted
       for (const id of this.subs.keys()) this.finishSub(id, !aborted)
@@ -1105,6 +1149,7 @@ export class AgentSession {
       case 'system':
         if (msg.subtype === 'init') {
           this.sawInit = true
+          if (msg.session_id !== this.info.sessionId) this.sessionDay = dayKey()
           this.update({ model: msg.model, sessionId: msg.session_id })
           this.hooks?.changed()
         } else if (msg.subtype === 'task_started' && msg.tool_use_id) {
