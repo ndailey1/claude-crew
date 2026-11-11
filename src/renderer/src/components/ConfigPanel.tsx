@@ -635,7 +635,12 @@ export function ConfigPanel({
                 : 'Nothing scheduled'
             }
           >
-            <ScheduleCard agentId={id} name={draft.name || 'this teammate'} schedules={scheduled} />
+            <ScheduleCard
+              agentId={id}
+              name={draft.name || 'this teammate'}
+              schedules={scheduled}
+              paused={!!snapshot.agent.paused}
+            />
           </Section>
           <PolicySections snapshot={snapshot} Section={Section} ceo={ceo} />
           <Section

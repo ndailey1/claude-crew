@@ -11,9 +11,11 @@ export interface Toast {
   text: string
 }
 
+// Trophies used to be kept in the window's storage; those are carried over to the crew's own
+// files the first time it comes on screen.
 const key = (crew: string): string => `crew.trophies.${crew}`
 
-function stored(crew: string): string[] {
+function legacy(crew: string): string[] {
   try {
     const list = JSON.parse(localStorage.getItem(key(crew)) ?? '[]')
     return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []
@@ -45,8 +47,8 @@ function factsOf(state: CrewState): Facts {
   }
 }
 
-// Levels and trophies for the crew on screen. A trophy stays earned once it is (kept per crew
-// on this computer), and a new level or trophy shows a toast with a jingle. What was already
+// Levels and trophies for the crew on screen. A trophy stays earned once it is (kept with the
+// crew), and a new level or trophy shows a toast with a jingle. What was already
 // there when the crew came on screen is taken as read: no toasts for old news.
 export function useProgress(state: CrewState): {
   earned: string[]
@@ -76,7 +78,9 @@ export function useProgress(state: CrewState): {
     if (!crewId) return
     const now = earnedTrophies(facts)
     const before = seen.current?.crew === crewId ? seen.current : null
-    const have = [...new Set([...(before?.earned ?? stored(crewId)), ...now])]
+    const have = [
+      ...new Set([...(before?.earned ?? [...state.trophies, ...legacy(crewId)]), ...now])
+    ]
     const fresh: Omit<Toast, 'id'>[] = []
     if (before) {
       for (const id of have)
@@ -94,11 +98,9 @@ export function useProgress(state: CrewState): {
           })
     }
     seen.current = { crew: crewId, levels, earned: have }
-    try {
-      localStorage.setItem(key(crewId), JSON.stringify(have))
-    } catch {
-      // storage unavailable: trophies last for this session only
-    }
+    // Only what the crew doesn't have yet is sent (it keeps them for good).
+    if (have.some((id) => !(before?.earned ?? state.trophies).includes(id)))
+      void window.api.saveTrophies(have)
     if (have.length !== earned.length || have.some((id) => !earned.includes(id))) setEarned(have)
     if (!fresh.length) return
     play(fresh.some((t) => t.kind === 'trophy') ? 'trophy' : 'levelup')

@@ -3167,7 +3167,7 @@ textarea:focus {
   margin-right: 0;
 }
 .composer-actions .effort-pick:last-of-type {
-  margin-right: auto;
+  margin-right: 0;
 }
 
 /* A teammate's multiple-choice question */
@@ -3283,10 +3283,6 @@ textarea:focus {
 }
 .approval-raw[open] > summary {
   margin-bottom: 4px;
-}
-/* A request waiting its turn, at the end of the feed. */
-.entry.note.queued {
-  color: var(--warn);
 }
 /* The plan chip: label, meter, then "34% used · resets 3:20 pm". */
 .chip.usage .meter {
@@ -3952,4 +3948,15 @@ textarea:focus {
 .extra-dirs button {
   font-size: 12px;
   padding: 0 6px;
+}
+
+.composer-send {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.composer-send button {
+  padding-inline: 9px;
+  white-space: nowrap;
 }

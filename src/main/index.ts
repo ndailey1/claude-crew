@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
-import { saveAttachment } from './attachments'
+import { pruneAttachments, saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
 import { listPrompts, removePrompt, savePrompt } from './prompts'
 import { listRuns, runCommand, stopAllCommands, stopCommand } from './commands'
@@ -177,6 +177,12 @@ function showWindow(agentId?: string): void {
 function registerIpc(): void {
   // Every call from the dashboard is for the crew on screen.
   const crew = (): Crew => fleet.shown
+  // A send names the crew the window showed; one that arrives just after a switch to another
+  // crew (whose teammates may share its ids) is refused instead of going to the wrong crew.
+  const onScreen = (crewId?: string): void => {
+    if (crewId && crewId !== fleet.shownId)
+      throw new Error('The crew on screen just changed, so nothing was sent. Send it again.')
+  }
   handle('crew:snapshot', () => crew().snapshot())
   handle(
     'crew:run',
@@ -188,8 +194,21 @@ function registerIpc(): void {
       handoff?: HandoffSpec,
       model?: string,
       plan?: boolean,
-      followUp?: boolean
-    ) => crew().run(id, prompt, effort, handoff, model, undefined, plan === true, followUp === true)
+      followUp?: boolean,
+      crewId?: string
+    ) => {
+      onScreen(crewId)
+      return crew().run(
+        id,
+        prompt,
+        effort,
+        handoff,
+        model,
+        undefined,
+        plan === true,
+        followUp === true
+      )
+    }
   )
   handle('crew:revisePlan', (_, id: string, requestId: string, note: string) =>
     crew().revisePlan(String(id), String(requestId), note)
@@ -208,6 +227,7 @@ function registerIpc(): void {
     crew().history(String(id), String(query ?? '').slice(0, 200))
   )
   handle('crew:compact', (_, id: string) => crew().compact(String(id)))
+  handle('crew:trophies', (_, list: unknown) => crew().saveTrophies(list))
   // Run buttons: a command a teammate suggested, run in that teammate's folder.
   handle('commands:run', (_, id: string, command: string) => {
     const snap = crew()
@@ -287,9 +307,19 @@ function registerIpc(): void {
   handle('crew:policy', (_, id: string, patch: Partial<AgentPolicy>) => crew().setPolicy(id, patch))
   handle('crew:resumeQueue', (_, id: string) => crew().resumeQueue(id))
   handle('crew:clearQueue', (_, id: string) => crew().clearQueue(id))
+  // The restart banner's Resume all and Clear: every crew, not just the one on screen.
+  handle('crew:settleHeld', (_, resume: boolean) => {
+    for (const [, c] of fleet.all) c.settleHeld(resume === true)
+  })
   handle('queue:remove', (_, id: string, qid: string) => crew().removeQueued(String(id), qid))
   handle('queue:first', (_, id: string, qid: string) => crew().moveQueuedFirst(String(id), qid))
-  handle('crew:redirect', (_, id: string, prompt: string) => crew().redirect(String(id), prompt))
+  handle(
+    'crew:redirect',
+    (_, id: string, prompt: string, effort?: Effort, model?: string, crewId?: string) => {
+      onScreen(crewId)
+      return crew().redirect(String(id), prompt, effort, model)
+    }
+  )
   handle('crew:away', (_, on: boolean) => fleet.setAway(!!on))
   handle('crew:autoBriefing', (_, on: boolean) => crew().setAutoBriefing(!!on))
   handle('crew:dismissDigest', () => crew().dismissDigest())
@@ -436,6 +466,8 @@ app.on('second-instance', () => showWindow())
 app.whenReady().then(() => {
   if (!primary) return
   electronApp.setAppUserModelId('com.claudecrew')
+  // Pasted files (screenshots) are kept for a month.
+  void pruneAttachments()
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)

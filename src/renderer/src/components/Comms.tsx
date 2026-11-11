@@ -135,6 +135,11 @@ interface Props {
   // The crew's to-do list, and the crew (to name whose list an item is on).
   todos: Todo[]
   crew: AgentSnapshot[]
+  // Files to send with the next request, per agent: owned by App, so they survive tab switches.
+  attached: Record<string, string[]>
+  setAttached: React.Dispatch<React.SetStateAction<Record<string, string[]>>>
+  // The crew on screen: a send that arrives after a switch to another crew is refused.
+  crewId: string
 }
 
 export function Comms({
@@ -148,6 +153,9 @@ export function Comms({
   setEfforts,
   taskModels,
   setTaskModels,
+  attached,
+  setAttached,
+  crewId,
   onAnswer,
   above,
   todos,
@@ -176,8 +184,6 @@ export function Comms({
   // Plan first, for the next request to each agent.
   const [planning, setPlanning] = useState<Record<string, boolean>>({})
   const planFirst = planning[agent.id] ?? false
-  // Files to send along with the next request, as paths on this computer, per agent.
-  const [attached, setAttached] = useState<Record<string, string[]>>({})
   const files = attached[agent.id] ?? []
   const filePicker = useRef<HTMLInputElement>(null)
   // A request on its way to the main process: a second Enter must not send it twice.
@@ -363,7 +369,7 @@ export function Comms({
         setFailure({ id, text: errorText(err) })
       }
     },
-    [agent.id, setDrafts]
+    [agent.id, setDrafts, setAttached]
   )
   const onTodo = useCallback((text: string) => void addTodo(text), [addTodo])
 
@@ -373,7 +379,11 @@ export function Comms({
     if (!prompt || sending) return
     setSending(true)
     try {
-      if (await attempt(() => window.api.redirect(agent.id, prompt))) {
+      if (
+        await attempt(() =>
+          window.api.redirect(agent.id, prompt, effort || undefined, taskModel || undefined, crewId)
+        )
+      ) {
         setDrafts((d) => ({ ...d, [agent.id]: '' }))
         setAttached((m) => ({ ...m, [agent.id]: [] }))
       }
@@ -434,7 +444,8 @@ export function Comms({
             handoff,
             taskModel || undefined,
             planFirst && text === undefined,
-            followUp
+            followUp,
+            crewId
           )
         )
       ) {
@@ -448,7 +459,11 @@ export function Comms({
         const copies = ceo || guide || text !== undefined ? [] : mentioned(typedText, mates)
         if (copies.length) {
           const id = agent.id
-          const sent = await Promise.allSettled(copies.map((a) => window.api.run(a.id, prompt)))
+          const sent = await Promise.allSettled(
+            copies.map((a) =>
+              window.api.run(a.id, prompt, undefined, null, undefined, false, false, crewId)
+            )
+          )
           const ok = copies.filter((_, i) => sent[i].status === 'fulfilled').map((a) => a.name)
           const failed = copies.filter((_, i) => sent[i].status === 'rejected').map((a) => a.name)
           setAdded({
@@ -709,7 +724,6 @@ export function Comms({
         workdir={agent.workdir}
         details={details}
         agentId={guide ? undefined : agent.id}
-        queued={agent.running ? agent.queued : 0}
         live={snapshot.live}
         onTodo={guide ? undefined : onTodo}
         empty={
@@ -951,57 +965,60 @@ export function Comms({
               </select>
             </label>
           )}
-          {busy && (
+          {/* The buttons get a row of their own, under the pickers, so they never wrap. */}
+          <div className="composer-send">
+            {busy && (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void attempt(() => window.api.stop(agent.id))}
+              >
+                Stop
+              </button>
+            )}
+            {!ceo && !guide && (
+              <button
+                type="button"
+                className="follow-up"
+                disabled={(!draft.trim() && !files.length) || sending || !agent.sessionId}
+                onClick={() => void submit(undefined, true)}
+                title="Continue the last conversation instead of starting a fresh one"
+              >
+                Follow up
+              </button>
+            )}
+            {busy && !guide && (
+              <button
+                type="button"
+                disabled={!draft.trim() || sending}
+                onClick={() => void sendNow()}
+                title={`${agent.name} stops what they are doing and takes this up instead; the rest of their queue stays`}
+              >
+                Send now
+              </button>
+            )}
+            {!guide && (
+              <button
+                type="button"
+                disabled={!draft.trim() || sending}
+                onClick={() => void addTodo(withFiles(draft.trim(), files), true)}
+                title={
+                  ceo
+                    ? 'Keep it for later: it goes on the to-do list, and the CEO picks who does it when you start it'
+                    : `Keep it for later: it goes on ${agent.name}'s to-do list instead of being done now`
+                }
+              >
+                Add to to-do
+              </button>
+            )}
             <button
-              type="button"
-              className="danger"
-              onClick={() => void attempt(() => window.api.stop(agent.id))}
+              type="submit"
+              className="primary"
+              disabled={(!draft.trim() && !files.length) || sending}
             >
-              Stop
+              {busy ? 'Queue' : guide ? 'Ask' : ceo ? 'Send' : 'Send task'}
             </button>
-          )}
-          {!ceo && !guide && (
-            <button
-              type="button"
-              className="follow-up"
-              disabled={(!draft.trim() && !files.length) || sending || !agent.sessionId}
-              onClick={() => void submit(undefined, true)}
-              title="Continue the last conversation instead of starting a fresh one"
-            >
-              Follow up
-            </button>
-          )}
-          {busy && !guide && (
-            <button
-              type="button"
-              disabled={!draft.trim() || sending}
-              onClick={() => void sendNow()}
-              title={`${agent.name} stops what they are doing and takes this up instead; the rest of their queue stays`}
-            >
-              Send now
-            </button>
-          )}
-          {!guide && (
-            <button
-              type="button"
-              disabled={!draft.trim() || sending}
-              onClick={() => void addTodo(withFiles(draft.trim(), files), true)}
-              title={
-                ceo
-                  ? 'Keep it for later: it goes on the to-do list, and the CEO picks who does it when you start it'
-                  : `Keep it for later: it goes on ${agent.name}'s to-do list instead of being done now`
-              }
-            >
-              Add to to-do
-            </button>
-          )}
-          <button
-            type="submit"
-            className="primary"
-            disabled={(!draft.trim() && !files.length) || sending}
-          >
-            {busy ? 'Queue' : guide ? 'Ask' : ceo ? 'Send' : 'Send task'}
-          </button>
+          </div>
         </div>
       </form>
     </aside>

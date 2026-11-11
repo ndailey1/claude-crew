@@ -2,7 +2,7 @@
 // from finished tasks, the level steps, and what earns each trophy. Then the app, with a crew
 // that has some history and finished tasks faked in the dashboard: levels show in the crew
 // list, what was already earned raises no toast, a new level and a new trophy each do, the
-// shelf lists them, and trophies are remembered on this computer.
+// shelf lists them, and trophies are kept with the crew.
 // Usage: PROGRESS_TMP=<scratch dir> npx tsx scripts/progress-check.mts (after a build)
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -204,12 +204,9 @@ await page.keyboard.press('Escape')
 await toasts.first().waitFor({ state: 'detached', timeout: 12_000 })
 check('toasts go by themselves after a few seconds', (await toasts.count()) === 0)
 
-// Remembered on this computer: after a reload they are still earned, with no toasts again.
-const kept = await page.evaluate(
-  (crew) => JSON.parse(localStorage.getItem(`crew.trophies.${crew}`) ?? '[]'),
-  snap.crews.active
-)
-check('trophies are kept on this computer', kept.length === 3, kept)
+// Kept with the crew: after a reload they are still earned, with no toasts again.
+const kept = (await page.evaluate(() => window.api.snapshot())).trophies
+check('trophies are kept with the crew', kept.length === 3, kept)
 await page.reload()
 await page.waitForSelector('.cam-canvas')
 await page.waitForTimeout(800)
@@ -217,6 +214,18 @@ check(
   'a restart keeps them, and says nothing',
   (await star.textContent()) === `★ 3/${TROPHIES.length}` && (await toasts.count()) === 0,
   await star.textContent()
+)
+// Ones from before, kept only in the window's storage, are carried over to the crew.
+await page.evaluate(
+  (crew) => localStorage.setItem(`crew.trophies.${crew}`, JSON.stringify(['legacy-trophy'])),
+  snap.crews.active
+)
+await page.reload()
+await page.waitForSelector('.cam-canvas')
+await page.waitForTimeout(800)
+check(
+  'trophies from the window storage move to the crew',
+  (await page.evaluate(() => window.api.snapshot())).trophies.includes('legacy-trophy')
 )
 await app.close()
 

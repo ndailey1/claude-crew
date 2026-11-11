@@ -167,6 +167,8 @@ interface Runtime {
   slots: number
   // Requests the app sends by itself, again and again (see runSchedules).
   schedules: Schedule[]
+  // Trophies earned (see saveTrophies).
+  trophies: string[]
   // The to-do queue (see addTodo).
   todos: Todo[]
 }
@@ -184,7 +186,8 @@ const emptyRuntime = (): Runtime => ({
   hiring: emptyHiring(),
   slots: DEFAULT_SLOTS,
   schedules: [],
-  todos: []
+  todos: [],
+  trophies: []
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -939,6 +942,7 @@ export class Crew {
       slots: this.runtime.slots,
       claude: { installed: installedClaude().version, reason: installedClaude().reason },
       schedules: this.runtime.schedules,
+      trophies: this.runtime.trophies,
       todos: this.runtime.todos
     }
   }
@@ -1241,6 +1245,15 @@ export class Crew {
     this.emit({ type: 'schedules', schedules })
   }
 
+  // Trophies stay earned: the window sends what it has worked out, and they are added for good.
+  saveTrophies(list: unknown): void {
+    const add = Array.isArray(list) ? list.filter((t) => typeof t === 'string').slice(0, 100) : []
+    const all = [...new Set([...this.runtime.trophies, ...add])]
+    if (all.length === this.runtime.trophies.length) return
+    this.runtime = { ...this.runtime, trophies: all }
+    this.saveRuntime()
+  }
+
   setAutoBriefing(on: boolean): void {
     this.runtime = { ...this.runtime, autoBriefing: on }
     this.saveRuntime()
@@ -1283,7 +1296,20 @@ export class Crew {
       managers: this.managers().length,
       projects: [...new Set(this.agents.flatMap((a) => (a.repo ? [basename(a.repo)] : [])))],
       working: snaps.filter((s) => s.agent.running).length,
-      approvals: snaps.reduce((n, s) => n + s.permissions.length, 0)
+      approvals: snaps.reduce((n, s) => n + s.permissions.length, 0),
+      held: snaps
+        .filter((s) => s.agent.paused === PAUSED_RESTART)
+        .reduce((n, s) => n + s.agent.queued, 0)
+    }
+  }
+
+  // Every queue held since the app restarted: resumed, or cleared, at once.
+  settleHeld(resume: boolean): void {
+    for (const a of this.agents) {
+      const session = this.session(a.id)
+      if (session.snapshot().agent.paused !== PAUSED_RESTART) continue
+      if (resume) session.resumeQueue()
+      else session.clearQueue()
     }
   }
 
@@ -1749,9 +1775,11 @@ export class Crew {
 
   // Send now: the teammate stops what it is doing and takes this up; the rest of its queue
   // stays as it is. The CEO hears about it, as with any request made to a manager directly.
-  async redirect(id: string, text: string): Promise<void> {
+  async redirect(id: string, text: string, effort?: Effort, model?: string): Promise<void> {
     const prompt = String(text ?? '').trim()
     if (!prompt) throw new Error('Empty request')
+    if (model !== undefined && !/^[\w.:-]{1,64}$/.test(model)) throw new Error('Unknown model')
+    if (effort && !EFFORTS.includes(effort)) throw new Error('Unknown effort level')
     if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
     const agent = this.agents.find((a) => a.id === id)
     if (!agent || isGuide(agent)) throw new Error(`Unknown agent: ${id}`)
@@ -1765,7 +1793,10 @@ export class Crew {
       // Shown as the Owner typed it.
       ...(interrupting && { display: prompt }),
       source: 'owner',
-      ...(isCeo(agent) && { effort: 'low' as const, request: randomUUID() })
+      // The model and effort picked in the composer, as for a request sent the usual way.
+      ...(model && { model }),
+      ...(effort && { effort }),
+      ...(isCeo(agent) && { effort: effort ?? ('low' as const), request: randomUUID() })
     })
     if (!isCeo(agent) && this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -2910,6 +2941,9 @@ export class Crew {
             ? stored.slots!
             : DEFAULT_SLOTS,
         schedules: Array.isArray(stored.schedules) ? stored.schedules : [],
+        trophies: Array.isArray(stored.trophies)
+          ? stored.trophies.filter((t) => typeof t === 'string')
+          : [],
         todos: Array.isArray(stored.todos) ? stored.todos : []
       }
       // A digest saved while its headline was still being written (or by an older version)

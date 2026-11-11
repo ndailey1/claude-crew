@@ -39,7 +39,7 @@ const haiku = await page.evaluate(() => {
 await page.fill('.config-card:has-text("Purpose") textarea', 'Find answers fast and cite sources')
 await page.click('.choice-grid button:has-text("Terse")')
 if (haiku) await page.selectOption('.config-card:has-text("Model") select', haiku)
-await page.check('.check-list label:has-text("Shell commands") input')
+await page.check('.check-list label:has-text("Running commands") input')
 await page.screenshot({ path: `${shots}/11-config-edit.png` })
 // Every card saves by itself: clicks at once, typed text a moment after typing stops.
 await page.waitForSelector('.config-card:has-text("Access") .config-status.saved')
@@ -64,16 +64,19 @@ await page.click('button:has-text("Send task")')
 await page.locator('.crew-row:has-text("Researcher") .crew-status:has-text("Done")').waitFor({
   timeout: 120_000
 })
-console.log('[c4] model used:', await page.locator('.comms-meta .muted').innerText())
+console.log('[c4] task meta:', await page.locator('.entry.task .entry-meta').last().innerText())
 
 // Per-request effort on the Engineer (default model).
 await page.click('.crew-row:has-text("Engineer")')
-await page.waitForSelector('.effort-pick select')
+const effortPick = '.effort-pick:has-text("Effort") select'
+await page.waitForSelector(effortPick)
 console.log(
   '[c5] effort options:',
-  (await page.locator('.effort-pick select option').allInnerTexts()).join(' | ')
+  (await page.locator(`${effortPick} option`).allInnerTexts()).join(' | ')
 )
-await page.selectOption('.effort-pick select', 'low')
+await page.selectOption(effortPick, 'low')
+// Kept cheap: Haiku for this one request too, picked in the composer.
+if (haiku) await page.selectOption('.effort-pick:has-text("Model") select', haiku)
 await page.fill('.composer textarea', 'Reply with exactly one word: low')
 await page.click('button:has-text("Send task")')
 await page.locator('.crew-row:has-text("Engineer") .crew-status:has-text("Done")').waitFor({

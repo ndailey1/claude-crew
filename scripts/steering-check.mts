@@ -46,6 +46,32 @@ writeFileSync(
   })
 )
 
+// A second crew, Beta, has a request waiting from last time too: the banner counts both crews.
+writeFileSync(
+  join(userData, 'crews.json'),
+  JSON.stringify({
+    active: 'main',
+    crews: [
+      { id: 'main', name: 'Main' },
+      { id: 'beta', name: 'Beta' }
+    ]
+  })
+)
+mkdirSync(join(userData, 'crews', 'beta'), { recursive: true })
+writeFileSync(
+  join(userData, 'crews', 'beta', 'sessions.json'),
+  JSON.stringify({
+    engineer: {
+      sessionId: null,
+      log: [],
+      queue: [{ prompt: 'Tidy the docs', source: 'owner' }],
+      current: null,
+      paused: null,
+      totals: null
+    }
+  })
+)
+
 const launch = async (): Promise<[ElectronApplication, Page]> => {
   const app = await electron.launch({
     env: { ...process.env, CREW_TOUR: 'off' },
@@ -71,6 +97,14 @@ const send = (event: unknown): Promise<void> =>
   app.evaluate(({ BrowserWindow }, ev) => {
     BrowserWindow.getAllWindows()[0].webContents.send('crew:event', ev)
   }, event)
+
+const banner = page.locator('.queue-banner')
+await banner.waitFor()
+check(
+  'the waiting-from-last-time banner counts every crew',
+  /4 tasks are waiting from last time \(1 in Beta\)/.test((await banner.textContent()) ?? ''),
+  await banner.textContent()
+)
 
 await page.locator('.crew-row:not(.sub)', { hasText: 'Engineer' }).first().click()
 const list = page.locator('.queue-list')
@@ -150,6 +184,12 @@ await send({
   agent: { ...info, running: true, status: 'thinking' }
 })
 await sendNow.waitFor()
+// With every button showing (working, so Stop and Send now too) they still fit on one row.
+const tops = await page.$$eval('.composer-send > *', (els) =>
+  els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2))
+)
+check('the composer buttons sit on one row', Math.max(...tops) - Math.min(...tops) <= 2, tops)
+if (process.env.SHOTS) await page.locator('.composer').screenshot({ path: process.env.SHOTS })
 await page.locator('.composer textarea').fill('Stop: do the header first')
 await sendNow.click()
 await page.waitForFunction(
@@ -158,9 +198,50 @@ await page.waitForFunction(
 check(
   'Send now sends what was typed as an interruption',
   JSON.stringify(await app.evaluate(() => (globalThis as { calls?: unknown[][] }).calls)) ===
-    JSON.stringify([['engineer', 'Stop: do the header first']])
+    JSON.stringify([
+      [
+        'engineer',
+        'Stop: do the header first',
+        null,
+        null,
+        (await page.evaluate(() => window.api.snapshot())).crews.active
+      ]
+    ])
 )
 await send({ agentId: 'engineer', type: 'agent', agent: info })
+
+// A send that names a crew other than the one on screen (sent just before a switch) is refused.
+// (Were it not, the worst is one tiny Haiku reply.)
+const refused = await page.evaluate(() =>
+  window.api.run('engineer', 'Reply with: ok', 'low', null, 'haiku', false, false, 'beta').then(
+    () => 'sent',
+    (e) => String(e)
+  )
+)
+check(
+  'a send meant for another crew is refused',
+  /crew on screen just changed/.test(refused) && !(await agent('engineer')).agent.running,
+  refused
+)
+
+// Main's queue is empty now; Beta's request still shows, and Clear empties it from here.
+// (The crew list reaches the window a moment after a change.)
+await banner
+  .filter({ hasText: '1 task is waiting' })
+  .waitFor({ timeout: 5000 })
+  .catch(() => {})
+check(
+  "the banner still shows the other crew's request",
+  /1 task is waiting from last time \(1 in Beta\)/.test((await banner.textContent()) ?? ''),
+  await banner.textContent()
+)
+page.once('dialog', (d) => void d.accept())
+await banner.locator('button', { hasText: 'Clear' }).click()
+await banner.waitFor({ state: 'detached' })
+const beta = (await page.evaluate(() => window.api.snapshot())).crews.crews.find(
+  (c) => c.id === 'beta'
+)
+check('Clear empties the other crew too', beta?.held === 0, beta)
 
 // ---- LIVE: interrupt a long job; the queue behind it still runs ----
 if (process.env.LIVE === '1') {

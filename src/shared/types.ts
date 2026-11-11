@@ -313,6 +313,8 @@ export interface CrewSummary {
   // Teammates on a task right now, and requests waiting for the Owner.
   working: number
   approvals: number
+  // Requests held since the app restarted, waiting for Resume or Clear.
+  held: number
 }
 
 export interface CrewList {
@@ -487,6 +489,8 @@ export interface CrewSnapshot {
   slots: number
   schedules: Schedule[]
   todos: Todo[]
+  // The trophies this crew has earned (ids from shared/progress), kept with the crew.
+  trophies: string[]
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----

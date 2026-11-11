@@ -94,8 +94,6 @@ interface Props {
   details: boolean
   // What to say while there is nothing to show yet.
   empty?: string
-  // Requests waiting behind the current task; they only reach the log once they start.
-  queued?: number
   // The message being written right now.
   live?: AgentSnapshot['live']
   // Puts something the teammate said on the to-do list (a "+ To-do" on each message).
@@ -110,7 +108,6 @@ export function Feed({
   workdir,
   details,
   empty,
-  queued = 0,
   live,
   onTodo,
   agentId
@@ -133,7 +130,7 @@ export function Feed({
       block: 'end'
     })
     first.current = false
-  }, [log.length, queued, live])
+  }, [log.length, live])
 
   // Kept between the many re-renders of a message being streamed.
   const entries = useMemo(
@@ -167,12 +164,6 @@ export function Feed({
           <div className="prose">
             <Markdown remarkPlugins={[remarkGfm]}>{live.text}</Markdown>
           </div>
-        </div>
-      )}
-      {queued > 0 && (
-        <div className="entry note queued">
-          Queued · {queued === 1 ? 'one request is' : `${queued} requests are`} waiting for{' '}
-          {name === 'CEO' ? 'the CEO' : name} to finish
         </div>
       )}
       <div ref={endRef} />

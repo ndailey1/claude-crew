@@ -26,9 +26,20 @@ const api = {
     handoff?: HandoffSpec | null,
     model?: string,
     plan?: boolean,
-    followUp?: boolean
+    followUp?: boolean,
+    crewId?: string
   ) =>
-    ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, plan, followUp),
+    ipcRenderer.invoke(
+      'crew:run',
+      id,
+      prompt,
+      effort,
+      handoff ?? undefined,
+      model,
+      plan,
+      followUp,
+      crewId
+    ),
   setSlots: (n: number) => ipcRenderer.invoke('crew:slots', n),
   revisePlan: (id: string, requestId: string, note: string) =>
     ipcRenderer.invoke('crew:revisePlan', id, requestId, note),
@@ -37,6 +48,7 @@ const api = {
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   compact: (id: string) => ipcRenderer.invoke('crew:compact', id),
+  saveTrophies: (list: string[]) => ipcRenderer.invoke('crew:trophies', list),
   preview: (url: string) => ipcRenderer.invoke('preview:open', url),
   prStatus: (id: string) => ipcRenderer.invoke('crew:prStatus', id),
   fixPr: (id: string) => ipcRenderer.invoke('crew:fixPr', id),
@@ -79,12 +91,15 @@ const api = {
     ipcRenderer.invoke('crew:policy', id, patch),
   resumeQueue: (id: string) => ipcRenderer.invoke('crew:resumeQueue', id),
   clearQueue: (id: string) => ipcRenderer.invoke('crew:clearQueue', id),
+  resumeHeld: () => ipcRenderer.invoke('crew:settleHeld', true),
+  clearHeld: () => ipcRenderer.invoke('crew:settleHeld', false),
   queue: {
     remove: (id: string, qid: string): Promise<string> =>
       ipcRenderer.invoke('queue:remove', id, qid),
     first: (id: string, qid: string) => ipcRenderer.invoke('queue:first', id, qid)
   },
-  redirect: (id: string, prompt: string) => ipcRenderer.invoke('crew:redirect', id, prompt),
+  redirect: (id: string, prompt: string, effort?: Effort, model?: string, crewId?: string) =>
+    ipcRenderer.invoke('crew:redirect', id, prompt, effort, model, crewId),
   setAway: (on: boolean) => ipcRenderer.invoke('crew:away', on),
   setAutoBriefing: (on: boolean) => ipcRenderer.invoke('crew:autoBriefing', on),
   dismissDigest: () => ipcRenderer.invoke('crew:dismissDigest'),

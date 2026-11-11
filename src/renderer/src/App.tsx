@@ -1,6 +1,6 @@
 import { SavedPrompts } from './components/SavedPrompts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useCrew } from './useCrew'
+import { useCrew, type CrewState } from './useCrew'
 import { useProgress } from './useProgress'
 import { Toasts } from './components/Toasts'
 import { TrophyDialog } from './components/TrophyDialog'
@@ -38,7 +38,6 @@ import { play, setSoundOn, soundOn } from './sfx'
 import {
   CEO_ID,
   GUIDE_ID,
-  type AgentSnapshot,
   type Effort,
   type PermissionDecision,
   type RateLimit,
@@ -151,32 +150,30 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
   )
 }
 
-// Tasks left waiting when the app last closed: one banner, resumed or cleared for every
-// teammate at once (each teammate's Comms has the same choice for their own queue).
-function RestartBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Element | null {
-  const held = crew.filter(
-    (a) => a.agent.queued > 0 && a.agent.paused && /restart/i.test(a.agent.paused)
-  )
-  const count = held.reduce((n, a) => n + a.agent.queued, 0)
+// Tasks left waiting when the app last closed, in every crew: one banner, resumed or cleared
+// for all of them at once (each teammate's Comms has the same choice for their own queue).
+function RestartBanner({ crews }: { crews: CrewState['crews'] }): React.JSX.Element | null {
+  const count = crews.crews.reduce((n, c) => n + c.held, 0)
   if (!count) return null
   const tasks = `${count} task${count === 1 ? '' : 's'}`
+  const elsewhere = crews.crews
+    .filter((c) => c.held > 0 && c.id !== crews.active)
+    .map((c) => `${c.held} in ${c.name}`)
   return (
     <div className="setup-banner queue-banner" role="status">
       <span>
-        {tasks} {count === 1 ? 'is' : 'are'} waiting from last time. Resume to carry on where the
-        crew left off, or clear {count === 1 ? 'it' : 'them'}.
+        {tasks} {count === 1 ? 'is' : 'are'} waiting from last time
+        {elsewhere.length ? ` (${elsewhere.join(', ')})` : ''}. Resume to carry on where the crews
+        left off, or clear {count === 1 ? 'it' : 'them'}.
       </span>
       <span className="setup-banner-actions">
-        <button
-          className="primary"
-          onClick={() => held.forEach((a) => void window.api.resumeQueue(a.agent.id))}
-        >
+        <button className="primary" onClick={() => void window.api.resumeHeld()}>
           Resume all
         </button>
         <button
           onClick={() => {
             if (confirm(`Clear ${tasks} waiting from last time? They won't be done.`))
-              held.forEach((a) => void window.api.clearQueue(a.agent.id))
+              void window.api.clearHeld()
           }}
         >
           Clear
@@ -221,6 +218,7 @@ function App(): React.JSX.Element {
   const [campus, setCampus] = useState(false)
   const [commsWidth, setCommsWidth] = useState<number | null>(loadCommsWidth)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [attached, setAttached] = useState<Record<string, string[]>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
   const [taskModels, setTaskModels] = useState<Record<string, string>>({})
   // Unsaved Config edits survive switching agents and tabs.
@@ -240,6 +238,7 @@ function App(): React.JSX.Element {
     setCampus(false)
     setSelected(null)
     setDrafts({})
+    setAttached({})
     setEfforts({})
     setConfigEdits({})
     setView((v) =>
@@ -705,7 +704,7 @@ function App(): React.JSX.Element {
           <span>Claude Crew is running its own copy of Claude. {state.claude.reason}</span>
         </div>
       )}
-      <RestartBanner crew={crew} />
+      <RestartBanner crews={state.crews} />
       {needsGit && (
         <div className="setup-banner" role="alert">
           <span>
@@ -821,6 +820,9 @@ function App(): React.JSX.Element {
               onAnswer={answerFor(current.agent.id, current.permission?.id ?? '')}
               drafts={drafts}
               setDrafts={setDrafts}
+              attached={attached}
+              setAttached={setAttached}
+              crewId={state.crews.active}
               efforts={efforts}
               setEfforts={setEfforts}
               taskModels={taskModels}
