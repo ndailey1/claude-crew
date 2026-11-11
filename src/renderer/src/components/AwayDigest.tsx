@@ -175,7 +175,8 @@ export function AwayDigest({
           {error && <div className="composer-error">{error}</div>}
         </div>
         <footer className="panel-foot">
-          <button className="primary" onClick={close}>
+          {/* Takes the focus from the Away switch, so Enter closes this instead of going away again. */}
+          <button className="primary" onClick={close} autoFocus>
             Got it
           </button>
         </footer>

@@ -9,12 +9,14 @@ interface Props {
   crews: CrewList
   // Live size of the crew on screen (the list's count can be a moment behind).
   managers: number
+  // False when the Owner chose to stay (Build mode has layout changes not yet saved).
+  mayLeave: () => boolean
 }
 
 // The crew panel's title: the name of the crew on screen, opening the list of crews to switch
 // to, rename or remove. Every crew keeps working while another is on screen; the list shows who
 // is busy and who needs the Owner.
-export function CrewPicker({ crews, managers }: Props): React.JSX.Element {
+export function CrewPicker({ crews, managers, mayLeave }: Props): React.JSX.Element {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -133,7 +135,9 @@ export function CrewPicker({ crews, managers }: Props): React.JSX.Element {
                           <button
                             className="ghost"
                             disabled={busy}
-                            onClick={() => void act(() => window.api.crews.switch(c.id), close)}
+                            onClick={() =>
+                              mayLeave() && void act(() => window.api.crews.switch(c.id), close)
+                            }
                           >
                             Switch
                           </button>

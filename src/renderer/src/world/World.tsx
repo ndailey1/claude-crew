@@ -21,7 +21,7 @@ import { BuildEditor } from './BuildEditor'
 import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
-import { arrowReachesMap, mapHasKeys, typingIn } from './keys'
+import { arrowReachesMap, mapHasKeys, overlayOpen, typingIn } from './keys'
 import type { Weather } from './ambience'
 import { play } from '../sfx'
 
@@ -342,6 +342,8 @@ interface Props {
   ambience?: boolean
   view: View
   onView: (view: View) => void
+  // Whether Build mode holds layout changes not yet saved (leaving it then asks first).
+  onBuildDirty: (dirty: boolean) => void
   approvalId: string | null
   // The request behind approvalId; a one-question, pick-one question shows its options as the
   // map's menu instead of YES/NO.
@@ -370,6 +372,7 @@ export function World({
   ambience = true,
   view,
   onView,
+  onBuildDirty,
   approvalId,
   askingRequest = null,
   onDecide,
@@ -396,6 +399,12 @@ export function World({
   const [game, setGame] = useState<GameSession | null>(null)
   const [invite, setInvite] = useState<{ agent: AgentInfo; game: GameId } | null>(null)
   const playing = view.mode === 'play'
+  // A conversation ends with the walk, however it was left.
+  const [wasPlaying, setWasPlaying] = useState(playing)
+  if (wasPlaying !== playing) {
+    setWasPlaying(playing)
+    if (!playing) setDialog(null)
+  }
   const perLine = Math.max(18, Math.floor((Math.min(size.width, TEXTBOX_MAX_W) - 44) / 12))
   const crewRef = useRef(crew)
   useEffect(() => {
@@ -490,12 +499,6 @@ export function World({
 
   // Build mode edits a draft; everywhere else the office shows the saved layout.
   const building = view.mode === 'build'
-  // Build mode with layout changes not yet saved: leaving asks first.
-  const buildDirty = useRef(false)
-  const leaveBuild = (): boolean =>
-    !building ||
-    !buildDirty.current ||
-    confirm('Leave Build mode? The layout changes you have not saved will be lost.')
   useEffect(() => {
     if (!building) engineRef.current?.setLayout(layout)
   }, [layout, building])
@@ -557,7 +560,8 @@ export function World({
     setGame(null)
     if (!session) return
     if (session.agentId) engineRef.current?.clearInvite(session.agentId)
-    if (!result) return
+    // The result is said in the walking text box; a game played from the map just ends.
+    if (!result || !playing) return
     const name = session.opponent.toUpperCase()
     say(
       result.won
@@ -729,8 +733,11 @@ export function World({
       // The same rule as the menus: the map's keys only with the focus on the page or the map,
       // except that while walking an arrow reaches the map from anywhere.
       if (typingIn(e.target) || game) return
-      if (!mapHasKeys() && !(playing && arrowReachesMap(e))) return
-      if (e.key === 'p' && !(playing && dialog) && !building) {
+      // P toggles the walk from anywhere nothing is being typed or open over the app; the
+      // other keys are the map's only with the focus on it (see mapHasKeys).
+      const p = e.key.toLowerCase() === 'p' && !overlayOpen()
+      if (!p && !mapHasKeys() && !(playing && arrowReachesMap(e))) return
+      if (p && !(playing && dialog) && !building) {
         close()
         onView(playing ? { mode: 'map' } : { mode: 'play' })
         return
@@ -827,6 +834,11 @@ export function World({
     viewRef.current = view
     onViewRef.current = onView
   })
+  // A free camera belongs to the office it was dragged around: an office opened afresh (back
+  // from the Campus, another crew) starts on the whole map.
+  useEffect(() => {
+    if (viewRef.current.mode === 'free') onViewRef.current({ mode: 'map' })
+  }, [])
   const dragged = useRef(false)
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -1082,8 +1094,12 @@ export function World({
               <BuildEditor
                 engine={engine}
                 layout={layout}
-                onDone={() => onView({ mode: 'map' })}
-                onDirty={(d) => (buildDirty.current = d)}
+                onDone={() => {
+                  // Auto-arrange has already asked about the changes it replaces.
+                  onBuildDirty(false)
+                  onView({ mode: 'map' })
+                }}
+                onDirty={onBuildDirty}
               />
             )}
             {game && (
@@ -1147,7 +1163,6 @@ export function World({
           <button
             className={view.mode === 'map' ? 'on' : ''}
             onClick={() => {
-              if (!leaveBuild()) return
               close()
               onView({ mode: 'map' })
             }}
@@ -1156,14 +1171,11 @@ export function World({
           </button>
           <button
             className={view.mode === 'follow' || view.mode === 'agent' ? 'on' : ''}
-            onClick={() => leaveBuild() && onView({ mode: 'follow' })}
+            onClick={() => onView({ mode: 'follow' })}
           >
             Follow
           </button>
-          <button
-            className={playing ? 'on' : ''}
-            onClick={() => leaveBuild() && onView({ mode: 'play' })}
-          >
+          <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
             Walk the office
           </button>
           <button className={building ? 'on' : ''} onClick={() => onView({ mode: 'build' })}>

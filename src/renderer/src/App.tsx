@@ -1,5 +1,5 @@
 import { SavedPrompts } from './components/SavedPrompts'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCrew, type CrewState } from './useCrew'
 import { useProgress } from './useProgress'
 import { Toasts } from './components/Toasts'
@@ -61,7 +61,8 @@ type Tab = 'comms' | 'config' | 'briefing' | 'board'
 const yesOrNo = (r: { toolName: string }): boolean =>
   r.toolName !== 'AskUserQuestion' && r.toolName !== 'ExitPlanMode'
 // The key that goes with K and 1-9: Cmd on a Mac, Ctrl elsewhere.
-const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
+const MAC = navigator.platform.startsWith('Mac')
+const MOD = MAC ? '⌘' : 'Ctrl+'
 
 function loadTheme(): ThemeId {
   try {
@@ -240,6 +241,7 @@ function App(): React.JSX.Element {
     setDrafts({})
     setAttached({})
     setEfforts({})
+    setTaskModels({})
     setConfigEdits({})
     setView((v) =>
       v.mode === 'agent' || v.mode === 'room' || v.mode === 'build' ? { mode: 'map' } : v
@@ -295,6 +297,25 @@ function App(): React.JSX.Element {
     window.addEventListener('resize', apply)
     return () => window.removeEventListener('resize', apply)
   }, [])
+
+  // Build mode with layout changes not yet saved: whatever would end it asks first.
+  const buildDirty = useRef(false)
+  const leaveBuild = useCallback(
+    (): boolean =>
+      !buildDirty.current ||
+      confirm('Leave Build mode? The layout changes you have not saved will be lost.'),
+    []
+  )
+  // Every change of the map's view comes through here; it brings the office back from the
+  // Campus too, so the view asked for is the one on screen.
+  const goView = useCallback(
+    (next: View): void => {
+      if (next.mode !== 'build' && !leaveBuild()) return
+      setCampus(false)
+      setView(next)
+    },
+    [leaveBuild]
+  )
 
   const crew = useMemo(() => state.order.map((id) => state.byId[id]), [state])
   // The crew the CEO runs: everyone but Guide, who only helps the Owner.
@@ -372,21 +393,22 @@ function App(): React.JSX.Element {
   )
 
   // Select an agent's chat; with followId, the camera also follows that character.
-  const focus = useCallback((id: string, followId?: string, forceTab?: Tab): void => {
-    setSelected(id)
-    setTab((t) => forceTab ?? (t === 'briefing' || t === 'board' ? 'comms' : t))
-    if (followId) setView({ mode: 'agent', id: followId })
-  }, [])
+  const focus = useCallback(
+    (id: string, followId?: string, forceTab?: Tab): void => {
+      setSelected(id)
+      setTab((t) => forceTab ?? (t === 'briefing' || t === 'board' ? 'comms' : t))
+      if (followId) goView({ mode: 'agent', id: followId })
+    },
+    [goView]
+  )
 
   useEffect(() => window.api.onFocusAgent((id) => focus(id, id, 'comms')), [focus])
 
-  // Help: the ? button, or the ? key when nothing has the focus, opens Guide's chat.
+  // Help: the ? button, or the ? key whenever nothing is being typed, opens Guide's chat.
   const openGuide = useCallback(() => focus(GUIDE_ID, undefined, 'comms'), [focus])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const el = document.activeElement
-      if (e.key !== '?' || typingIn(e.target) || (el && el !== document.body) || overlayOpen())
-        return
+      if (e.key !== '?' || typingIn(e.target) || overlayOpen()) return
       e.preventDefault()
       openGuide()
     }
@@ -416,6 +438,9 @@ function App(): React.JSX.Element {
       }
       // A question needs an answer picked, not a yes or no.
       if (!e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
+      // On a Mac, Option+letter types a character (Option+N starts an ñ): in a field it is the
+      // field's.
+      if (MAC && typingIn(e.target)) return
       if (!askingRequest || !yesOrNo(askingRequest)) return
       const always = e.code === 'KeyA' && askingRequest.canAlwaysAllow
       const decision =
@@ -460,7 +485,9 @@ function App(): React.JSX.Element {
     </span>
   )
 
-  const toggleCampus = (): void => setCampus((c) => !c)
+  const toggleCampus = (): void => {
+    if (leaveBuild()) setCampus((c) => !c)
+  }
   const toggleSound = (on: boolean): void => {
     setSoundOn(on)
     setSound(on)
@@ -483,6 +510,20 @@ function App(): React.JSX.Element {
           }
         ]
       : []),
+    // A question to answer or a plan to read: straight to the Comms it waits in.
+    ...crew.flatMap((a) =>
+      a.permission && !yesOrNo(a.permission)
+        ? [
+            {
+              label:
+                a.permission.toolName === 'ExitPlanMode'
+                  ? `Read ${a.permission.agentName}'s plan`
+                  : `Answer ${a.permission.agentName}'s question`,
+              run: () => focus(a.agent.id, undefined, 'comms')
+            }
+          ]
+        : []
+    ),
     ...crew.map((a, i) => ({
       label: `Talk to ${a.agent.name}`,
       hint: i < 9 ? `${MOD}${i + 1}` : undefined,
@@ -497,7 +538,7 @@ function App(): React.JSX.Element {
           : c.working
             ? `${c.working} working`
             : undefined,
-        run: () => void window.api.crews.switch(c.id)
+        run: () => leaveBuild() && void window.api.crews.switch(c.id)
       })),
     ...crew
       .filter((a) => a.agent.running)
@@ -508,6 +549,10 @@ function App(): React.JSX.Element {
     { label: 'Open Comms', run: () => setTab('comms') },
     { label: 'Open Config', run: () => setTab('config') },
     { label: 'Open Briefing', run: () => setTab('briefing') },
+    ...crew.map((a) => ({
+      label: `Config: ${a.agent.name}`,
+      run: () => focus(a.agent.id, undefined, 'config')
+    })),
     { label: 'Open Board', run: openBoard },
     { label: 'Open the to-do list', run: openBoard },
     { label: 'Trophies and levels', run: () => setTrophies(true) },
@@ -529,10 +574,10 @@ function App(): React.JSX.Element {
       run: () => void window.api.setAway(!state.away.on)
     },
     { label: campus ? 'Campus: back to the office' : 'Campus: see every crew', run: toggleCampus },
-    { label: 'Map: whole office', run: () => setView({ mode: 'map' }) },
-    { label: 'Map: follow whoever is busy', run: () => setView({ mode: 'follow' }) },
-    { label: 'Map: walk the office', hint: 'P', run: () => setView({ mode: 'play' }) },
-    { label: 'Map: build (move and resize rooms)', run: () => setView({ mode: 'build' }) },
+    { label: 'Map: whole office', run: () => goView({ mode: 'map' }) },
+    { label: 'Map: follow whoever is busy', run: () => goView({ mode: 'follow' }) },
+    { label: 'Map: walk the office', hint: 'P', run: () => goView({ mode: 'play' }) },
+    { label: 'Map: build (move and resize rooms)', run: () => goView({ mode: 'build' }) },
     {
       label: 'Map: next colour palette',
       run: () => setPaletteIdx((i) => (i + 1) % PALETTES.length)
@@ -555,6 +600,7 @@ function App(): React.JSX.Element {
           <CrewPicker
             crews={state.crews}
             managers={team.filter((a) => a.agent.id !== CEO_ID).length}
+            mayLeave={leaveBuild}
           />
           <button
             className={`new-project-button ${onCampus ? 'on' : ''}`}
@@ -684,7 +730,10 @@ function App(): React.JSX.Element {
                   Weather on the map
                 </label>
                 <SavedPrompts />
-                <TourMenu tour={tour} close={close} />
+                <TourMenu
+                  tour={{ ...tour, start: (resume) => leaveBuild() && tour.start(resume) }}
+                  close={close}
+                />
               </>
             )}
           </Popover>
@@ -730,7 +779,7 @@ function App(): React.JSX.Element {
           onAdd={() => setAdding(true)}
           onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
-          onWalk={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
+          onWalk={() => goView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
           trophies={progress.earned.length}
           onTrophies={() => setTrophies(true)}
           touring={!!tour.running}
@@ -763,7 +812,8 @@ function App(): React.JSX.Element {
             weather={weatherFor(state.rateLimit?.status)}
             ambience={ambience}
             view={view}
-            onView={setView}
+            onView={goView}
+            onBuildDirty={(d) => (buildDirty.current = d)}
             briefing={state.briefing}
             notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
             approvalId={askingRequest?.id ?? null}

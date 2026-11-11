@@ -48,6 +48,30 @@ await page.keyboard.press(`${mod}+k`)
 await page.keyboard.press('Escape')
 check('Escape closes the palette', (await page.locator('.palette').count()) === 0)
 
+// "Config: <name>" goes straight to that teammate's settings.
+await page.keyboard.press(`${mod}+k`)
+await page.keyboard.type('config: research')
+await page.keyboard.press('Enter')
+check(
+  "the palette opens a teammate's Config in one step",
+  (await tabOn()).startsWith('Config') && (await commsName()) === 'researcher',
+  await tabOn()
+)
+
+// ? (Guide) and P (walk the office) work from a focused button too, not only from the page.
+await page.locator('.tabs button', { hasText: 'Briefing' }).focus()
+await page.keyboard.press('?')
+check('? opens Guide with a button focused', (await commsName()) === 'guide', await commsName())
+await page.locator('.tabs button', { hasText: 'Comms' }).focus()
+await page.keyboard.press('p')
+await page.waitForTimeout(300)
+check(
+  'P walks the office with a button focused',
+  (await page.locator('.seg button.on').innerText()) === 'Walk the office'
+)
+await page.keyboard.press('p')
+await page.waitForTimeout(300)
+
 // Cmd/Ctrl+digit picks a teammate by their place in the crew list, from inside a text field too.
 const snap = await page.evaluate(() => window.api.snapshot())
 const fourth = snap.agents[3].agent
@@ -75,6 +99,25 @@ const request = {
 }
 await send({ agentId: fourth.id, type: 'permission', request, requests: [request] })
 await page.waitForSelector('.approvals-count')
+// On a Mac, Option+N while typing starts an ñ: it is the field's, and answers nothing. (On
+// Windows and Linux Alt+letter types nothing, so there it still answers from a field.)
+if (process.platform === 'darwin') {
+  await page.locator('.composer textarea').focus()
+  await page.keyboard.press('Alt+KeyN')
+  await page.keyboard.press('Alt+KeyA')
+  await page.waitForTimeout(200)
+  const typed = await app.evaluate(() => (globalThis as { responded?: unknown[] }).responded)
+  check(
+    'Option+N and Option+A while typing on a Mac answer nothing',
+    JSON.stringify(typed) === '[]',
+    JSON.stringify(typed)
+  )
+  await app.evaluate(() => {
+    ;(globalThis as { responded?: unknown[] }).responded = []
+  })
+  await page.locator('.composer textarea').fill('')
+}
+await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 await page.keyboard.press('Alt+KeyY')
 await page.waitForTimeout(200)
 const responded = await app.evaluate(() => (globalThis as { responded?: unknown[] }).responded)
@@ -83,6 +126,38 @@ check(
   JSON.stringify(responded) === JSON.stringify([[fourth.id, 'req-1', 'allow', null]]) ||
     JSON.stringify(responded) === JSON.stringify([[fourth.id, 'req-1', 'allow']]),
   JSON.stringify(responded)
+)
+// A question has its own entry in the palette, which opens the Comms it waits in.
+const question = {
+  ...request,
+  id: 'req-2',
+  toolName: 'AskUserQuestion',
+  input: {
+    questions: [
+      {
+        question: 'Which colour?',
+        header: 'Colour',
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+        multiSelect: false
+      }
+    ]
+  }
+}
+await send({ agentId: fourth.id, type: 'permission', request: question, requests: [question] })
+await page.keyboard.press(`${mod}+1`)
+await page.keyboard.press(`${mod}+k`)
+await page.keyboard.type('answer')
+check(
+  'a waiting question has its own palette entry',
+  (await page.locator('.palette-item').allInnerTexts()).join() ===
+    `Answer ${fourth.name}'s question`,
+  (await page.locator('.palette-item').allInnerTexts()).join()
+)
+await page.keyboard.press('Enter')
+check(
+  'which opens the Comms it waits in',
+  (await commsName()) === fourth.name.toLowerCase(),
+  await commsName()
 )
 await send({ agentId: fourth.id, type: 'permission', request: null, requests: [] })
 

@@ -62,6 +62,8 @@ export interface WakeTask {
   display?: string
   // The Owner's request this follows up (see QueuedTask.request).
   request?: string
+  // The message this wakes the agent to read (see QueuedTask.note).
+  note?: string
 }
 
 // What the board needs from the crew to deliver direct messages and the CEO's delegations.
@@ -589,7 +591,10 @@ export class Board {
   // busy agent or a paused queue gets it as the next task instead (the queue is saved, so a
   // restart keeps it). True when the task was started or queued.
   deliver(agentId: string, line: string, wake?: WakeTask): boolean {
-    if (wake && this.hooks.wake(agentId, { ...wake, prompt: `${line}\n\n${wake.prompt}` }, true))
+    if (
+      wake &&
+      this.hooks.wake(agentId, { ...wake, prompt: `${line}\n\n${wake.prompt}`, note: line }, true)
+    )
       return true
     this.note(agentId, line)
     return false

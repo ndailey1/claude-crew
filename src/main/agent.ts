@@ -118,6 +118,9 @@ export interface QueuedTask {
   plan?: boolean
   // Names the task while it waits in the queue (see removeQueued and friends).
   qid?: string
+  // The message a wake-up carries in its prompt: if the task is thrown out of the queue before
+  // it runs, this still reaches the agent, as a note for its next turn.
+  note?: string
 }
 
 // What survives an app restart.
@@ -366,7 +369,13 @@ export class AgentSession {
     private hooks?: SessionHooks,
     restored?: StoredSession | null
   ) {
-    mkdirSync(config.workdir, { recursive: true })
+    // A folder that can't be reached right now (an unplugged drive, say) must not stop the app
+    // from opening: a task sent there says so instead (see run).
+    try {
+      mkdirSync(config.workdir, { recursive: true })
+    } catch {
+      // tried again when a task starts
+    }
     this.info = {
       id: config.id,
       name: config.name,
@@ -614,6 +623,13 @@ export class AgentSession {
     let release: (() => void) | null = null
 
     try {
+      try {
+        mkdirSync(this.config.workdir, { recursive: true })
+      } catch {
+        throw new Error(
+          `Can't open this teammate's folder (${this.config.workdir}). Is its drive connected?`
+        )
+      }
       if (blocked === undefined && this.hooks) {
         await this.hooks.planReady()
         blocked = this.hooks.planBlock() ?? null

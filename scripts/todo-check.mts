@@ -37,7 +37,7 @@ writeFileSync(
     engineer: {
       sessionId: null,
       log: [],
-      queue: [{ prompt: 'Left from last time', source: 'delegated' }],
+      queue: [{ prompt: 'Left from last time', source: 'delegated', request: 'left-over' }],
       current: null,
       paused: null,
       totals: null
@@ -55,10 +55,30 @@ const seeded: Todo = {
   createdAt: Date.now() - 60_000,
   doneAt: null
 }
-writeFileSync(join(userData, 'runtime.json'), JSON.stringify({ todos: [seeded] }))
+// And one item is under way: the task waiting in the Engineer's queue is the CEO's hand-over of it.
+const underWay: Todo = {
+  ...seeded,
+  id: '6',
+  summary: 'Speed up the build',
+  agentId: 'engineer',
+  byId: null,
+  byName: '',
+  status: 'doing',
+  request: 'left-over',
+  finished: 0
+}
+writeFileSync(join(userData, 'runtime.json'), JSON.stringify({ todos: [underWay, seeded] }))
+// Without LIVE the account check is stubbed to "not on a Claude plan", so anything that would
+// reach Claude (the CEO being told about a cancelled task) waits in its queue instead.
+const stub = join(root, 'plan.json')
+writeFileSync(stub, JSON.stringify({ ok: false, reason: 'apikey', detail: 'an API key (test)' }))
 
 const app = await electron.launch({
-  env: { ...process.env, CREW_TOUR: 'off' },
+  env: {
+    ...process.env,
+    CREW_TOUR: 'off',
+    ...(process.env.LIVE === '1' ? {} : { CREW_PLAN_STUB: stub })
+  },
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`],
   // The teammates' folders (sandbox/<id> in a dev build) land in the scratch folder.
   cwd: root
@@ -140,7 +160,7 @@ check('Guide has no Add to to-do', (await addButton.count()) === 0)
 // ---- The crew's queue on the Board, and a manager's own list ----
 await page.locator('.tabs button', { hasText: 'Board' }).click()
 const board = page.locator('.board-todo')
-check('the Board lists every item', (await board.locator('.todo').count()) === 4)
+check('the Board lists every item', (await board.locator('.todo').count()) === 5)
 const suggested = board.locator('.todo[data-todo="7"]')
 check(
   'an item says whose it is and who suggested it',
@@ -229,7 +249,7 @@ check(
   (await dark.locator('button', { hasText: 'When free' }).count()) === 1
 )
 await dark.locator('button', { hasText: 'Remove' }).click()
-await page.waitForFunction(async () => (await window.api.snapshot()).todos.length === 3)
+await page.waitForFunction(async () => (await window.api.snapshot()).todos.length === 4)
 check('Remove takes it off the list', !stored().some((t) => t.id === '8'))
 
 await page.evaluate(() => window.api.todos.add('Redraw the icons', 'designer'))
@@ -238,6 +258,43 @@ check(
   "a removed teammate's item stays, for the CEO to route",
   (await todo((t) => t.summary === 'Redraw the icons'))?.agentId === null
 )
+
+// The handed-out task is taken out of the Engineer's queue before it starts: its item is open
+// again, not under way for ever. (Left alone with LIVE, where the CEO would really be told.)
+if (process.env.LIVE !== '1') {
+  const left = (await snap()).agents.find((a) => a.agent.id === 'engineer')!.queue![0]
+  await page.evaluate((qid) => window.api.queue.remove('engineer', qid), left.id)
+  check(
+    'an item whose handed-out task is taken out of the queue is open again',
+    (await todo((t) => t.id === '6'))?.status === 'open',
+    await todo((t) => t.id === '6')
+  )
+  // The CEO was woken to be told so; the wake-up now waits in its queue (held by the stub),
+  // and an item sent to it with Start now waits behind it.
+  const ceoQueue = async (): Promise<number> =>
+    (await snap()).agents.find((a) => a.agent.id === 'ceo')!.agent.queued
+  for (let i = 0; i < 50 && (await ceoQueue()) < 1; i++) await page.waitForTimeout(100)
+  await page.evaluate(() => window.api.todos.start('7', 'now'))
+  const queued = await ceoQueue()
+  // Clear queue on the CEO: what it was to be told is kept for its next turn instead of lost,
+  // and the item it had not started on is open again.
+  await page.evaluate(() => window.api.clearQueue('ceo'))
+  const active = JSON.parse(readFileSync(join(userData, 'crews.json'), 'utf8')).active
+  const boardFile = join(userData, 'crews', active, 'board.json')
+  const notes: string[] = existsSync(boardFile)
+    ? (JSON.parse(readFileSync(boardFile, 'utf8')).notes?.ceo ?? [])
+    : []
+  check(
+    "a message waiting in the CEO's queue is kept for its next turn when the queue is cleared",
+    queued === 2 && notes.some((n) => n.includes('cancelled before starting')),
+    { queued, notes }
+  )
+  check(
+    "an item waiting in the CEO's queue is open again when the queue is cleared",
+    (await todo((t) => t.id === '7'))?.status === 'open',
+    await todo((t) => t.id === '7')
+  )
+}
 
 // ---- LIVE ----
 if (process.env.LIVE === '1') {

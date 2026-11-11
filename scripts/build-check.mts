@@ -1,7 +1,8 @@
 // The office plan and Build mode, without any Claude calls: the generated office is compact
 // (2-wide halls, rooms near the size their furniture needs) and valid for every roster, and in
 // Build mode a change can be undone and redone, the arrow keys move and resize the selected
-// room, any side of it can be dragged to resize, and a room dropped near another sticks to it.
+// room, any side of it can be dragged to resize, a room dropped near another sticks to it, and
+// leaving with changes not saved asks first from every control that leaves.
 // Usage: BUILD_TMP=<scratch dir> npx tsx scripts/build-check.mts (after a build)
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
@@ -205,6 +206,45 @@ check(
   'the edited office saves as a hand-made layout',
   !saved.auto && saved.rooms.some((r) => r.name === 'Hall' && r.x === now.x && r.w === now.w)
 )
+
+// Leaving with changes not saved asks first, whichever control would leave; "no" stays.
+const asked: string[] = []
+page.on('dialog', (d) => {
+  asked.push(d.message())
+  void d.dismiss()
+})
+await button('+ Hall').click()
+const leaves: [string, () => Promise<unknown>][] = [
+  ['the Map button', () => page.click('.seg button:text-is("Map")')],
+  [
+    'a double-click on a teammate',
+    () => page.locator('.crew-row[data-agent="engineer"]').dblclick()
+  ],
+  ['the You · Owner row', () => page.click('.owner-row')],
+  [
+    'the command palette',
+    async () => {
+      await page.keyboard.press('ControlOrMeta+k')
+      await page.keyboard.type('whole office')
+      await page.keyboard.press('Enter')
+    }
+  ],
+  ['the Campus button', () => page.click('.topbar button:text-is("Campus")')]
+]
+for (const [how, leave] of leaves) {
+  const before = asked.length
+  await leave()
+  await page.waitForTimeout(300)
+  check(
+    `leaving by ${how} with unsaved changes asks first`,
+    asked.length === before + 1 &&
+      asked[before].includes('Leave Build mode') &&
+      (await button('Discard')
+        .isEnabled()
+        .catch(() => false)),
+    asked.slice(before)
+  )
+}
 await app.close()
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')

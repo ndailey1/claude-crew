@@ -1,6 +1,6 @@
 import { Children, isValidElement, useState, type ReactNode } from 'react'
 import { riskOf } from '../../../shared/risk'
-import { commandOf, SHELL_LANGUAGES, useCommandRuns } from '../commandRuns'
+import { commandOf, SHELL_LANGUAGES, useRunsOf } from '../commandRuns'
 import { errorText } from './fmt'
 import { PreviewLinks } from './PreviewLinks'
 
@@ -9,9 +9,12 @@ import { PreviewLinks } from './PreviewLinks'
 // to be typed anywhere. A risky command (deleting, pushing, sudo…) asks first.
 export function RunnableCode({
   agentId,
+  workdir,
   children
 }: {
   agentId?: string
+  // The teammate's folder, where the command runs.
+  workdir: string
   children?: ReactNode
 }): React.JSX.Element {
   const code = Children.toArray(children)[0]
@@ -21,13 +24,13 @@ export function RunnableCode({
   const language = /language-([\w-]+)/.exec(inner?.className ?? '')?.[1] ?? ''
   const text = typeof inner?.children === 'string' ? inner.children : ''
   const runnable = !!agentId && SHELL_LANGUAGES.includes(language) && text.trim().length > 0
-  const all = useCommandRuns()
+  const all = useRunsOf(agentId, workdir)
   const [error, setError] = useState<string | null>(null)
   if (!runnable) return <pre>{children}</pre>
 
   const command = commandOf(language, text)
   // The latest run of this command for this teammate (it survives the reply being redrawn).
-  const run = all.filter((r) => r.agentId === agentId && r.command === command).pop()
+  const run = all.filter((r) => r.command === command).pop()
   const running = !!run && run.endedAt === null
   const start = (): void => {
     setError(null)

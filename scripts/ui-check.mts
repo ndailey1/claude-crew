@@ -57,6 +57,58 @@ check(
 )
 await page.locator('.seg button', { hasText: 'Map' }).click()
 
+// The Terminal view opens and closes again (closing it once took the whole window with it).
+await row('Engineer').click()
+await page.click('.comms-actions button:has-text("Terminal")')
+await page.waitForSelector('.terminal-dialog')
+await page.keyboard.press('Escape')
+await page.waitForTimeout(300)
+check(
+  'closing the Terminal view leaves the app on screen',
+  (await page.locator('.terminal-dialog').count()) === 0 &&
+    (await page.locator('.cam-canvas').count()) === 1
+)
+
+// On the Campus, asking for a view of the office brings the office back; and a free camera
+// (the map scrolled or dragged) does not outlive the trip.
+{
+  const campus = page.locator('.topbar button', { hasText: 'Campus' })
+  await campus.click()
+  await page.waitForSelector('.campus')
+  await row('PM').dblclick()
+  await page.waitForTimeout(300)
+  check(
+    'following a teammate from the Campus shows the office',
+    (await page.locator('.campus').count()) === 0 &&
+      (await camHead()).toLowerCase().includes('following')
+  )
+  await campus.click()
+  await page.waitForSelector('.campus')
+  await page.click('.owner-row')
+  await page.waitForTimeout(300)
+  check(
+    'walking the office from the Campus shows the office',
+    (await page.locator('.campus').count()) === 0 &&
+      (await camHead()).toLowerCase().includes('walking')
+  )
+  await page.locator('.seg button', { hasText: 'Map' }).click()
+  const box = (await page.locator('.cam-canvas').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -200)
+  await page.waitForTimeout(300)
+  const free = (await camHead()).toLowerCase().includes('free camera')
+  await campus.click()
+  await page.waitForSelector('.campus')
+  await campus.click()
+  await page.waitForSelector('.cam-canvas')
+  await page.waitForTimeout(300)
+  check(
+    'back from the Campus the map is whole again, not a lost free camera',
+    free && !(await camHead()).toLowerCase().includes('free camera'),
+    await camHead()
+  )
+}
+
 // The CREW bar collapses to a strip of faces: no names, the map gets the width, whoever needs
 // you still shows a "!", a face still selects, and the choice survives a reload.
 {
@@ -177,6 +229,16 @@ check(
 )
 await page.keyboard.press('Escape')
 check('inbox closes on Escape', (await page.locator('.inbox-pop').count()) === 0)
+await row('CEO').click()
+await page.locator('.inbox-chip').click()
+await page.locator('.inbox-item .inbox-who button').first().click()
+await page.waitForTimeout(200)
+check(
+  'a name in the inbox opens their Comms and the inbox steps aside',
+  (await page.locator('.inbox-pop').count()) === 0 &&
+    (await page.locator('.comms-name').innerText()).toLowerCase() === b.agent.name.toLowerCase(),
+  await page.locator('.comms-name').innerText()
+)
 
 // Briefing renders as a divided list.
 await send({
