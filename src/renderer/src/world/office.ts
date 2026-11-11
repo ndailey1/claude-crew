@@ -1344,40 +1344,19 @@ export class Office {
     this.drawShell(ctx, pal)
   }
 
-  // A corridor: a carpet runner down its length, and a low wall face along its top where a
-  // room or wall backs onto it.
+  // A corridor: a low wall face along its top where a room or wall backs onto it.
   private drawHall(
     ctx: CanvasRenderingContext2D,
     pal: Palette,
     room: BuiltRoom,
     t: RoomTheme
   ): void {
-    const { x, y, w, h } = room.spec
+    const { x, y, w } = room.spec
     const X = x * TILE
     const Y = y * TILE
     const fill = (px: number, py: number, pw: number, ph: number, color: string): void => {
       ctx.fillStyle = color
       ctx.fillRect(px, py, pw, ph)
-    }
-    if (w >= h) {
-      const ry = Y + Math.floor(h / 2) * TILE
-      fill(X, ry + 2, w * TILE, 12, pal.runnerEdge)
-      fill(X, ry + 4, w * TILE, 8, pal.runner)
-      for (let px = X + 4; px < X + w * TILE; px += 8) fill(px, ry + 7, 3, 2, pal.runnerEdge)
-    } else {
-      // Where it meets a crosswise corridor, the runner carries on to join that one's.
-      const rx = X + Math.floor(w / 2) * TILE
-      const join = (ty: number): number => {
-        const o = this.roomAt(x + Math.floor(w / 2), ty)?.spec
-        return o?.kind === 'hall' && o.w >= o.h ? (o.y + Math.floor(o.h / 2)) * TILE + 8 : -1
-      }
-      const up = join(y - 1)
-      const down = join(y + h)
-      const top = up >= 0 ? up : Y
-      const bottom = down >= 0 ? down : Y + h * TILE
-      fill(rx + 2, top, 12, bottom - top, pal.runnerEdge)
-      fill(rx + 4, top, 8, bottom - top, pal.runner)
-      for (let py = top + 4; py < bottom; py += 8) fill(rx + 7, py, 2, 3, pal.runnerEdge)
     }
     const opening = new Set<number>()
     for (const d of room.doors)
