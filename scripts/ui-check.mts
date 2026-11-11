@@ -1,13 +1,16 @@
 // Behaviour checks for the UI pass: roster clicks, Config saves, approvals inbox order,
-// Comms approval panel, reduced motion. Runs against a throwaway userData and sends no tasks.
+// Comms approval panel, the composer's @ picker and slash commands, reduced motion. Runs against
+// a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-check.mts
 import { _electron as electron } from 'playwright'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 
 const shots = process.env.SHOTS ?? resolve('sandbox/shots')
 const wanted = process.env.USERDATA ?? join(tmpdir(), 'crew-ui-check', 'userData')
+// Fresh each run: a colour saved by the last run would make the same click a no-op below.
+rmSync(wanted, { recursive: true, force: true })
 mkdirSync(wanted, { recursive: true })
 // Real path, so a symlinked temp dir (/var -> /private/var on macOS) still matches below.
 const userData = realpathSync(wanted)
@@ -152,6 +155,51 @@ await page.waitForTimeout(300)
 check('approval panel in comms', await page.locator('.comms-panel .approval').isVisible())
 await page.screenshot({ path: `${shots}/check-comms-approval.png` })
 
+// Composer: @ lists the folder's files (never a secret) and Enter inserts the relative path;
+// "/" at the start offers the slash commands, and /clear empties the box and its files.
+const workdir = b.agent.workdir
+mkdirSync(join(workdir, 'notes'), { recursive: true })
+writeFileSync(join(workdir, 'notes', 'hello.md'), '# hi\n')
+writeFileSync(join(workdir, '.env'), 'SECRET=1\n')
+const box = page.locator('.composer textarea')
+const menu = (): Promise<string[]> => page.locator('.composer-menu li').allInnerTexts()
+await box.fill('look at @hel')
+await page.waitForTimeout(400)
+check(
+  '@ lists the folder files',
+  (await menu()).some((t) => t.includes('notes/hello.md'))
+)
+await page.screenshot({ path: `${shots}/check-composer-menu.png` })
+await box.fill('look at @.env')
+await page.waitForTimeout(100)
+check('…but never a secret', (await menu()).length === 0, (await menu()).join(', '))
+await box.fill('look at @hel')
+await page.waitForTimeout(100)
+await page.keyboard.press('Enter')
+check(
+  'Enter inserts the relative path',
+  (await box.inputValue()) === 'look at @notes/hello.md ',
+  await box.inputValue()
+)
+rmSync(join(workdir, 'notes'), { recursive: true, force: true })
+rmSync(join(workdir, '.env'), { force: true })
+await page
+  .locator('.composer input[type=file]')
+  .setInputFiles([{ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') }])
+await box.fill('/cl')
+await page.waitForTimeout(100)
+check(
+  '/ offers /clear',
+  (await menu()).some((t) => t.startsWith('/clear')),
+  (await menu()).join(', ')
+)
+await page.keyboard.press('Enter')
+await page.waitForTimeout(100)
+check(
+  '/clear empties the box and its files',
+  (await box.inputValue()) === '' && (await page.locator('.attachment').count()) === 0
+)
+
 // Reduced motion stops every animation, including the approvals pulse.
 const cdp = await page.context().newCDPSession(page)
 await cdp.send('Emulation.setEmulatedMedia', {
@@ -161,6 +209,61 @@ const anim = await page.evaluate(
   () => getComputedStyle(document.querySelector('.inbox-chip .approvals-count')!).animationName
 )
 check('reduced motion', anim === 'none', anim)
+
+// The right panel's edge drags wider, the map gives way, the width survives a reload, and a
+// double-click puts it back.
+const commsW = async (): Promise<number> =>
+  (await page.locator('.comms-panel').boundingBox())!.width
+const mapW = async (): Promise<number> => (await page.locator('.cam-panel').boundingBox())!.width
+const [comms0, map0] = [await commsW(), await mapW()]
+const grip = (await page.locator('.splitter').boundingBox())!
+const gx = grip.x + grip.width / 2
+const gy = grip.y + grip.height / 2
+await page.mouse.move(gx, gy)
+await page.mouse.down()
+await page.mouse.move(gx - 75, gy, { steps: 5 })
+await page.mouse.move(gx - 150, gy, { steps: 5 })
+await page.mouse.up()
+await page.waitForTimeout(200)
+const [comms1, map1] = [await commsW(), await mapW()]
+check(
+  'dragging the edge 150px left widens Comms by 150px',
+  Math.abs(comms1 - comms0 - 150) <= 3,
+  `${comms0} -> ${comms1}`
+)
+check('…and the map gives the room', Math.abs(map0 - map1 - 150) <= 3, `${map0} -> ${map1}`)
+await page.mouse.move(gx - 150, gy)
+await page.mouse.down()
+await page.mouse.move(0, gy, { steps: 10 })
+await page.mouse.up()
+await page.waitForTimeout(200)
+check('the map keeps at least 420px', (await mapW()) >= 419, String(await mapW()))
+await page.locator('.splitter').focus()
+const beforeKey = await commsW()
+await page.keyboard.press('ArrowRight')
+await page.waitForTimeout(100)
+check(
+  'the arrow keys on the edge resize it (and stay off the map)',
+  Math.abs(beforeKey - (await commsW()) - 24) <= 2 &&
+    !(await page.evaluate(() => !!document.activeElement?.closest('.cam-screen'))),
+  `${beforeKey} -> ${await commsW()}`
+)
+const kept = await commsW()
+await page.reload()
+await page.waitForSelector('.comms-panel')
+await page.waitForTimeout(300)
+check(
+  'the width survives a reload',
+  Math.abs((await commsW()) - kept) <= 2,
+  `${kept} -> ${await commsW()}`
+)
+await page.locator('.splitter').dblclick()
+await page.waitForTimeout(200)
+check(
+  'a double-click puts it back',
+  Math.abs((await commsW()) - comms0) <= 2,
+  String(await commsW())
+)
 
 await app.close()
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed')

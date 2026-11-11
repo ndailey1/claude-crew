@@ -495,18 +495,22 @@ export function ReviewButton({
   agentId,
   agentName,
   hasRepo,
-  busy
+  busy,
+  open,
+  onOpen
 }: {
   agentId: string
   agentName: string
   hasRepo: boolean
   busy: boolean
+  // Owned by the caller, so /review in the composer opens the same panel.
+  open: boolean
+  onOpen: (open: boolean) => void
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false)
   return (
     <>
       <button
-        onClick={() => setOpen(true)}
+        onClick={() => onOpen(true)}
         title={
           hasRepo
             ? 'See what changed; save a checkpoint, catch up with the main copy, publish for review'
@@ -521,7 +525,7 @@ export function ReviewButton({
           agentName={agentName}
           hasRepo={hasRepo}
           busy={busy}
-          onClose={() => setOpen(false)}
+          onClose={() => onOpen(false)}
         />
       )}
     </>

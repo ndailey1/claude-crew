@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { execFile } from 'node:child_process'
-import { join, sep } from 'path'
+import { readdirSync, type Dirent } from 'node:fs'
+import { basename, join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -12,6 +13,7 @@ import { Fleet } from './fleet'
 import { repoRoot } from './git'
 import { defaultParent } from './project'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
+import { attachmentProblem } from './policy'
 import type {
   AgentPolicy,
   AgentSettings,
@@ -54,6 +56,35 @@ function isAppUrl(url: string | undefined): boolean {
 
 function openExternal(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+// The files in a manager's folder as relative paths, for the composer's @ picker: nothing from
+// .git or node_modules, and nothing the attachment check refuses (a secret, the production
+// checkout). Symlinks are left out, so a link can't lead anywhere else.
+// ponytail: capped at the first 2000 files seen, not the best 2000; filter in main if that bites.
+const SKIP = new Set(['.git', 'node_modules', '.DS_Store'])
+const FILE_CAP = 2000
+function listFiles(workdir: string): string[] {
+  if (attachmentProblem(basename(workdir), workdir)) return []
+  const out: string[] = []
+  const walk = (dir: string, rel: string): void => {
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      if (out.length >= FILE_CAP) return
+      const path = join(dir, e.name)
+      if (SKIP.has(e.name) || attachmentProblem(e.name, path)) continue
+      const name = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) walk(path, name)
+      else if (e.isFile()) out.push(name)
+    }
+  }
+  walk(workdir, '')
+  return out.sort()
 }
 
 // Like ipcMain.handle, but refuses calls from any frame that isn't the app's renderer.
@@ -150,12 +181,14 @@ function registerIpc(): void {
       effort?: Effort,
       handoff?: HandoffSpec,
       model?: string,
-      plan?: boolean
-    ) => crew().run(id, prompt, effort, handoff, model, undefined, plan === true)
+      plan?: boolean,
+      followUp?: boolean
+    ) => crew().run(id, prompt, effort, handoff, model, undefined, plan === true, followUp === true)
   )
   handle('crew:revisePlan', (_, id: string, requestId: string, note: string) =>
     crew().revisePlan(String(id), String(requestId), note)
   )
+  handle('crew:slots', (_, n: number) => crew().setSlots(n))
   handle('crew:answer', (_, id: string, requestId: string, answers: unknown) => {
     const clean: Record<string, string> = {}
     if (answers && typeof answers === 'object')
@@ -255,6 +288,12 @@ function registerIpc(): void {
   handle('project:reveal', async () => {
     const dir = crew().snapshot().project?.dir
     if (dir) await shell.openPath(dir)
+  })
+  handle('crew:files', (_, id: string) => {
+    const a = crew()
+      .snapshot()
+      .agents.find((s) => s.agent.id === id)
+    return a ? listFiles(a.agent.workdir) : []
   })
   handle('crew:dropWorktree', (_, id: string) => crew().dropWorktree(id))
   handle('crew:pickRepo', async () => {

@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
-import { claudeBinary } from './claudeBinary'
+import { claudeBinary, installedClaude } from './claudeBinary'
 import {
   AgentSession,
   PAUSED_RESTART,
@@ -149,11 +149,16 @@ interface Runtime {
   project: ProjectState | null
   // Hiring on request (see hiring.ts).
   hiring: HiringState
+  // At most this many managers work at once; set in the top bar.
+  slots: number
   // Requests the app sends by itself, again and again (see runSchedules).
   schedules: Schedule[]
   // The to-do queue (see addTodo).
   todos: Todo[]
 }
+
+const DEFAULT_SLOTS = 3
+const MAX_SLOTS = 9
 
 const emptyRuntime = (): Runtime => ({
   away: { on: false, since: null, items: [], digest: null },
@@ -163,6 +168,7 @@ const emptyRuntime = (): Runtime => ({
   autoBriefing: true,
   project: null,
   hiring: emptyHiring(),
+  slots: DEFAULT_SLOTS,
   schedules: [],
   todos: []
 })
@@ -872,6 +878,8 @@ export class Crew {
       autoBriefing: this.runtime.autoBriefing,
       project: this.runtime.project,
       hiring: this.runtime.hiring,
+      slots: this.runtime.slots,
+      claude: { installed: installedClaude().version, reason: installedClaude().reason },
       schedules: this.runtime.schedules,
       todos: this.runtime.todos
     }
@@ -1262,7 +1270,9 @@ export class Crew {
     // Shown instead of "You" on the request, when the Owner didn't type it just now.
     from?: string,
     // Plan first: nothing changes until the Owner approves the teammate's plan.
-    plan?: boolean
+    plan?: boolean,
+    // The Owner's Follow up: continues the last conversation instead of starting a fresh one.
+    followUp = false
   ): Promise<number> {
     if (!prompt.trim()) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
@@ -1290,9 +1300,10 @@ export class Crew {
         effort: GUIDE_EFFORT,
         source: 'owner'
       })
+    const text = prompt.trim()
     if (isCeo(agent))
       return this.session(id).enqueue({
-        prompt: prompt.trim(),
+        prompt: text,
         effort: effort ?? 'low',
         model,
         source: 'owner',
@@ -1300,13 +1311,14 @@ export class Crew {
         request: randomUUID()
       })
     const pos = this.session(id).enqueue({
-      prompt: prompt.trim(),
+      prompt: text,
       effort,
       model,
       source: 'owner',
       from,
       handoff: spec,
-      plan: !!plan
+      plan: !!plan,
+      ...(followUp && { followUp: true })
     })
     if (this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -2052,7 +2064,9 @@ export class Crew {
         'The Owner has now approved it. Do that step now, finish whatever depended on it, and summarize.',
       source: 'approved',
       from: 'Owner (approved after away mode)',
-      grant: { toolName: item.toolName, key: item.summary }
+      // It continues the conversation it was denied in, so the agent remembers what it was doing.
+      followUp: true,
+      grant: { toolName: item.toolName, key: item.key ?? item.summary }
     })
     const mark = (list: AwayItem[]): AwayItem[] =>
       list.map((i) => (i.id === itemId ? { ...i, approved: true } : i))
@@ -2482,6 +2496,9 @@ export class Crew {
       look: a.look,
       workdir: a.workdir,
       model: a.model,
+      // A fresh conversation per task (Follow up continues the last); the CEO keeps one per
+      // day; Guide keeps its own going.
+      conversation: isCeo(a) ? 'day' : isGuide(a) ? undefined : 'task',
       access: isCeo(a) ? 'default' : a.access,
       // Switched-off connectors and skills are deny rules like any blocked tool: a call to
       // one is refused, whatever the access mode or approval rules say.
@@ -2564,7 +2581,7 @@ export class Crew {
           changed: () => this.scheduleSave(),
           taskEnded: (task, outcome, dropped) => this.taskEnded(id, task, outcome, dropped),
           dropped: (tasks, why) => this.droppedTasks(id, tasks, why),
-          denied: (toolName, summary, agentName) =>
+          denied: (toolName, summary, agentName, key) =>
             this.addAwayItem({
               kind: 'denied',
               id: randomUUID(),
@@ -2573,6 +2590,7 @@ export class Crew {
               agentName,
               toolName,
               summary: clip(summary, 2000),
+              key,
               approved: false
             }),
           budgetStop: (text) =>
@@ -2584,7 +2602,12 @@ export class Crew {
               agentName: name(),
               text
             }),
-          rateLimit: (info) => this.rateLimit(id, info)
+          rateLimit: (info) => this.rateLimit(id, info),
+          // The CEO and Guide never wait for a slot: their turns are short.
+          ...(!isCeo(a) &&
+            !isGuide(a) && {
+              runSlot: (signal, waiting) => this.runSlot(signal, waiting)
+            })
         },
         restored
       )
@@ -2597,6 +2620,56 @@ export class Crew {
       settings: settingsOf(a),
       policy: policyOf(a)
     }))
+  }
+
+  // ---- Run slots: at most N managers work at once ----
+
+  private slotsUsed = 0
+  private slotWaiters: { grant: () => void; signal: AbortSignal }[] = []
+
+  private runSlot(signal: AbortSignal, waiting: () => void): Promise<() => void> {
+    return new Promise((resolve) => {
+      const grant = (): void => {
+        this.slotsUsed++
+        let released = false
+        resolve(() => {
+          if (released) return
+          released = true
+          this.slotsUsed--
+          this.nextSlot()
+        })
+      }
+      if (this.slotsUsed < this.runtime.slots) return grant()
+      const waiter = { grant, signal }
+      this.slotWaiters.push(waiter)
+      waiting()
+      // Stopped while waiting: it gives up its place and holds no slot.
+      signal.addEventListener(
+        'abort',
+        () => {
+          this.slotWaiters = this.slotWaiters.filter((w) => w !== waiter)
+          resolve(() => undefined)
+        },
+        { once: true }
+      )
+    })
+  }
+
+  private nextSlot(): void {
+    while (this.slotsUsed < this.runtime.slots && this.slotWaiters.length) {
+      const next = this.slotWaiters.shift()!
+      if (!next.signal.aborted) next.grant()
+    }
+  }
+
+  setSlots(n: number): void {
+    const slots = Math.floor(Number(n))
+    if (!Number.isFinite(slots) || slots < 1 || slots > MAX_SLOTS)
+      throw new Error(`Between 1 and ${MAX_SLOTS} managers at once`)
+    this.runtime = { ...this.runtime, slots }
+    this.saveRuntime()
+    this.emit({ type: 'slots', slots })
+    this.nextSlot()
   }
 
   // ---- Persistence of sessions and crew-wide runtime state ----
@@ -2660,6 +2733,10 @@ export class Crew {
         autoBriefing: stored.autoBriefing !== false,
         project: storedProject(stored.project),
         hiring: cleanHiring(stored.hiring),
+        slots:
+          Number.isInteger(stored.slots) && stored.slots! >= 1 && stored.slots! <= MAX_SLOTS
+            ? stored.slots!
+            : DEFAULT_SLOTS,
         schedules: Array.isArray(stored.schedules) ? stored.schedules : [],
         todos: Array.isArray(stored.todos) ? stored.todos : []
       }

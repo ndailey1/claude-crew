@@ -303,12 +303,65 @@ textarea:focus {
 }
 
 .layout {
+  --layout-gap: clamp(12px, 0.8vw, 16px);
+  --crew-w: clamp(220px, 14vw, 300px);
   flex: 1;
   display: grid;
-  grid-template-columns: clamp(220px, 14vw, 300px) minmax(0, 1fr) clamp(380px, 27vw, 560px);
-  gap: clamp(12px, 0.8vw, 16px);
-  padding: clamp(12px, 0.8vw, 16px);
+  /* The right panel is as wide as the Owner dragged it (--comms-w, set by App; CommsSplitter), but
+     never so wide that the map gets less than 420px; unset, it is the default. */
+  grid-template-columns:
+    var(--crew-w) minmax(0, 1fr)
+    min(
+      var(--comms-w, clamp(380px, 27vw, 560px)),
+      max(380px, calc(100% - var(--crew-w) - 420px - 2 * var(--layout-gap)))
+    );
+  gap: var(--layout-gap);
+  padding: var(--layout-gap);
   min-height: 0;
+}
+/* The right column: whichever panel the tabs show, with the resize handle in the gap to its
+   left. */
+.side {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.side > .panel {
+  flex: 1;
+  min-width: 0;
+}
+.splitter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--layout-gap));
+  width: var(--layout-gap);
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: 1px;
+}
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.resizing .splitter::after {
+  background: var(--accent);
+}
+.splitter:focus-visible {
+  outline: none;
+}
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 /* Panels */
@@ -402,6 +455,13 @@ textarea:focus {
   --status: var(--ok);
 }
 .status-failed {
+  --status: var(--bad);
+}
+.status-waiting_slot,
+.status-paused {
+  --status: var(--warn);
+}
+.status-budget {
   --status: var(--bad);
 }
 
@@ -779,10 +839,10 @@ textarea:focus {
 }
 .entry.task {
   align-self: flex-end;
-  max-width: min(85%, 68ch);
+  max-width: min(85%, 88ch);
 }
 .entry.text {
-  max-width: 68ch;
+  max-width: 88ch;
 }
 .entry.task .entry-meta {
   text-align: right;
@@ -966,6 +1026,16 @@ textarea:focus {
   align-items: center;
   margin-bottom: 8px;
 }
+/* The top bar's "at once" picker (run slots). */
+.slots-chip {
+  -webkit-app-region: no-drag;
+  gap: 6px;
+}
+.slots-chip select {
+  font: inherit;
+  padding: 0 2px;
+}
+
 .approval-badge {
   background: var(--warn);
   color: var(--accent-ink);
@@ -3358,4 +3428,73 @@ textarea:focus {
   padding: 4px 10px;
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* Files attached from the composer: a drop target, chips, and the + and mic buttons. */
+.composer.dropping {
+  outline: 2px dashed var(--border);
+  outline-offset: -4px;
+}
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.attachment button {
+  padding: 0 4px;
+  line-height: 1;
+}
+.composer-tools {
+  display: flex;
+  gap: 6px;
+  margin-right: auto;
+}
+.composer-tools button {
+  min-width: 28px;
+}
+
+/* The composer's menus: the @ file picker and the slash commands, above the box. */
+.composer-box {
+  position: relative;
+}
+.composer-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  z-index: 5;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.composer-menu li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.composer-menu li.active,
+.composer-menu li:hover {
+  background: var(--border);
+}
+.composer-menu li .muted {
+  margin-left: auto;
+  text-align: right;
 }

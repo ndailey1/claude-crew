@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { attachmentsDir } from './attachments'
 import { claudeBinary } from './claudeBinary'
@@ -8,6 +8,7 @@ import type {
   PermissionResult,
   SDKMessage
 } from '@anthropic-ai/claude-agent-sdk'
+import { PAUSED_BUDGET } from '../shared/types'
 import type {
   AgentEvent,
   AgentInfo,
@@ -33,7 +34,15 @@ import type {
   Usage
 } from '../shared/types'
 import type { Coordination } from './board'
-import { describeRule, emptyAgentUsage, matchRule, rollDay, addUsage, suggestRule } from './policy'
+import {
+  addUsage,
+  dayKey,
+  describeRule,
+  emptyAgentUsage,
+  matchRule,
+  rollDay,
+  suggestRule
+} from './policy'
 
 interface PendingPermission {
   request: PermissionRequest
@@ -54,6 +63,9 @@ export interface AgentConfig {
   accent: number
   look: LookId
   model: string | null
+  // Which conversation a task continues: 'task' starts each one fresh (Follow up continues the
+  // last), 'day' keeps one for the local day; absent, every task continues the last one.
+  conversation?: 'task' | 'day'
   access: AccessMode
   blockedTools: string[]
   // The built-in tools the session may use; absent means Claude Code's usual set. The CEO
@@ -93,6 +105,8 @@ export interface QueuedTask {
   grant?: { toolName: string; key: string }
   // Interrupted by an app restart; resumed with a note to continue.
   resumed?: boolean
+  // The Owner's Follow up: continues the last conversation instead of starting a fresh one.
+  followUp?: boolean
   // Plan first: the teammate may only read and plan until the Owner approves its plan.
   plan?: boolean
   // Names the task while it waits in the queue (see removeQueued and friends).
@@ -102,6 +116,8 @@ export interface QueuedTask {
 // What survives an app restart.
 export interface StoredSession {
   sessionId: string | null
+  // The local day the conversation started (see AgentConfig.conversation).
+  sessionDay?: string | null
   model?: string | null
   log: LogEntry[]
   queue: QueuedTask[]
@@ -145,14 +161,31 @@ export interface SessionHooks {
   // the agent removed).
   dropped(tasks: QueuedTask[], why: string): void
   // A request denied because the Owner is away.
-  denied(toolName: string, summary: string, agentName: string): void
+  // A request denied because the Owner is away; `key` is what its "Approve now" grant must match.
+  denied(toolName: string, summary: string, agentName: string, key: string): void
   budgetStop(text: string): void
   // The plan's usage limit was reached (status 'rejected') or is fine again.
   rateLimit(info: RateLimit): void
+  // One of the crew's run slots (at most N managers work at once): resolves with its release
+  // once one is free; `waiting` is called first if it has to wait. Absent: no limit.
+  runSlot?(signal: AbortSignal, waiting: () => void): Promise<() => void>
 }
 
 export const PAUSED_RESTART = 'Paused after the app restarted'
-const PAUSED_BUDGET = 'Daily budget reached'
+
+// Whether a task continues the last conversation: a task resumed after a restart or sent as a
+// Follow up always does; otherwise as the member's conversation setting says.
+export function continues(
+  task: QueuedTask,
+  config: AgentConfig,
+  sessionDay: string | null,
+  today = dayKey()
+): boolean {
+  if (task.resumed || task.followUp || !config.conversation) return true
+  return config.conversation === 'day' && sessionDay === today
+}
+
+const SLOT_WAIT = 'Waiting for a run slot'
 const PAUSED_PLAN = 'Not on a Claude plan'
 // A spawn tool's placeholder result when its subagent carries on in the background.
 const BACKGROUNDED = /running in the background/i
@@ -235,6 +268,24 @@ function summarizeToolInput(input: Record<string, unknown>): string {
   return JSON.stringify(input)
 }
 
+// What a one-shot grant after away mode must match: the exact action, as a hash. For a
+// Write or Edit that is the path and the text it writes, so an approved write can't land
+// different content with no card; for anything else the summary (a Bash command in full).
+function grantKey(toolName: string, input: Record<string, unknown>): string {
+  const body = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(toolName)
+    ? [
+        input.file_path,
+        input.notebook_path,
+        input.content,
+        input.old_string,
+        input.new_string,
+        input.edits,
+        input.new_source
+      ]
+    : [summarizeToolInput(input)]
+  return createHash('sha1').update(JSON.stringify(body)).digest('hex')
+}
+
 const usd = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
 
 function toolResultText(content: unknown): string {
@@ -260,6 +311,7 @@ export class AgentSession {
   private current: QueuedTask | null = null
   private usage: AgentUsage = emptyAgentUsage()
   private totals: SessionTotals | null = null
+  private sessionDay: string | null = null
   private grants: { toolName: string; key: string }[] = []
   private shuttingDown = false
   // Per run: whether the task got past the plan check and the SDK session started, and how
@@ -311,6 +363,7 @@ export class AgentSession {
       this.log = restored.log ?? []
       this.usage = rollDay({ ...emptyAgentUsage(), ...restored.usage })
       this.totals = restored.totals ?? null
+      this.sessionDay = restored.sessionDay ?? null
       // A task cut off by quitting goes back to the front, marked to carry on. Tasks saved
       // before the CEO became an agent called the Owner's requests 'ceo'.
       this.queue = [
@@ -352,6 +405,7 @@ export class AgentSession {
     const waiting = this.busy && !this.started && this.current ? [this.current] : []
     return {
       sessionId: this.info.sessionId,
+      sessionDay: this.sessionDay,
       model: this.info.model,
       log,
       queue: [...waiting, ...this.queue],
@@ -520,6 +574,7 @@ export class AgentSession {
     // Why the task ended without a result (the SDK threw), for the report to the CEO.
     let failure: string | null = null
     let held = false
+    let release: (() => void) | null = null
 
     try {
       if (blocked === undefined && this.hooks) {
@@ -530,6 +585,12 @@ export class AgentSession {
           held = true
           return
         }
+      }
+      if (this.hooks?.runSlot) {
+        release = await this.hooks.runSlot(this.abort.signal, () =>
+          this.setStatus('waiting_slot', SLOT_WAIT)
+        )
+        if (this.abort.signal.aborted) throw new Error('Stopped')
       }
       this.started = true
       if (task.grant) this.grants.push(task.grant)
@@ -593,6 +654,17 @@ export class AgentSession {
                   {
                     hooks: [
                       async (input) => {
+                        // Only a call that was allowed and ran gets here, so this is where an
+                        // edit counts as a touch on the board (a refused one holds nothing).
+                        if (
+                          input.hook_event_name === 'PostToolUse' &&
+                          input.tool_input &&
+                          typeof input.tool_input === 'object'
+                        )
+                          coord.observe(
+                            input.tool_name,
+                            input.tool_input as Record<string, unknown>
+                          )
                         // A subagent's tool call: leave the notes for the manager to read.
                         if (input.agent_id) return {}
                         const board = coord.drainNotes()
@@ -616,7 +688,9 @@ export class AgentSession {
               this.decide(toolName, input, signal, agentID)
           }
         })
-      const resume = this.info.sessionId ?? undefined
+      const resume = continues(task, this.config, this.sessionDay)
+        ? (this.info.sessionId ?? undefined)
+        : undefined
       this.sawInit = false
       this.steps = 0
       this.listed = false
@@ -649,6 +723,7 @@ export class AgentSession {
         this.setStatus('failed', 'Session error')
       }
     } finally {
+      release?.()
       this.clearPending({ behavior: 'deny', message: 'Session ended' })
       const aborted = this.abort.signal.aborted
       for (const id of this.subs.keys()) this.finishSub(id, !aborted)
@@ -1002,7 +1077,7 @@ export class AgentSession {
       }
       return this.requestPermission(toolName, input, signal, agentID)
     }
-    const key = summarizeToolInput(input)
+    const key = grantKey(toolName, input)
     const grant = this.grants.findIndex((g) => g.toolName === toolName && g.key === key)
     if (grant >= 0) {
       this.grants.splice(grant, 1)
@@ -1038,7 +1113,7 @@ export class AgentSession {
     this.push({ kind: 'permission', ts: Date.now(), toolName, decision: 'deny', by: 'Owner away' })
     // A question has no action to "approve now" later: the agent picks an option itself.
     if (toolName !== 'AskUserQuestion')
-      this.hooks?.denied(toolName, summarizeToolInput(input), asker)
+      this.hooks?.denied(toolName, summarizeToolInput(input), asker, grantKey(toolName, input))
   }
 
   private requestPermission(
@@ -1199,6 +1274,7 @@ export class AgentSession {
       case 'system':
         if (msg.subtype === 'init') {
           this.sawInit = true
+          if (msg.session_id !== this.info.sessionId) this.sessionDay = dayKey()
           this.update({ model: msg.model, sessionId: msg.session_id })
           this.hooks?.changed()
         } else if (msg.subtype === 'task_started' && msg.tool_use_id) {
@@ -1238,7 +1314,6 @@ export class AgentSession {
             const input = (block.input ?? {}) as Record<string, unknown>
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
-            this.coord?.observe(block.name, input)
             if (block.name === 'TodoWrite' && Array.isArray(input.todos))
               this.setChecklist(
                 (input.todos as { content?: unknown; status?: unknown }[]).map((t) => ({
@@ -1477,7 +1552,6 @@ export class AgentSession {
         this.updateSub(parentId, { status: 'thinking', tool: null, activity: 'Thinking…' })
       } else if (block.type === 'tool_use' && block.name) {
         const input = (block.input ?? {}) as Record<string, unknown>
-        this.coord?.observe(block.name, input)
         const summary = summarizeToolInput(input)
         this.updateSub(parentId, {
           status: 'running_tool',

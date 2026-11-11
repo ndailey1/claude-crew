@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { attachmentProblem } from '../../../shared/secrets'
 import {
   CEO_ID,
   EFFORTS,
@@ -29,6 +30,21 @@ import { QueueList } from './QueueList'
 import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
+
+// Slash commands: the composer's own buttons, typed at the start of the box. /follow-up takes
+// the text to send after it; the others run on Enter.
+const SLASH = [
+  { name: 'follow-up', hint: 'Continue the last conversation with the text after it', text: true },
+  { name: 'stop', hint: 'Stop the current task' },
+  { name: 'clear', hint: 'Clear the draft and attached files' },
+  { name: 'review', hint: 'See what changed; checkpoint, catch up, publish' }
+] as const
+type SlashName = (typeof SLASH)[number]['name']
+interface MenuItem {
+  key: string
+  label: string
+  hint?: string
+}
 
 // What was typed, with the attached files named under it.
 const withFiles = (text: string, files: string[]): string =>
@@ -102,6 +118,8 @@ export function Comms({
   const filePicker = useRef<HTMLInputElement>(null)
   // A request on its way to the main process: a second Enter must not send it twice.
   const [sending, setSending] = useState(false)
+  const [dropping, setDropping] = useState(false)
+  const textBox = useRef<HTMLTextAreaElement>(null)
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -145,6 +163,55 @@ export function Comms({
   const chosen = efforts[agent.id] ?? ''
   const effort = chosen && levels.includes(chosen) ? chosen : ''
   const busy = agent.running
+  const canReview = !!repo
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const setDraft = (text: string): void => setDrafts((d) => ({ ...d, [agent.id]: text }))
+
+  // The menus above the box: "/" at the start offers the slash commands that apply; "@" at the
+  // end offers the folder's files (fetched when it opens). Escape hides a menu until the box
+  // changes; arrows move, Enter or Tab picks.
+  const offered: Record<SlashName, boolean> = {
+    'follow-up': !ceo && !guide,
+    stop: busy,
+    clear: true,
+    review: canReview
+  }
+  const slashQuery = /^\/(\S*)$/.exec(draft)?.[1]
+  const mentionQuery = guide ? undefined : /(^|\s)@([^\s@]*)$/.exec(draft)?.[2]
+  const [hidden, setHidden] = useState('')
+  const [active, setActive] = useState(0)
+  const [paths, setPaths] = useState<{ id: string; list: string[] }>({ id: '', list: [] })
+  const wantPaths = mentionQuery !== undefined
+  useEffect(() => {
+    if (!wantPaths) return
+    const id = agent.id
+    let alive = true
+    window.api
+      .files(id)
+      .then((list) => alive && setPaths({ id, list }))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [wantPaths, agent.id])
+  let items: MenuItem[] = []
+  if (draft === hidden) items = []
+  else if (slashQuery !== undefined)
+    items = SLASH.filter((c) => offered[c.name] && c.name.startsWith(slashQuery)).map((c) => ({
+      key: c.name,
+      label: `/${c.name}`,
+      hint: c.hint
+    }))
+  else if (mentionQuery !== undefined && paths.id === agent.id) {
+    const q = mentionQuery.toLowerCase()
+    const starts = (p: string): number => Number(p.split('/').pop()!.toLowerCase().startsWith(q))
+    items = paths.list
+      .filter((p) => p.toLowerCase().includes(q))
+      .sort((a, b) => starts(b) - starts(a))
+      .slice(0, 8)
+      .map((p) => ({ key: p, label: p }))
+  }
+  const row = Math.min(active, items.length - 1)
 
   const attempt = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setFailure(null)
@@ -158,12 +225,16 @@ export function Comms({
   }
 
   // A file from disk is sent as where it is; a pasted one (a screenshot) is saved first.
+  // Files that look like secrets (keys, .env, credentials) are refused.
   const attach = async (picked: Iterable<File>): Promise<void> => {
     const id = agent.id
     for (const file of picked)
       await attempt(async () => {
+        const where = window.api.pathForFile(file)
+        const problem = attachmentProblem(file.name, where || undefined)
+        if (problem) throw new Error(problem)
         const path =
-          window.api.pathForFile(file) ||
+          where ||
           (await window.api.saveAttachment(file.name, new Uint8Array(await file.arrayBuffer())))
         setAttached((m) => ({ ...m, [id]: [...new Set([...(m[id] ?? []), path])] }))
       })
@@ -205,10 +276,29 @@ export function Comms({
     }
   }
 
-  const submit = async (text?: string): Promise<void> => {
-    // A starter question (text) goes as it is; what was typed takes the attached files along.
+  // A task starts a fresh conversation; Follow up continues the last one. A starter question
+  // (text) goes as it is; what was typed takes the attached files along.
+  const submit = async (text?: string, followUp = false): Promise<void> => {
+    let typedText = (text ?? draft).trim()
+    const typed = text === undefined && /^\/(\S+)\s*([\s\S]*)$/.exec(typedText)
+    // "/stop", "/clear" and "/review" are commands only on their own: "/clear the cache and
+    // rebuild" is a message, sent as typed.
+    const cmd = typed && SLASH.find((c) => c.name === typed[1] && ('text' in c || !typed[2].trim()))
+    if (cmd && !offered[cmd.name]) {
+      setFailure({ id: agent.id, text: `/${cmd.name} isn't available right now` })
+      return
+    }
+    if (cmd && !('text' in cmd)) return runSlash(cmd.name)
+    if (cmd) {
+      if (!agent.sessionId) {
+        setFailure({ id: agent.id, text: 'Nothing to follow up yet: send a task first' })
+        return
+      }
+      typedText = typed[2].trim()
+      followUp = true
+    }
     const sent = text === undefined ? files : []
-    const prompt = withFiles((text ?? draft).trim(), sent)
+    const prompt = withFiles(typedText, sent)
     if (!prompt || sending) return
     setSending(true)
     try {
@@ -220,7 +310,8 @@ export function Comms({
             effort || undefined,
             handoff,
             taskModel || undefined,
-            planFirst && text === undefined
+            planFirst && text === undefined,
+            followUp
           )
         )
       ) {
@@ -234,6 +325,22 @@ export function Comms({
     } finally {
       setSending(false)
     }
+  }
+
+  const runSlash = (name: Exclude<SlashName, 'follow-up'>): void => {
+    if (name === 'clear') {
+      setFailure(null)
+      setDraft('')
+      setAttached((m) => ({ ...m, [agent.id]: [] }))
+    } else if (name === 'stop') void attempt(() => window.api.stop(agent.id))
+    else setReviewOpen(true)
+  }
+  const pick = (item: MenuItem): void => {
+    if (slashQuery !== undefined) {
+      const cmd = SLASH.find((c) => c.name === item.key)!
+      if ('text' in cmd) setDraft(`/${cmd.name} `)
+      else runSlash(cmd.name)
+    } else setDraft(draft.replace(/@[^\s@]*$/, `@${item.key} `))
   }
 
   const remove = (): void => {
@@ -324,7 +431,16 @@ export function Comms({
         )}
         <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} details={details} />
         <div className="comms-actions">
-          {repo && <ReviewButton agentId={agent.id} agentName={agent.name} hasRepo busy={busy} />}
+          {canReview && (
+            <ReviewButton
+              agentId={agent.id}
+              agentName={agent.name}
+              hasRepo
+              busy={busy}
+              open={reviewOpen}
+              onOpen={setReviewOpen}
+            />
+          )}
           <button
             disabled={busy}
             onClick={() => {
@@ -441,15 +557,19 @@ export function Comms({
       )}
 
       <form
-        className="composer"
+        className={`composer${dropping ? ' dropping' : ''}`}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
         onDragOver={(e) => {
-          if (!guide && e.dataTransfer.types.includes('Files')) e.preventDefault()
+          if (guide || !e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDropping(true)
         }}
+        onDragLeave={() => setDropping(false)}
         onDrop={(e) => {
+          setDropping(false)
           if (guide || !e.dataTransfer.files.length) return
           e.preventDefault()
           void attach(e.dataTransfer.files)
@@ -483,34 +603,75 @@ export function Comms({
             ))}
           </div>
         )}
-        <textarea
-          value={draft}
-          onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
-          onPaste={(e) => {
-            if (guide || !e.clipboardData.files.length) return
-            e.preventDefault()
-            void attach(e.clipboardData.files)
-          }}
-          onKeyDown={(e) => {
-            // Enter sends; Shift+Enter starts a new line. A held-down key sends nothing more.
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+        <div className="composer-box">
+          {items.length > 0 && (
+            <ul className="composer-menu" role="listbox">
+              {items.map((it, i) => (
+                <li
+                  key={it.key}
+                  role="option"
+                  aria-selected={i === row}
+                  className={i === row ? 'active' : ''}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    pick(it)
+                  }}
+                >
+                  <span className="mono">{it.label}</span>
+                  {it.hint && <span className="muted">{it.hint}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <textarea
+            ref={textBox}
+            value={draft}
+            onChange={(e) => {
+              setActive(0)
+              setDraft(e.target.value)
+            }}
+            onPaste={(e) => {
+              // A pasted screenshot or file attaches; pasted text types as usual.
+              if (guide || !e.clipboardData.files.length) return
               e.preventDefault()
-              if (!e.repeat) void submit()
+              void attach(e.clipboardData.files)
+            }}
+            onKeyDown={(e) => {
+              if (items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault()
+                const n = items.length
+                setActive((row + (e.key === 'ArrowDown' ? 1 : -1) + n) % n)
+                return
+              }
+              if (items.length && e.key === 'Escape') {
+                setHidden(draft)
+                return
+              }
+              if (items.length && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) {
+                e.preventDefault()
+                if (!e.repeat) pick(items[row])
+                return
+              }
+              // Enter sends; Shift+Enter starts a new line. A held-down key sends nothing more.
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                if (!e.repeat) void submit()
+              }
+            }}
+            placeholder={
+              guide
+                ? 'Ask how anything works, e.g. "What does Away do?"… (Enter to send)'
+                : ceo
+                  ? busy
+                    ? 'Queue a message for your CEO… (Enter to send)'
+                    : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
+                  : busy
+                    ? `Queue a request for ${agent.name}… (Enter to send)`
+                    : `Give a task to ${agent.name}… (Enter to send; Follow up continues the last one)`
             }
-          }}
-          placeholder={
-            guide
-              ? 'Ask how anything works, e.g. "What does Away do?"… (Enter to send)'
-              : ceo
-                ? busy
-                  ? 'Queue a message for your CEO… (Enter to send)'
-                  : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
-                : busy
-                  ? `Queue a request for ${agent.name}… (Enter to send)`
-                  : `${agent.sessionId ? 'Follow up with' : 'Give a task to'} ${agent.name}… (Enter to send)`
-          }
-          rows={3}
-        />
+            rows={3}
+          />
+        </div>
         {!ceo && !guide && (
           <label
             className="plan-first"
@@ -533,7 +694,16 @@ export function Comms({
         )}
         <div className="composer-actions">
           {!guide && (
-            <>
+            <div className="composer-tools">
+              <button
+                type="button"
+                className="attach"
+                title="Attach files or pictures. You can also paste them or drop them here."
+                aria-label="Attach a file"
+                onClick={() => filePicker.current?.click()}
+              >
+                +
+              </button>
               <input
                 ref={filePicker}
                 type="file"
@@ -546,13 +716,14 @@ export function Comms({
               />
               <button
                 type="button"
-                className="attach-button"
-                onClick={() => filePicker.current?.click()}
-                title="Attach files or pictures. You can also paste them or drop them here."
+                className="mic"
+                title="Dictate: with the cursor in the box, press the microphone key on your keyboard (or Edit › Start Dictation). The words land here."
+                aria-label="Dictate"
+                onClick={() => textBox.current?.focus()}
               >
-                Attach
+                🎤
               </button>
-            </>
+            </div>
           )}
           {!guide && choices.length > 0 && (
             <label
@@ -602,6 +773,17 @@ export function Comms({
               onClick={() => void attempt(() => window.api.stop(agent.id))}
             >
               Stop
+            </button>
+          )}
+          {!ceo && !guide && (
+            <button
+              type="button"
+              className="follow-up"
+              disabled={(!draft.trim() && !files.length) || sending || !agent.sessionId}
+              onClick={() => void submit(undefined, true)}
+              title="Continue the last conversation instead of starting a fresh one"
+            >
+              Follow up
             </button>
           )}
           {busy && !guide && (

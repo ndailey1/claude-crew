@@ -1,6 +1,8 @@
-// End-to-end check of the agent-management features: restart keeps sessions and queues,
+// End-to-end check of the agent-management features: a fresh conversation per task (Follow up
+// continues, the CEO keeps the day), restart keeps sessions and queues,
 // "Always allow" saves a rule, rules auto-allow, away mode denies and the digest lists it,
-// budget caps stop tasks, hand-offs queue (and a loop is cut off), review & land, orphan cleanup.
+// budget caps stop tasks, hand-offs queue (and a loop is cut off), at most N managers at once,
+// paused / waiting-for-a-slot on the map, review & land, orphan cleanup.
 // Runs against a throwaway userData and git repo; live tasks are tiny and use Haiku.
 //   npx electron-vite build && FEATURES_TMP=/some/scratch npx tsx scripts/features-check.mts
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
@@ -69,6 +71,12 @@ async function launch(): Promise<void> {
   }
   page = await app.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
+  // The map's debug handle, to read what each character shows.
+  await page.waitForSelector('.comms-agent')
+  await page.evaluate(() => {
+    location.hash = '#debug'
+    location.reload()
+  })
   await page.waitForSelector('.comms-agent')
 }
 
@@ -123,41 +131,98 @@ async function settle(ids: string[], ms = 240_000): Promise<void> {
   )
 }
 
-const run = (id: string, prompt: string): Promise<number> =>
-  page.evaluate(({ id, prompt }) => window.api.run(id, prompt), { id, prompt })
+const run = (id: string, prompt: string, followUp = false): Promise<number> =>
+  page.evaluate(
+    ({ id, prompt, followUp }) =>
+      window.api.run(id, prompt, undefined, undefined, undefined, undefined, followUp),
+    { id, prompt, followUp }
+  )
+type MapState = { action: string; emote: string | null } | null
+// What a character does on the map and the bubble it shows.
+const mapState = (id: string): Promise<MapState> =>
+  page.evaluate(
+    (id) =>
+      (
+        window as unknown as { __crewWorld: { stateOf: (id: string) => MapState } }
+      ).__crewWorld.stateOf(id),
+    id
+  )
+const mapShows = (id: string, action: string, emote: string): Promise<MapState> =>
+  waitFor(
+    `${id} to show ${emote} on the map`,
+    async () => {
+      const st = await mapState(id)
+      return st?.action === action && st.emote === emote ? st : null
+    },
+    15_000
+  )
+const started = (id: string, command: string): Promise<boolean | null> =>
+  waitFor(`${command} to start`, async () =>
+    (await agentOf(id)).log.some((e) => e.kind === 'tool_use' && e.summary.includes(command))
+  )
 const policy = (id: string, patch: Record<string, unknown>): Promise<void> =>
   page.evaluate(({ id, patch }) => window.api.setPolicy(id, patch), { id, patch })
 const select = (name: string): Promise<void> =>
   page.click(`.crew-list .crew-row:not(.sub):has(.crew-name:text-is("${name}"))`)
 
 await launch()
-for (const id of ['engineer', 'ops', 'researcher', 'product', 'designer'])
+for (const id of ['ceo', 'engineer', 'ops', 'researcher', 'product', 'designer'])
   await page.evaluate(({ id, m }) => window.api.updateAgent(id, { model: m }), { id, m: MODEL })
 
-// ---------- 1. Restart keeps the session, the running task and the queue ----------
+// ---------- 1. A fresh conversation per task; Follow up; the CEO's day ----------
+console.log('\n# Conversations')
+await run('engineer', 'Remember the codeword PINEAPPLE-7 for later. Reply with just OK.')
+await settle(['engineer'])
+let eng = await agentOf('engineer')
+const s1 = eng.agent.sessionId
+check('first task ran and has a session', !!s1 && lastResult(eng.log)?.result.ok === true)
+check(
+  'usage tallied from the result',
+  eng.usage.today.costUsd > 0 && eng.usage.today.tasks === 1 && !!eng.usage.lastTask,
+  `today $${eng.usage.today.costUsd.toFixed(4)}, ${eng.usage.today.inputTokens + eng.usage.today.cacheReadTokens + eng.usage.today.cacheWriteTokens} in-tokens`
+)
+await run('engineer', 'What was the codeword? Reply with just the codeword.', true)
+await settle(['engineer'])
+eng = await agentOf('engineer')
+check(
+  'Follow up continues the same conversation',
+  eng.agent.sessionId === s1 && /PINEAPPLE-7/.test(lastResult(eng.log)?.result.text ?? ''),
+  lastResult(eng.log)?.result.text?.slice(0, 60)
+)
+await run(
+  'engineer',
+  'What codeword did I ask you to remember? If you were never told one, reply with just UNKNOWN.'
+)
+await settle(['engineer'])
+eng = await agentOf('engineer')
+check(
+  'a new task starts a fresh conversation',
+  eng.agent.sessionId !== s1 && !/PINEAPPLE/.test(lastResult(eng.log)?.result.text ?? ''),
+  `${eng.agent.sessionId?.slice(0, 8)} vs ${s1?.slice(0, 8)}: ${lastResult(eng.log)?.result.text?.slice(0, 40)}`
+)
+await run('ceo', 'Remember the codeword MANGO-3 for later today. Reply with just OK.')
+await settle(['ceo'])
+const ceoSession = (await agentOf('ceo')).agent.sessionId
+await run('ceo', 'What codeword did I give you earlier today? Reply with just the codeword.')
+await settle(['ceo'])
+let ceo = await agentOf('ceo')
+check(
+  'the CEO keeps one conversation for the day',
+  ceo.agent.sessionId === ceoSession && /MANGO-3/.test(lastResult(ceo.log)?.result.text ?? ''),
+  lastResult(ceo.log)?.result.text?.slice(0, 60)
+)
+
+// ---------- 2. Restart keeps the session, the running task and the queue ----------
+// (Run slots below sleeps too, so the rule is set even when the restart is skipped.)
+await policy('engineer', { rules: [{ tool: 'Bash', match: 'sleep' }] })
 if (!skip.has('restart')) {
   console.log('\n# Restart')
-  await run('engineer', 'Remember the codeword PINEAPPLE-7 for later. Reply with just OK.')
-  await settle(['engineer'])
-  let eng = await agentOf('engineer')
-  const session1 = eng.agent.sessionId
-  check('first task ran and has a session', !!session1 && lastResult(eng.log)?.result.ok === true)
-  check(
-    'usage tallied from the result',
-    eng.usage.today.costUsd > 0 && eng.usage.today.tasks === 1 && !!eng.usage.lastTask,
-    `today $${eng.usage.today.costUsd.toFixed(4)}, ${eng.usage.today.inputTokens + eng.usage.today.cacheReadTokens + eng.usage.today.cacheWriteTokens} in-tokens`
-  )
-  await policy('engineer', { rules: [{ tool: 'Bash', match: 'sleep' }] })
-  await run('engineer', 'Run the shell command `sleep 12` with Bash, then reply with just DONE.')
-  await run(
-    'engineer',
-    'What was the codeword I asked you to remember earlier? Reply with just the codeword.'
-  )
-  await waitFor('the sleep to start', async () => {
-    const a = await agentOf('engineer')
-    return a.log.some((e) => e.kind === 'tool_use' && e.summary.includes('sleep 12'))
-  })
-  check('second task queued behind the first', (await agentOf('engineer')).agent.queued === 1)
+  await run('engineer', 'Run the shell command `sleep 20` with Bash, then reply with just DONE.')
+  await started('engineer', 'sleep 20')
+  await run('engineer', 'Reply with just OK.')
+  const before = await agentOf('engineer')
+  const session1 = before.agent.sessionId
+  check('second task queued behind the first', before.agent.queued === 1)
   await quit()
   const stored = JSON.parse(readFileSync(crewFile('sessions.json'), 'utf8'))
   check(
@@ -166,18 +231,26 @@ if (!skip.has('restart')) {
       stored.engineer.queue.length === 1 &&
       stored.engineer.sessionId === session1
   )
+  // A new day for the CEO: its next task starts fresh.
+  stored.ceo.sessionDay = '2000-01-01'
+  writeFileSync(join(userData, 'sessions.json'), JSON.stringify(stored, null, 2))
 
   await launch()
   eng = await agentOf('engineer')
   check('session id survives the restart', eng.agent.sessionId === session1)
   check(
     'chat log survives the restart',
-    eng.log.some((e) => e.kind === 'text')
+    eng.log.some((e) => e.kind === 'tool_use')
   )
   check(
     'queue comes back paused with the interrupted task first',
     eng.agent.paused === 'Paused after the app restarted' && eng.agent.queued === 2,
     `paused=${eng.agent.paused} queued=${eng.agent.queued}`
+  )
+  check(
+    'a paused manager sits at its desk with a "‖" on the map',
+    !!(await mapShows('engineer', 'paused', '‖')),
+    JSON.stringify(await mapState('engineer'))
   )
   await select('Engineer')
   await page.waitForTimeout(400)
@@ -185,17 +258,23 @@ if (!skip.has('restart')) {
   await page.click('.queue-notice button:has-text("Resume")')
   await settle(['engineer'])
   eng = await agentOf('engineer')
-  const tasks = eng.log.filter((e) => e.kind === 'task')
+  const resumedAt = eng.log.findIndex((t) => t.kind === 'task' && t.text.includes('(Resumed'))
+  check('interrupted task resumed', resumedAt >= 0)
   check(
-    'interrupted task resumed',
-    tasks.some((t) => t.kind === 'task' && t.text.includes('(Resumed after a restart.)'))
+    'it finished in its own conversation',
+    eng.log.slice(resumedAt).some((e) => e.kind === 'result' && e.result.ok),
+    lastResult(eng.log)?.result.text?.slice(0, 40)
   )
-  const answer = lastResult(eng.log)?.result.text ?? ''
-  check('resumed session remembers the codeword', /PINEAPPLE-7/.test(answer), answer.slice(0, 80))
-  check('still the same session', eng.agent.sessionId === session1)
+  await run('ceo', 'Reply with just HELLO.')
+  await settle(['ceo'])
+  ceo = await agentOf('ceo')
+  check(
+    'the CEO starts a fresh conversation on a new day',
+    !!ceo.agent.sessionId && ceo.agent.sessionId !== ceoSession
+  )
 }
 
-// ---------- 2. "Always allow…" saves a rule ----------
+// ---------- 3. "Always allow…" saves a rule ----------
 console.log('\n# Always allow saves a rule')
 await run(
   'ops',
@@ -230,7 +309,7 @@ check(
   ops.log.some((e) => e.kind === 'permission' && e.by?.startsWith('saved rule'))
 )
 
-// ---------- 3. Away mode: rules still allow, the rest is denied, then the digest ----------
+// ---------- 4. Away mode: rules still allow, the rest is denied, then the digest ----------
 console.log('\n# Away mode')
 await page.click('.away-chip')
 await waitFor('away mode on', async () => (await snap()).away.on)
@@ -287,7 +366,7 @@ check(
 )
 check('digest dismissed', (await snap()).away.digest === null)
 
-// ---------- 4. Budget caps ----------
+// ---------- 5. Budget caps ----------
 console.log('\n# Budget caps')
 await policy('researcher', {
   caps: { taskTurns: 1, taskUsd: null, dayUsd: null },
@@ -329,12 +408,21 @@ check(
     !res.log.slice(before).some((e) => e.kind === 'task'),
   `paused=${res.agent.paused} queued=${res.agent.queued}`
 )
+check(
+  'an out-of-budget manager shows an empty "$" at its desk',
+  !!(await mapShows('researcher', 'budget', '$')),
+  JSON.stringify(await mapState('researcher'))
+)
+const rosterLabel = await page
+  .locator('.crew-row[data-agent="researcher"] .crew-status')
+  .innerText()
+check('the roster says out of budget, not idle', /Out of budget/.test(rosterLabel), rosterLabel)
 await select('Researcher')
 await page.waitForTimeout(300)
 await shot('5-budget-stop')
 await page.evaluate(() => window.api.clearQueue('researcher'))
 
-// ---------- 5. Hand-offs: one-off from the composer, standing rules, loop cut-off ----------
+// ---------- 6. Hand-offs: one-off from the composer, standing rules, loop cut-off ----------
 console.log('\n# Hand-offs')
 await policy('product', {
   handoffs: [{ to: 'designer', instruction: 'Reply with just the word PONG.' }]
@@ -378,7 +466,51 @@ await page.waitForTimeout(400)
 await shot('7-board-handoffs')
 await page.click('.tabs button:has-text("Comms")')
 
-// ---------- 6. Review & land, orphan cleanup (no model calls) ----------
+// ---------- 7. At most N managers at once; the CEO never waits ----------
+console.log('\n# Run slots')
+await page.evaluate(() => window.api.setSlots(1))
+await page.waitForTimeout(300)
+check('the top bar shows the limit', (await page.inputValue('.slots-chip select')) === '1')
+await run('engineer', 'Run the shell command `sleep 20` with Bash, then reply with just DONE.')
+await started('engineer', 'sleep 20')
+await run('ops', 'Reply with just OK.')
+check(
+  'a second manager waits for the slot',
+  !!(await waitFor(
+    'Ops to wait for a slot',
+    async () => (await agentOf('ops')).agent.status === 'waiting_slot',
+    30_000
+  )),
+  (await agentOf('ops')).agent.status
+)
+check(
+  '…at its desk with an hourglass on the map',
+  !!(await mapShows('ops', 'slot', '⌛')),
+  JSON.stringify(await mapState('ops'))
+)
+await shot('8-run-slot')
+await run('ceo', 'Reply with just OK.')
+check(
+  'the CEO never waits for a slot',
+  !!(await waitFor(
+    'the CEO to answer while the slot is taken',
+    async () => {
+      const c = await agentOf('ceo')
+      const o = await agentOf('ops')
+      return !c.agent.running && !!lastResult(c.log)?.result.ok && o.agent.status === 'waiting_slot'
+    },
+    60_000
+  ))
+)
+await settle(['engineer', 'ops'])
+check(
+  'once the slot frees, the waiting manager runs',
+  lastResult((await agentOf('ops')).log)?.result.ok === true,
+  lastResult((await agentOf('ops')).log)?.result.text
+)
+await page.evaluate(() => window.api.setSlots(3))
+
+// ---------- 8. Review & land, orphan cleanup (no model calls) ----------
 console.log('\n# Review & land')
 const lander = await page.evaluate(() =>
   window.api.addAgent({ name: 'Lander', role: 'Release', team: 'engineering', instructions: '' })

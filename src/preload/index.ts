@@ -24,8 +24,11 @@ const api = {
     effort?: Effort,
     handoff?: HandoffSpec | null,
     model?: string,
-    plan?: boolean
-  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, plan),
+    plan?: boolean,
+    followUp?: boolean
+  ) =>
+    ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, plan, followUp),
+  setSlots: (n: number) => ipcRenderer.invoke('crew:slots', n),
   revisePlan: (id: string, requestId: string, note: string) =>
     ipcRenderer.invoke('crew:revisePlan', id, requestId, note),
   answer: (id: string, requestId: string, answers: Record<string, string>) =>
@@ -84,6 +87,7 @@ const api = {
   },
   capabilities: (id: string) => ipcRenderer.invoke('crew:capabilities', id),
   gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
+  files: (id: string) => ipcRenderer.invoke('crew:files', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
   pickRepo: () => ipcRenderer.invoke('crew:pickRepo'),
   analyzeRepo: (repo: string) => ipcRenderer.invoke('crew:analyze', repo),

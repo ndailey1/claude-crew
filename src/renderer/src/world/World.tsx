@@ -113,6 +113,12 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
       if (action.tool === 'report') return `${name} goes to tell ${to} how it went.`
       return `${name} goes over to talk to ${to}.`
     }
+    case 'paused':
+      return `${name} is on hold: ${(agent.paused ?? 'queue paused').toLowerCase()}.`
+    case 'budget':
+      return `${name} is out of budget for today.`
+    case 'slot':
+      return `${name} is waiting for a free run slot.`
   }
 }
 
