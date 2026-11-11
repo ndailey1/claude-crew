@@ -237,9 +237,11 @@ function pathMatch(glob: string, file: string, workdir: string): boolean {
   const g = glob.trim().replace(/\/+$/, '')
   if (g && isAbsolute(g)) return globOrPrefix(g, abs)
   const rel = relative(workdir, abs)
-  // Relative rules only ever cover files inside the workdir.
-  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return false
+  // Relative rules only ever cover files inside the workdir; a blank one covers the folder too
+  // (a Grep or Glob with no path looks at the folder itself).
+  if (rel.startsWith('..') || isAbsolute(rel)) return false
   if (!g || g === '**' || g === '.') return true
+  if (!rel) return false
   return globOrPrefix(g.replace(/^\.\//, ''), rel)
 }
 
@@ -355,6 +357,17 @@ export function suggestRule(
       return { tool: 'Edit', match: dir === '.' ? '**' : `${dir}/**` }
     }
     return { tool: 'Edit', match: '**' }
+  }
+  // A read outside the folder: its folder (a file's, or the folder searched), so the rule saved
+  // covers what was asked; never the whole disk or the whole home folder. Inside, any read.
+  if (READ_TOOLS.includes(toolName)) {
+    const target = resolve(workdir, readTarget(toolName, input, workdir))
+    const rel = relative(workdir, target)
+    if (!rel.startsWith('..') && !isAbsolute(rel)) return { tool: toolName, match: '' }
+    const file = toolName === 'Read' || toolName === 'NotebookRead'
+    const dir = file ? dirname(target) : target
+    if (dir === '/' || dir === homedir()) return null
+    return { tool: toolName, match: `${dir}/` }
   }
   if (toolName === 'WebFetch' && typeof input.url === 'string') {
     try {
