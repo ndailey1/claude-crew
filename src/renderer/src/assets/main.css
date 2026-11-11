@@ -2538,6 +2538,49 @@ textarea:focus {
   font-size: 12px;
   padding: 3px 10px;
 }
+/* How risky each request is: a coloured edge and a tag. */
+.inbox-item.risk-low,
+.inbox-item.risk-medium,
+.inbox-item.risk-high {
+  border-left: 3px solid transparent;
+  padding-left: 8px;
+}
+.inbox-item.risk-low {
+  border-left-color: var(--ok);
+}
+.inbox-item.risk-medium {
+  border-left-color: var(--warn);
+}
+.inbox-item.risk-high {
+  border-left-color: var(--bad);
+}
+.risk-tag {
+  align-self: flex-start;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+}
+.risk-tag.risk-low {
+  color: var(--ok);
+}
+.risk-tag.risk-medium {
+  color: var(--warn);
+}
+.risk-tag.risk-high {
+  color: var(--bad);
+}
+.inbox-batch {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.inbox-batch button {
+  font-size: 12px;
+  padding: 3px 10px;
+}
 
 /* UI scale: the chrome grows a little on big windows (App sets --ui-zoom). The map stage
    cancels it so the canvas stays at 1 CSS px per layout px and its pixel art stays crisp. */
@@ -3497,4 +3540,18 @@ textarea:focus {
 .composer-menu li .muted {
   margin-left: auto;
   text-align: right;
+}
+
+.modal-body label.history-scope {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.history-scope input {
+  width: auto;
+  margin: 0;
 }

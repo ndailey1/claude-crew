@@ -82,6 +82,8 @@ import {
   type OrphanItem,
   type PastConversation,
   type PastSummary,
+  type ConversationHit,
+  CURRENT_CONVERSATION,
   type ReviewInfo,
   type RuleSuggestion,
   type Schedule,
@@ -2310,7 +2312,48 @@ export class Crew {
     })
   }
 
+  // Every teammate's conversations (their current one and those in History) that contain the
+  // query, newest first: a search across the crew.
+  searchConversations(query: string): ConversationHit[] {
+    const q = query.trim().toLowerCase()
+    if (q.length < 2) return []
+    const hits: ConversationHit[] = []
+    for (const a of this.agents) {
+      const who = { agentId: a.id, agentName: a.name }
+      const log = this.session(a.id).snapshot().log
+      for (const e of log) {
+        const text = e.kind === 'result' ? e.result.text : 'text' in e ? e.text : ''
+        const at = text.toLowerCase().indexOf(q)
+        if (at < 0) continue
+        const first = log.find((x) => x.kind === 'task')
+        hits.push({
+          ...who,
+          id: CURRENT_CONVERSATION,
+          title: clip(first && 'text' in first ? first.text : 'Current conversation', 80),
+          startedAt: log[0]?.ts ?? Date.now(),
+          endedAt: log[log.length - 1]?.ts ?? Date.now(),
+          tasks: log.filter((x) => x.kind === 'task').length,
+          snippet: clip(text.slice(Math.max(0, at - 30)), 120)
+        })
+        break
+      }
+      for (const p of this.history(a.id, q)) hits.push({ ...who, ...p })
+    }
+    return hits.sort((x, y) => y.endedAt - x.endedAt).slice(0, 100)
+  }
+
   pastConversation(id: string, pastId: string): PastConversation {
+    if (pastId === CURRENT_CONVERSATION) {
+      const log = this.session(id).snapshot().log
+      return {
+        id: CURRENT_CONVERSATION,
+        title: 'Current conversation',
+        startedAt: log[0]?.ts ?? Date.now(),
+        endedAt: log[log.length - 1]?.ts ?? Date.now(),
+        tasks: log.filter((x) => x.kind === 'task').length,
+        log
+      }
+    }
     const p = (this.past[id] ?? []).find((x) => x.id === pastId)
     if (!p) throw new Error('That conversation is gone')
     const { id: _id, title, startedAt, endedAt, tasks, log } = p

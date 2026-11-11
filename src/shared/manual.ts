@@ -63,7 +63,9 @@ export const MANUAL: ManualSection[] = [
       'and buttons: Review (when they work on a project with git), Start fresh (starts a new ' +
       'conversation and keeps the old one in History; the files stay), History (past ' +
       'conversations: search them, open one to read it, and click Resume this conversation to ' +
-      'carry on from where it stopped; the current one then moves to History), Remove (takes them off the crew; their folder stays), ' +
+      'carry on from where it stopped; the current one then moves to History; tick All ' +
+      "teammates to search everyone's conversations, including what they are on now), " +
+      'Remove (takes them off the crew; their folder stays), ' +
       'Show details (the technical side) and Stop while they work. "Then hand to" under the ' +
       'box passes the finished result to another teammate.'
   },
@@ -73,7 +75,8 @@ export const MANUAL: ManualSection[] = [
       'Before a teammate changes a file, runs a command or uses the web, it asks the Owner. ' +
       'Its character shows a "!" on the map (and walks over to you if it waits a while), a card appears in its Comms, and the ' +
       'approvals chip at the top counts what is waiting (click the chip to answer everything ' +
-      'in one place). The CEO adds a line saying what the request is for. Allow means yes, ' +
+      'in one place: each request is marked Low risk, Check or High risk, and with several ' +
+      'waiting you can Allow all of them, or just the low-risk ones). The CEO adds a line saying what the request is for. Allow means yes, ' +
       'just this once. Always allow means yes, and do not ask again for the same kind of thing: ' +
       "it saves an approval rule you can see and delete in that teammate's Config, under " +
       'Approval rules. Deny means no; the teammate tries another way. "Approving" something ' +
