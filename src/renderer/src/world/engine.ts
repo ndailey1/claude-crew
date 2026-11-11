@@ -1513,7 +1513,7 @@ export class WorldEngine {
     const sorted = [...this.chars.values()].sort(
       (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
     )
-    this.drawCrowd(sorted, now)
+    this.drawCrowd(sorted, now, active)
     this.drawParticles()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
 
@@ -1702,7 +1702,7 @@ export class WorldEngine {
   // character's always show. The map overview only names people who are doing something;
   // everyone else gets a marker in their team's colour, a diamond for managers and a dot for
   // their staff. Managers' tags are in their own colour, so leads stand out from staff.
-  private drawCrowd(sorted: Character[], now: number): void {
+  private drawCrowd(sorted: Character[], now: number, active: Map<string, number>): void {
     const ctx = this.world
     const pal = this.palette
     const map = this.mode.mode === 'map'
@@ -1749,6 +1749,15 @@ export class WorldEngine {
     }
     for (const c of sorted) {
       this.drawCharacter(c, now)
+      // Furniture in front of the character goes back over them, so they stand behind it.
+      const { px, py } = this.position(c, now)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(px, py, TILE, TILE + 1)
+      ctx.clip()
+      const row = c.y + (c.ny - c.y) * c.progress
+      this.office.draw(ctx, pal, now, active, 'front', { px, py, row })
+      ctx.restore()
       if (c !== this.owner) drawTag(c)
       if (dots.has(c)) {
         const { px, py } = this.spot(c)

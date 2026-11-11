@@ -7,6 +7,8 @@ import { bake, SPRITES } from './sprites'
 export const TILE = 16
 // Tiles of grounds drawn around the building.
 export const PAD = 4
+// How far above its own tiles a piece of furniture is drawn at most (the vending machine).
+const OVERHANG = 12
 
 export type Dir = 'down' | 'up' | 'left' | 'right'
 export type RoomId = string
@@ -681,13 +683,17 @@ export class Office {
   }
 
   // 'static' paints floors, walls and furniture at rest (cached by the engine); 'live' repaints
-  // only the furniture that is animating right now, on top of that cache.
+  // only the furniture that is animating right now, on top of that cache. 'front' repaints the
+  // furniture standing in front of a character (one whose base is in a row below the
+  // character's, and which reaches up over them), so they are seen behind it; the caller clips
+  // the painting to the character.
   draw(
     ctx: CanvasRenderingContext2D,
     pal: Palette,
     now: number,
     active: Map<string, number>,
-    layer: 'static' | 'live'
+    layer: 'static' | 'live' | 'front',
+    behind?: { px: number; py: number; row: number }
   ): void {
     const r = (x: number, y: number, w: number, h: number, color: string): void => {
       ctx.fillStyle = color
@@ -1246,6 +1252,21 @@ export class Office {
       }
     }
 
+    if (layer === 'front') {
+      if (!behind) return
+      for (const room of this.rooms)
+        for (const it of room.items) {
+          if (it.soft || !it.blocks.length) continue
+          if (room.spec.y + it.y + it.h - 1 <= behind.row) continue
+          const X = (room.spec.x + it.x) * TILE
+          const Y = (room.spec.y + it.y) * TILE
+          // Furniture is drawn up to OVERHANG pixels above its own tiles.
+          if (X >= behind.px + TILE || X + it.w * TILE <= behind.px) continue
+          if (Y - OVERHANG >= behind.py + TILE || Y + it.h * TILE <= behind.py) continue
+          drawItem(room, it, X, Y)
+        }
+      return
+    }
     if (layer === 'live') {
       for (const room of this.rooms)
         for (const it of room.items)
