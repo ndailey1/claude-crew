@@ -84,7 +84,8 @@ interface Particle {
 export interface BuildOverlay {
   rooms: RoomSpec[]
   selected: string | null
-  invalid: boolean
+  // Why the selected room can't stay where it is being dragged, if it can't.
+  invalid: string | null
 }
 
 export interface WorldCallbacks {
@@ -639,9 +640,9 @@ export class WorldEngine {
   }
 
   // What a character is doing on the map and the bubble it shows (for the checks).
-  stateOf(id: string): { action: ActionKind; emote: Emote | null } | null {
+  stateOf(id: string): { action: ActionKind; emote: Emote | null; room: RoomId | null } | null {
     const c = this.chars.get(id)
-    return c ? { action: c.action.kind, emote: this.emoteOf(c) } : null
+    return c ? { action: c.action.kind, emote: this.emoteOf(c), room: this.roomOf(c) } : null
   }
 
   // What the Owner is facing right now (play mode only).
@@ -1219,8 +1220,10 @@ export class WorldEngine {
         c.info.id !== CEO_ID &&
         c.info.id !== GUIDE_ID &&
         OFF_DUTY.includes(c.action.kind)
-      )
-        this.hangOut(c, now)
+      ) {
+        if (this.free(c)) this.hangOut(c, now)
+        else this.waitAtDesk(c)
+      }
       if (c.emote && c.emoteUntil && now > c.emoteUntil) {
         c.emote = null
         c.emoteUntil = 0
@@ -1272,7 +1275,11 @@ export class WorldEngine {
     if (
       !crew.length ||
       crew.some(
-        (c) => c.invite || c.action.kind === 'meeting' || !OFF_DUTY_STATUS.includes(c.info.status)
+        (c) =>
+          c.invite ||
+          c.action.kind === 'meeting' ||
+          !OFF_DUTY_STATUS.includes(c.info.status) ||
+          !this.free(c)
       )
     )
       return
@@ -1312,6 +1319,33 @@ export class WorldEngine {
     c.dir = facingDir(c.x, c.y, target.x, target.y)
     if (!this.moving(target) && target.id !== this.talking && target.action.kind !== 'approval')
       target.dir = facingDir(target.x, target.y, c.x, c.y)
+  }
+
+  // Someone who has finished is only free to leave their desk once nothing they could be
+  // waiting on is still going: their own wrap-up and queue, their staff, and the CEO's task.
+  private free(c: Character): boolean {
+    const { info } = c
+    if (info.status !== 'done') return true
+    if (info.running || info.queued > 0) return false
+    for (const o of this.chars.values())
+      if (
+        (o.info.parentId === info.id || o.id === CEO_ID) &&
+        (o.info.running || !OFF_DUTY_STATUS.includes(o.info.status))
+      )
+        return false
+    return true
+  }
+
+  // Finished but not free yet: at their own desk (a helper, at the office table), not the
+  // hangout.
+  private waitAtDesk(c: Character): void {
+    const room = this.workRoom(c.info)
+    const desk = this.office.slots(room, c.info.parentId ? 'think' : 'write')
+    // Already there or on the way (an unlabelled spot in the room is next to a taken desk).
+    if (!desk.length) return
+    if (c.slot?.tag === desk[0].tag || (c.slot?.tag === '' && this.roomOf(c) === room)) return
+    if (c.emote === 'z') c.emote = null
+    this.goTo(c, this.pickSlot(c, desk))
   }
 
   private hangOut(c: Character, now: number): void {
@@ -1770,10 +1804,21 @@ export class WorldEngine {
       if (selected) {
         v.fillStyle = build.invalid ? 'rgba(255, 107, 107, 0.18)' : 'rgba(142, 166, 255, 0.15)'
         v.fillRect(x, y, w, h)
-        const hs = 10 * this.dpr
+        // A handle on every corner and side: each one resizes the room from there.
+        const hs = 8 * this.dpr
         v.setLineDash([])
         v.fillStyle = build.invalid ? '#ff6b6b' : '#8ea6ff'
-        v.fillRect(x + w - hs, y + h - hs, hs, hs)
+        for (const fx of [0, 0.5, 1])
+          for (const fy of [0, 0.5, 1])
+            if (fx !== 0.5 || fy !== 0.5) v.fillRect(x + fx * (w - hs), y + fy * (h - hs), hs, hs)
+        if (build.invalid) {
+          v.font = `${12 * this.dpr}px sans-serif`
+          const tw = v.measureText(build.invalid).width
+          v.fillStyle = 'rgba(20, 20, 30, 0.85)'
+          v.fillRect(x, y - 20 * this.dpr, tw + 10 * this.dpr, 18 * this.dpr)
+          v.fillStyle = '#ff6b6b'
+          v.fillText(build.invalid, x + 5 * this.dpr, y - 7 * this.dpr)
+        }
       }
     }
     v.setLineDash([])
