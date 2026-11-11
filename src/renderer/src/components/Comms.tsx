@@ -26,6 +26,8 @@ import { Feed } from './Feed'
 import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { HistoryDialog } from './HistoryDialog'
+import { TerminalDialog } from './TerminalDialog'
+import { useCommandRuns } from '../commandRuns'
 import { TodoDialog } from './TodoDialog'
 import { QueueList } from './QueueList'
 import { Checklist } from './Checklist'
@@ -163,6 +165,10 @@ export function Comms({
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
   const [history, setHistory] = useState(false)
+  const [terminal, setTerminal] = useState(false)
+  const running = useCommandRuns().filter(
+    (r) => r.agentId === agent.id && r.endedAt === null
+  ).length
   const [listing, setListing] = useState(false)
   // "Added to the to-do list", shown for a moment where it was added.
   const [added, setAdded] = useState<{ id: string; text: string } | null>(null)
@@ -616,6 +622,14 @@ export function Comms({
           </button>
           {!guide && (
             <button
+              onClick={() => setTerminal(true)}
+              title="Every command they ran, and every one you ran from a Run button, with the output"
+            >
+              Terminal{running ? ` (${running} running)` : ''}
+            </button>
+          )}
+          {!guide && (
+            <button
               disabled={!snapshot.log.length}
               onClick={() => void attempt(() => window.api.exportConversation(agent.id))}
               title="Save this conversation as a Markdown file"
@@ -653,6 +667,15 @@ export function Comms({
         </div>
       </div>
 
+      {terminal && (
+        <TerminalDialog
+          agentId={agent.id}
+          name={agent.name}
+          log={snapshot.log}
+          workdir={agent.workdir}
+          onClose={() => setTerminal(false)}
+        />
+      )}
       {history && (
         <HistoryDialog
           agentId={agent.id}
@@ -685,6 +708,7 @@ export function Comms({
         name={agent.name}
         workdir={agent.workdir}
         details={details}
+        agentId={guide ? undefined : agent.id}
         queued={agent.running ? agent.queued : 0}
         live={snapshot.live}
         onTodo={guide ? undefined : onTodo}

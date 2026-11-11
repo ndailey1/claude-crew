@@ -9,6 +9,7 @@ import { Alerts } from './alerts'
 import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
 import { listPrompts, removePrompt, savePrompt } from './prompts'
+import { listRuns, runCommand, stopAllCommands, stopCommand } from './commands'
 import { transcriptMarkdown } from '../shared/transcript'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { isTeam, type Crew } from './crew'
@@ -206,6 +207,16 @@ function registerIpc(): void {
     crew().history(String(id), String(query ?? '').slice(0, 200))
   )
   handle('crew:compact', (_, id: string) => crew().compact(String(id)))
+  // Run buttons: a command a teammate suggested, run in that teammate's folder.
+  handle('commands:run', (_, id: string, command: string) => {
+    const snap = crew()
+      .snapshot()
+      .agents.find((s) => s.agent.id === String(id))
+    if (!snap || snap.agent.id === GUIDE_ID) throw new Error('That teammate has no folder')
+    return runCommand(snap.agent.id, snap.agent.workdir, command)
+  })
+  handle('commands:stop', (_, runId: string) => stopCommand(String(runId)))
+  handle('commands:list', () => listRuns())
   // The CLAUDE.md in a teammate's folder, read and written only there.
   const claudeMdOf = (id: string): string => {
     const snap = crew()
@@ -451,7 +462,10 @@ app.whenReady().then(() => {
 })
 
 // Sessions, queues and the running task are saved so they resume after a restart.
-app.on('before-quit', () => fleet?.shutdown())
+app.on('before-quit', () => {
+  stopAllCommands()
+  fleet?.shutdown()
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import type {
   AgentPolicy,
   AgentSettings,
+  CommandRun,
   Effort,
   HandoffSpec,
   ImportMode,
@@ -36,6 +37,16 @@ const api = {
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   compact: (id: string) => ipcRenderer.invoke('crew:compact', id),
+  commands: {
+    run: (id: string, command: string) => ipcRenderer.invoke('commands:run', id, command),
+    stop: (runId: string) => ipcRenderer.invoke('commands:stop', runId),
+    list: () => ipcRenderer.invoke('commands:list'),
+    onUpdate: (cb: (run: CommandRun) => void) => {
+      const listener = (_: IpcRendererEvent, run: CommandRun): void => cb(run)
+      ipcRenderer.on('commands:update', listener)
+      return () => ipcRenderer.removeListener('commands:update', listener)
+    }
+  },
   exportConversation: (id: string) => ipcRenderer.invoke('crew:export', id),
   claudeMd: {
     get: (id: string) => ipcRenderer.invoke('crew:claudeMd:get', id),
