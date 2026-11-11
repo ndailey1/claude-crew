@@ -142,7 +142,28 @@ export const MANUAL: ManualSection[] = [
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +
       'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
-      'the crew list to follow them.'
+      'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
+      "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
+      'whiteboard opens the Board, the Briefing room table opens Briefing, the front desk opens ' +
+      "Guide, the CEO's desk opens the CEO's chat, and the hangout's games can be played."
+  },
+  {
+    title: 'Keyboard shortcuts and the command palette',
+    text:
+      'Cmd+K (Ctrl+K on Windows and Linux), or the ⌘K button at the top right, opens the command ' +
+      'palette: type a few letters of a teammate, a screen or an action (for example "board", ' +
+      '"away" or "theme"), then press Enter. Cmd/Ctrl+1 to 9 jumps to a teammate by their place ' +
+      'in the crew list. Alt+Y allows the oldest waiting approval, Alt+N denies it and Alt+A ' +
+      'always allows it; these work even while typing. ? opens Guide and P walks the office.'
+  },
+  {
+    title: 'Attaching files and watching replies',
+    text:
+      'To send a file or picture with a request, click Attach under the message box, drop the ' +
+      'file on the box, or paste it (a screenshot, say). Each one shows as a small tag you can ' +
+      'remove with ×; the teammate is told where the file is and reads it. Guide does not take ' +
+      'files. Replies appear word by word as they are written (marked "writing…", or "thinking…" ' +
+      'in grey while the teammate is still reasoning).'
   },
   {
     title: 'Hiring, Import and saved crews',

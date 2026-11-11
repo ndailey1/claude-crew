@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { LogEntry } from '../../../shared/types'
+import type { AgentSnapshot, LogEntry } from '../../../shared/types'
 import { cap, describe, inputOf, type Described, type ToolIcon } from './describe'
 import { COST_HINT, work } from './fmt'
 import { toolName } from './status'
@@ -94,9 +94,19 @@ interface Props {
   empty?: string
   // Requests waiting behind the current task; they only reach the log once they start.
   queued?: number
+  // The message being written right now.
+  live?: AgentSnapshot['live']
 }
 
-export function Feed({ log, name, workdir, details, empty, queued = 0 }: Props): React.JSX.Element {
+export function Feed({
+  log,
+  name,
+  workdir,
+  details,
+  empty,
+  queued = 0,
+  live
+}: Props): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
   const atBottom = useRef(true)
@@ -109,9 +119,19 @@ export function Feed({ log, name, workdir, details, empty, queued = 0 }: Props):
 
   useEffect(() => {
     if (!atBottom.current) return
-    endRef.current?.scrollIntoView({ behavior: first.current ? 'auto' : 'smooth', block: 'end' })
+    // Words arrive many times a second: jump to them, don't glide.
+    endRef.current?.scrollIntoView({
+      behavior: first.current || live ? 'auto' : 'smooth',
+      block: 'end'
+    })
     first.current = false
-  }, [log.length, queued])
+  }, [log.length, queued, live])
+
+  // Kept between the many re-renders of a message being streamed.
+  const entries = useMemo(
+    () => renderEntries(log, results, name, workdir, details),
+    [log, results, name, workdir, details]
+  )
 
   if (log.length === 0) {
     return (
@@ -130,95 +150,17 @@ export function Feed({ log, name, workdir, details, empty, queued = 0 }: Props):
         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
       }}
     >
-      {log.map((e, i) => {
-        switch (e.kind) {
-          case 'task':
-            return (
-              <div key={i} className="entry task">
-                <div className="entry-meta">
-                  {e.from ?? 'You'} · {time(e.ts)}
-                  {e.effort ? ` · ${e.effort} effort` : ''}
-                </div>
-                <div className="bubble">{e.text}</div>
-              </div>
-            )
-          case 'text':
-            return (
-              <div key={i} className="entry text">
-                <div className="entry-meta">
-                  {name} · {time(e.ts)}
-                </div>
-                <div className="prose">
-                  <Markdown remarkPlugins={[remarkGfm]}>{e.text}</Markdown>
-                </div>
-              </div>
-            )
-          case 'tool_use': {
-            const said = describe(e.name, inputOf(e.name, e.summary), workdir)
-            if (said.housekeeping && !details) return null
-            return (
-              <ToolCall
-                key={i}
-                entry={e}
-                said={said}
-                result={results.get(e.toolUseId)}
-                details={details}
-              />
-            )
-          }
-          case 'tool_result':
-            return null
-          case 'permission':
-            if (e.toolName === 'AskUserQuestion')
-              return (
-                <div key={i} className={`entry note decision-${e.decision}`}>
-                  {e.decision === 'deny'
-                    ? 'You skipped their question'
-                    : `You answered: ${(e.by ?? '').replace(/^[^:]*:\s*/, '') || 'with the suggestions'}`}
-                </div>
-              )
-            return (
-              <div key={i} className={`entry note decision-${e.decision}`}>
-                {e.decision === 'deny'
-                  ? 'Not allowed to'
-                  : e.decision === 'always'
-                    ? 'Always allowed to'
-                    : 'Allowed to'}{' '}
-                {describe(e.toolName, {}).ask}
-                {details && <span className="mono"> ({e.toolName})</span>}
-                {e.by && <span> · {e.by}</span>}
-              </div>
-            )
-          case 'result':
-            return (
-              <div key={i} className={`entry result ${e.result.ok ? 'ok' : 'fail'}`}>
-                <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
-                <span className="mono">
-                  {(e.result.durationMs / 1000).toFixed(1)}s
-                  {details && ` · ${e.result.turns} turn${e.result.turns === 1 ? '' : 's'}`}
-                  {e.result.usage && (
-                    <>
-                      {' · '}
-                      <span title={COST_HINT}>{work(e.result.usage.costUsd)}</span>
-                    </>
-                  )}
-                </span>
-              </div>
-            )
-          case 'board':
-            return (
-              <div key={i} className="entry note">
-                {e.text}
-              </div>
-            )
-          case 'error':
-            return (
-              <div key={i} className="entry error">
-                {e.text}
-              </div>
-            )
-        }
-      })}
+      {entries}
+      {live && (
+        <div className={`entry text live ${live.thinking ? 'thinking' : ''}`}>
+          <div className="entry-meta">
+            {name} · {live.thinking ? 'thinking…' : 'writing…'}
+          </div>
+          <div className="prose">
+            <Markdown remarkPlugins={[remarkGfm]}>{live.text}</Markdown>
+          </div>
+        </div>
+      )}
       {queued > 0 && (
         <div className="entry note queued">
           Queued · {queued === 1 ? 'one request is' : `${queued} requests are`} waiting for{' '}
@@ -228,4 +170,102 @@ export function Feed({ log, name, workdir, details, empty, queued = 0 }: Props):
       <div ref={endRef} />
     </div>
   )
+}
+
+function renderEntries(
+  log: LogEntry[],
+  results: Map<string, ToolResult>,
+  name: string,
+  workdir: string,
+  details: boolean
+): React.ReactNode {
+  return log.map((e, i) => {
+    switch (e.kind) {
+      case 'task':
+        return (
+          <div key={i} className="entry task">
+            <div className="entry-meta">
+              {e.from ?? 'You'} · {time(e.ts)}
+              {e.effort ? ` · ${e.effort} effort` : ''}
+            </div>
+            <div className="bubble">{e.text}</div>
+          </div>
+        )
+      case 'text':
+        return (
+          <div key={i} className="entry text">
+            <div className="entry-meta">
+              {name} · {time(e.ts)}
+            </div>
+            <div className="prose">
+              <Markdown remarkPlugins={[remarkGfm]}>{e.text}</Markdown>
+            </div>
+          </div>
+        )
+      case 'tool_use': {
+        const said = describe(e.name, inputOf(e.name, e.summary), workdir)
+        if (said.housekeeping && !details) return null
+        return (
+          <ToolCall
+            key={i}
+            entry={e}
+            said={said}
+            result={results.get(e.toolUseId)}
+            details={details}
+          />
+        )
+      }
+      case 'tool_result':
+        return null
+      case 'permission':
+        if (e.toolName === 'AskUserQuestion')
+          return (
+            <div key={i} className={`entry note decision-${e.decision}`}>
+              {e.decision === 'deny'
+                ? 'You skipped their question'
+                : `You answered: ${(e.by ?? '').replace(/^[^:]*:\s*/, '') || 'with the suggestions'}`}
+            </div>
+          )
+        return (
+          <div key={i} className={`entry note decision-${e.decision}`}>
+            {e.decision === 'deny'
+              ? 'Not allowed to'
+              : e.decision === 'always'
+                ? 'Always allowed to'
+                : 'Allowed to'}{' '}
+            {describe(e.toolName, {}).ask}
+            {details && <span className="mono"> ({e.toolName})</span>}
+            {e.by && <span> · {e.by}</span>}
+          </div>
+        )
+      case 'result':
+        return (
+          <div key={i} className={`entry result ${e.result.ok ? 'ok' : 'fail'}`}>
+            <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
+            <span className="mono">
+              {(e.result.durationMs / 1000).toFixed(1)}s
+              {details && ` · ${e.result.turns} turn${e.result.turns === 1 ? '' : 's'}`}
+              {e.result.usage && (
+                <>
+                  {' · '}
+                  <span title={COST_HINT}>{work(e.result.usage.costUsd)}</span>
+                </>
+              )}
+            </span>
+          </div>
+        )
+      case 'board':
+        return (
+          <div key={i} className="entry note">
+            {e.text}
+          </div>
+        )
+      case 'error':
+        return (
+          <div key={i} className="entry error">
+            {e.text}
+          </div>
+        )
+    }
+  })
 }

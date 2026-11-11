@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { attachmentsDir } from './attachments'
 import { claudeBinary } from './claudeBinary'
 import type {
   AgentDefinition,
@@ -149,6 +150,7 @@ const PAUSED_PLAN = 'Not on a Claude plan'
 // A spawn tool's placeholder result when its subagent carries on in the background.
 const BACKGROUNDED = /running in the background/i
 const LOG_KEEP = 300
+const STREAM_EVERY_MS = 60
 const AWAY_QUESTION_MESSAGE =
   'The Owner is away and cannot answer right now. Pick the most sensible option yourself, say ' +
   'which one you picked and why, and carry on.'
@@ -253,6 +255,8 @@ export class AgentSession {
   // the task ended.
   private started = false
   private sawInit = false
+  private streamed: { text: string; thinking: boolean } | null = null
+  private streamTimer: ReturnType<typeof setTimeout> | undefined
   private outcome: TaskOutcome | null = null
   // The latest result that came while staff still worked in the background: the SDK sends
   // another when they report back, and only that one ends the task.
@@ -514,11 +518,14 @@ export class AgentSession {
           options: {
             ...claudeBinary(),
             cwd: this.config.workdir,
+            // Files the Owner pasted into a request are theirs to read without asking.
+            additionalDirectories: [attachmentsDir()],
             resume,
             abortController: this.abort!,
             permissionMode: this.config.access,
             model: task.model ?? this.config.model ?? undefined,
             effort: task.effort,
+            includePartialMessages: true,
             maxTurns: caps.taskTurns ?? undefined,
             maxBudgetUsd: budget ?? undefined,
             tools: this.config.tools,
@@ -1081,6 +1088,14 @@ export class AgentSession {
             this.setStatus('thinking', this.waitingFor() ?? 'Thinking…')
         }
         break
+      case 'stream_event': {
+        // Staff's words stay with the manager; only the manager's own reply is shown live.
+        if (msg.parent_tool_use_id || msg.event.type !== 'content_block_delta') break
+        const delta = msg.event.delta
+        if (delta.type === 'text_delta') this.stream(delta.text, false)
+        else if (delta.type === 'thinking_delta') this.stream(delta.thinking, true)
+        break
+      }
       case 'assistant':
         if (msg.parent_tool_use_id) {
           this.handleSubagentAssistant(msg.parent_tool_use_id, msg.message.content)
@@ -1367,7 +1382,25 @@ export class AgentSession {
     }, SUB_LINGER_MS)
   }
 
+  // Words of the message being written, sent on in small batches rather than one event each.
+  private stream(text: string, thinking: boolean): void {
+    if (this.streamed && this.streamed.thinking !== thinking) this.flushStream()
+    this.streamed = { text: (this.streamed?.text ?? '') + text, thinking }
+    this.streamTimer ??= setTimeout(() => this.flushStream(), STREAM_EVERY_MS)
+  }
+
+  private flushStream(): void {
+    clearTimeout(this.streamTimer)
+    this.streamTimer = undefined
+    if (this.streamed) this.emit({ type: 'stream', ...this.streamed })
+    this.streamed = null
+  }
+
   private push(entry: LogEntry): void {
+    // The entry replaces whatever was streamed so far; words still waiting would only repeat it.
+    clearTimeout(this.streamTimer)
+    this.streamTimer = undefined
+    this.streamed = null
     this.log.push(entry)
     this.emit({ type: 'log', entry })
     this.hooks?.changed()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CEO_ID,
+  GUIDE_ID,
   TEAMS,
   type AgentInfo,
   type AgentSnapshot,
@@ -14,7 +15,7 @@ import { activityOf, describe, inputOf, type Described } from '../components/des
 import { errorText } from '../components/fmt'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
-import { OWNER_ID, WorldEngine, type View, type WorldAction } from './engine'
+import { OWNER_ID, WorldEngine, type Thing, type View, type WorldAction } from './engine'
 import { GAME_NAMES, type Dir, type GameId, type RoomId } from './office'
 import { BuildEditor } from './BuildEditor'
 import { questionsOf } from '../components/questions'
@@ -321,6 +322,8 @@ interface Props {
   agents: AgentInfo[]
   selectedId: string | null
   onSelect: (id: string, followId?: string, tab?: 'comms') => void
+  // Clicking furniture opens a part of the app: a tab, for a teammate when one is given.
+  onOpen: (tab: 'comms' | 'config' | 'briefing' | 'board', agentId?: string) => void
   view: View
   onView: (view: View) => void
   approvalId: string | null
@@ -345,6 +348,7 @@ export function World({
   agents,
   selectedId,
   onSelect,
+  onOpen,
   view,
   onView,
   approvalId,
@@ -723,15 +727,50 @@ export function World({
     }
   }, [playing, dialog, game, building, onView, close])
 
+  // What clicking a piece of furniture does, and the tooltip that says so. The office is the
+  // menu: a desk is its owner's settings, the whiteboard the crew's Board, and so on.
+  const thingAction = (thing: Thing | null): { label: string; run: () => void } | null => {
+    if (!thing || touring) return null
+    const { room, type, game: g } = thing
+    if (g) return { label: `Play ${GAME_NAMES[g]}`, run: () => startGame(g, null) }
+    const ownerId = room.kind === 'ceo' ? CEO_ID : room.kind === 'office' ? room.owner : undefined
+    const owner = agents.find((a) => a.id === ownerId)
+    switch (type) {
+      case 'whiteboard':
+        return { label: 'Open the Board', run: () => onOpen('board') }
+      case 'screen':
+      case 'confTable':
+        return { label: 'Open the Briefing', run: () => onOpen('briefing') }
+      case 'reception':
+        return { label: 'Ask Guide', run: () => onOpen('comms', GUIDE_ID) }
+      case 'execDesk':
+        return { label: 'Talk to the CEO', run: () => onOpen('comms', CEO_ID) }
+      case 'desk':
+      case 'staffDesk':
+      case 'racks':
+      case 'bookshelf':
+        return owner
+          ? { label: `Open ${owner.name}'s Config`, run: () => onOpen('config', owner.id) }
+          : null
+      default:
+        return null
+    }
+  }
+  const [tip, setTip] = useState<string | null>(null)
+
   const pointer = (e: React.MouseEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect()
     return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height]
   }
 
   const onMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
-    const hit = engineRef.current?.characterAt(...pointer(e)) ?? null
+    const at = pointer(e)
+    const hit = engineRef.current?.characterAt(...at) ?? null
     engineRef.current?.setHovered(hit?.id ?? null)
-    setHovering(!!hit)
+    const act =
+      hit || playing || building ? null : thingAction(engineRef.current?.thingAt(...at) ?? null)
+    setTip(act?.label ?? null)
+    setHovering(!!hit || !!act)
   }
 
   // Scroll to zoom (around the followed character, else the pointer); drag to pan.
@@ -809,6 +848,8 @@ export function World({
     const hit = engine.characterAt(fx, fy)
     if (hit?.id === OWNER_ID) return onView({ mode: 'play' })
     if (hit) return onSelect(hit.parentId ?? hit.id, hit.id)
+    const act = thingAction(engine.thingAt(fx, fy))
+    if (act) return act.run()
     if (view.mode !== 'map') return onView({ mode: 'map' })
     const target = engine.roomAtPoint(fx, fy)
     if (target) onView({ mode: 'room', room: target })
@@ -907,9 +948,11 @@ export function World({
               style={{ width: size.width, height: size.height }}
               onClick={onClick}
               onMouseMove={onMove}
+              title={tip ?? undefined}
               onMouseLeave={() => {
                 engineRef.current?.setHovered(null)
                 setHovering(false)
+                setTip(null)
               }}
             />
             {approvalMenu && !mapQuestion && asked.length > 0 && (
@@ -1066,7 +1109,7 @@ export function World({
         <span className="hint">
           {playing
             ? 'Walk up to anyone and press Enter'
-            : 'Scroll to zoom · drag to pan · click a room · P to walk'}
+            : 'Scroll to zoom · drag to pan · click things · P to walk'}
         </span>
         <button onClick={onCyclePalette} title="Change palette">
           Palette · {palette.name}

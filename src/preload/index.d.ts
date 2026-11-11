@@ -91,6 +91,8 @@ interface CrewApi {
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
+  pathForFile(file: File): string
+  saveAttachment(name: string, data: Uint8Array): Promise<string>
   /** 'darwin', 'win32' or 'linux' */
   platform: string
   /** Opens a terminal window that signs the user in to their Claude account. */

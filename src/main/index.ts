@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
+import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
 import { Crew, isTeam } from './crew'
 import { repoRoot } from './git'
@@ -236,6 +237,7 @@ function registerIpc(): void {
     return result.filePaths[0]
   })
   handle('shell:openPath', (_, path: string) => shell.openPath(path))
+  handle('attach:save', (_, name: unknown, data: unknown) => saveAttachment(name, data))
   handle('claude:signIn', () => openSignIn())
   // Claude runs its shell commands through Git Bash on Windows, so it needs Git for Windows.
   handle(

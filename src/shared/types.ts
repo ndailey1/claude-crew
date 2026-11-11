@@ -134,6 +134,9 @@ export type AgentEvent =
   | { type: 'agent'; agent: AgentInfo }
   | { type: 'subagents'; subagents: AgentInfo[] }
   | { type: 'log'; entry: LogEntry }
+  // A few more words of the reply (or of the thinking before it) being written right now. The
+  // finished message still arrives whole as a 'log' entry, which replaces what was streamed.
+  | { type: 'stream'; text: string; thinking: boolean }
   | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
   | { type: 'usage'; usage: AgentUsage }
@@ -329,6 +332,8 @@ export interface AgentSnapshot {
   permissions: PermissionRequest[]
   usage: AgentUsage
   policy: AgentPolicy
+  // The message being written right now (renderer only; see the 'stream' event).
+  live?: { text: string; thinking: boolean }
 }
 
 export interface BriefingUpdate {
