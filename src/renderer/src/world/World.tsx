@@ -22,6 +22,7 @@ import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
 import { arrowReachesMap, mapHasKeys, typingIn } from './keys'
+import { clockHour, type Weather } from './ambience'
 import { play } from '../sfx'
 
 const TEXTBOX_SPACE = 80
@@ -328,6 +329,9 @@ interface Props {
   onOpen: (tab: 'comms' | 'config' | 'briefing' | 'board', agentId?: string) => void
   // The awards on the CEO's wall open the trophy shelf.
   onTrophies?: () => void
+  // The weather over the office (see ambience.ts), and whether day, night and weather show.
+  weather?: Weather
+  ambience?: boolean
   view: View
   onView: (view: View) => void
   approvalId: string | null
@@ -354,6 +358,8 @@ export function World({
   onSelect,
   onOpen,
   onTrophies,
+  weather = 'clear',
+  ambience = true,
   view,
   onView,
   approvalId,
@@ -444,6 +450,16 @@ export function World({
       )
     )
   }, [crew])
+
+  // Day and night by this computer's clock, looked at again every minute.
+  const [hour, setHour] = useState(clockHour)
+  useEffect(() => {
+    const timer = setInterval(() => setHour(clockHour()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  useEffect(() => {
+    engine?.setAmbience(hour, weather, ambience)
+  }, [engine, hour, weather, ambience])
 
   // Agents who hand over work, report back or message each other walk over to talk.
   useEffect(
