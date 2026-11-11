@@ -700,6 +700,7 @@ function App(): React.JSX.Element {
             key={current.agent.id}
             snapshot={current}
             crew={crew}
+            schedules={state.schedules}
             palette={palette}
             tabs={tabs}
             edits={configEdits}

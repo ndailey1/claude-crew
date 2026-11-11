@@ -1019,6 +1019,52 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* Config: scheduled requests (components/ScheduleCard.tsx) */
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.schedule-list li {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel-2);
+}
+.schedule-list li.off .schedule-prompt {
+  color: var(--muted);
+}
+.schedule-when {
+  font: 500 12px var(--ui);
+  color: var(--text);
+}
+.schedule-prompt {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.config-body .schedule-actions,
+.config-body .schedule-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.config-body .schedule-actions label,
+.config-body .schedule-hours {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+}
+.schedule-hours input {
+  width: 60px;
+}
+
 /* Config: connectors and skills (components/ConnectorsSkills.tsx) */
 .caps-list label > span {
   overflow-wrap: anywhere;

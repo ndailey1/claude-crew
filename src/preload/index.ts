@@ -12,6 +12,7 @@ import type {
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
+  ScheduleInput,
   TourState
 } from '../shared/types'
 
@@ -61,6 +62,11 @@ const api = {
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
+  schedules: {
+    save: (input: ScheduleInput) => ipcRenderer.invoke('schedule:save', input),
+    remove: (id: string) => ipcRenderer.invoke('schedule:remove', id),
+    run: (id: string) => ipcRenderer.invoke('schedule:run', id)
+  },
   capabilities: (id: string) => ipcRenderer.invoke('crew:capabilities', id),
   gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),

@@ -432,6 +432,7 @@ export interface CrewSnapshot {
   // Set for a crew started with New project.
   project: ProjectState | null
   hiring: HiringState
+  schedules: Schedule[]
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----
@@ -492,6 +493,7 @@ export type CrewEvent =
   | { type: 'autoBriefing'; on: boolean }
   | { type: 'project'; project: ProjectState | null }
   | { type: 'hiring'; hiring: HiringState }
+  | { type: 'schedules'; schedules: Schedule[] }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }
@@ -621,6 +623,34 @@ export interface AwayState {
   // Collected while away; becomes the digest when away mode is turned off.
   items: AwayItem[]
   digest: AwayDigest | null
+}
+
+// A request the app sends a teammate by itself, again and again (see shared/schedule.ts).
+export type Repeat = 'day' | 'weekday' | 'week' | 'hours'
+
+export interface Schedule {
+  id: string
+  agentId: string
+  prompt: string
+  repeat: Repeat
+  // "HH:MM" on this computer's clock, for 'day', 'weekday' and 'week'.
+  time: string
+  // 0 (Sunday) to 6, for 'week'.
+  day: number
+  // For 'hours': every this many hours.
+  hours: number
+  enabled: boolean
+  createdAt: number
+  lastRun: number | null
+}
+
+export type ScheduleInput = Pick<
+  Schedule,
+  'agentId' | 'prompt' | 'repeat' | 'time' | 'day' | 'hours'
+> & {
+  // Set to change an existing schedule.
+  id?: string
+  enabled?: boolean
 }
 
 // A conversation with a teammate that Start fresh set aside: it can be read again and resumed.
