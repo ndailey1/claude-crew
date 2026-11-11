@@ -473,6 +473,9 @@ function persona(a: StoredAgent): string {
       'their behalf. Whoever gave you a task gets your final summary, so write it for them.',
     'The Owner watches your progress live and approves risky actions from the dashboard.',
     'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
+    'When the Owner should run a command themselves (to start the app, say), put it alone in a ' +
+      '```bash block: the dashboard gives it a Run button that runs it in your folder, so they ' +
+      'never have to type it.',
     a.purpose && `Your purpose: ${a.purpose}`,
     a.staff.length > 0 &&
       `You manage ${a.staff.length} subordinate(s) you can delegate to with the Agent tool: ` +

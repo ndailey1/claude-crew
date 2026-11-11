@@ -18,6 +18,7 @@ import type {
   OrphanItem,
   PastConversation,
   ConversationHit,
+  CommandRun,
   SavedPrompt,
   PastSummary,
   ReviewInfo,
@@ -52,6 +53,13 @@ interface CrewApi {
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
   /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  /** Run buttons: a suggested command run in a teammate's folder, streamed, stoppable. */
+  commands: {
+    run(id: string, command: string): Promise<CommandRun>
+    stop(runId: string): Promise<void>
+    list(): Promise<CommandRun[]>
+    onUpdate(cb: (run: CommandRun) => void): () => void
+  }
   /** Sums the conversation up (/compact) to free room in its context. */
   compact(id: string): Promise<number>
   /** Saves the current conversation as Markdown where the Owner picks; null if cancelled. */

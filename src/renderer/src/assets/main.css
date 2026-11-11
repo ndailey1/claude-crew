@@ -3773,3 +3773,89 @@ textarea:focus {
 .usage-table td:not(:first-child) {
   text-align: right;
 }
+
+/* Run buttons on shell commands in replies, and their output. */
+.code-run {
+  margin: 6px 0;
+}
+.code-run > pre {
+  margin: 0;
+}
+.code-run-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.code-run-bar button {
+  font-size: 12px;
+  padding: 2px 12px;
+}
+.code-run-status {
+  color: var(--muted);
+}
+.code-run-status.ok {
+  color: var(--ok);
+}
+.code-run-status.bad {
+  color: var(--bad);
+}
+.code-run-output {
+  margin: 4px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: var(--space);
+  color: var(--text);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The Terminal view: read-only. */
+.modal.terminal-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(900px, calc(100vw - 48px));
+  height: 80vh;
+}
+.terminal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: var(--space);
+  font-size: 12px;
+}
+.terminal-cwd {
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.terminal-entry {
+  margin-bottom: 10px;
+}
+.terminal-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.terminal-cmd {
+  color: var(--ok);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.terminal-head .hint {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.terminal-head button {
+  font-size: 11px;
+  padding: 1px 8px;
+}
+.terminal-output {
+  margin: 4px 0 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

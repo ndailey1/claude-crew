@@ -761,6 +761,22 @@ export interface ConversationHit extends PastSummary {
 }
 export const CURRENT_CONVERSATION = 'current'
 
+// A command the Owner ran with a Run button, in a teammate's folder.
+export interface CommandRun {
+  id: string
+  agentId: string
+  command: string
+  cwd: string
+  startedAt: number
+  // Null while it runs.
+  endedAt: number | null
+  exitCode: number | null
+  // stdout and stderr as they came, the last 200,000 characters.
+  output: string
+  // Ended with Stop.
+  stopped: boolean
+}
+
 // A prompt saved with /save in the composer, brought back with /name.
 export interface SavedPrompt {
   name: string

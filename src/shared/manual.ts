@@ -65,7 +65,8 @@ export const MANUAL: ManualSection[] = [
       'conversations: search them, open one to read it, and click Resume this conversation to ' +
       'carry on from where it stopped; the current one then moves to History; tick All ' +
       "teammates to search everyone's conversations, including what they are on now), " +
-      'Export (saves the conversation as a Markdown file), ' +
+      'Export (saves the conversation as a Markdown file), Terminal (read-only: every ' +
+      'command they ran with its output, and every one you ran), ' +
       'Remove (takes them off the crew; their folder stays), ' +
       'Show details (the technical side) and Stop while they work. Under the costs, Context ' +
       'shows how much of the conversation Claude holds in mind out of what fits (amber from ' +
@@ -248,6 +249,15 @@ export const MANUAL: ManualSection[] = [
       'remove with ×; the teammate is told where the file is and reads it. Guide does not take ' +
       'files. Replies appear word by word as they are written (marked "writing…", or "thinking…" ' +
       'in grey while the teammate is still reasoning).'
+  },
+  {
+    title: 'Run buttons',
+    text:
+      'When a teammate suggests a command (in a grey code box marked bash or shell), it has a ' +
+      "Run button under it: click it and the command runs in that teammate's folder, with " +
+      'its output right there; Stop ends it, Run again repeats it. You never type into a ' +
+      'terminal. A risky command (deleting, pushing, sudo and the like) asks you first. ' +
+      "Everything run this way also shows in the teammate's Terminal (a button in their Comms)."
   },
   {
     title: 'Slash commands, saved prompts and @mentions',

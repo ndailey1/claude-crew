@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import Markdown from 'react-markdown'
+import { RunnableCode } from './RunnableCode'
 import remarkGfm from 'remark-gfm'
 import type { AgentSnapshot, LogEntry } from '../../../shared/types'
 import { cap, describe, inputOf, type Described, type ToolIcon } from './describe'
@@ -98,6 +99,8 @@ interface Props {
   live?: AgentSnapshot['live']
   // Puts something the teammate said on the to-do list (a "+ To-do" on each message).
   onTodo?: (text: string) => void
+  // Whose feed it is: shell commands in replies get a Run button that runs in their folder.
+  agentId?: string
 }
 
 export function Feed({
@@ -108,7 +111,8 @@ export function Feed({
   empty,
   queued = 0,
   live,
-  onTodo
+  onTodo,
+  agentId
 }: Props): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
@@ -132,8 +136,8 @@ export function Feed({
 
   // Kept between the many re-renders of a message being streamed.
   const entries = useMemo(
-    () => renderEntries(log, results, name, workdir, details, onTodo),
-    [log, results, name, workdir, details, onTodo]
+    () => renderEntries(log, results, name, workdir, details, onTodo, agentId),
+    [log, results, name, workdir, details, onTodo, agentId]
   )
 
   if (log.length === 0) {
@@ -175,14 +179,35 @@ export function Feed({
   )
 }
 
+// Markdown's code-block renderer for a teammate, made once each: a new one on every redraw
+// would remount the blocks.
+const blocks = new Map<string, { pre: (p: { children?: React.ReactNode }) => React.JSX.Element }>()
+function blocksFor(agentId = ''): {
+  pre: (p: { children?: React.ReactNode }) => React.JSX.Element
+} {
+  let made = blocks.get(agentId)
+  if (!made) {
+    const id = agentId || undefined
+    made = {
+      pre: function Block({ children }) {
+        return <RunnableCode agentId={id}>{children}</RunnableCode>
+      }
+    }
+    blocks.set(agentId, made)
+  }
+  return made
+}
+
 function renderEntries(
   log: LogEntry[],
   results: Map<string, ToolResult>,
   name: string,
   workdir: string,
   details: boolean,
-  onTodo?: (text: string) => void
+  onTodo?: (text: string) => void,
+  agentId?: string
 ): React.ReactNode {
+  const components = blocksFor(agentId)
   return log.map((e, i) => {
     switch (e.kind) {
       case 'task':
@@ -213,7 +238,9 @@ function renderEntries(
               )}
             </div>
             <div className="prose">
-              <Markdown remarkPlugins={[remarkGfm]}>{e.text}</Markdown>
+              <Markdown remarkPlugins={[remarkGfm]} components={components}>
+                {e.text}
+              </Markdown>
             </div>
           </div>
         )
