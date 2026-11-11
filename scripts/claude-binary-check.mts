@@ -44,11 +44,11 @@ check(
   missing.reason ?? ''
 )
 const old = checkInstalled(fake('old', '2.1.258'), need)
+// The signature is checked before anything at the path runs, so an unsigned old program is
+// refused for that; the version comparison itself is checked above.
 check(
-  'older: falls back and says to run claude update',
-  !old.path &&
-    old.reason ===
-      `Installed Claude 2.1.258 is older than this build needs (${need}). Run \`claude update\`.`,
+  'older and unsigned: falls back without running it',
+  !old.path && /isn't signed by Anthropic/.test(old.reason ?? '') && old.version === null,
   old.reason ?? ''
 )
 const unsigned = checkInstalled(fake('new', '9.9.9'), need)

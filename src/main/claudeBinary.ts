@@ -82,6 +82,23 @@ export function checkInstalled(link: string, need: string): InstalledClaude {
   if (process.platform !== 'darwin') return fail('The installed-Claude check runs on macOS only.')
   if (!existsSync(link)) return fail(`Claude isn't installed at ${link}.`)
   const real = realpathSync(link)
+  // The signature first: nothing at that path runs until it is Anthropic's.
+  try {
+    execFileSync(
+      '/usr/bin/codesign',
+      [
+        '--verify',
+        '--strict',
+        `-R=anchor apple generic and certificate leaf[subject.OU] = "${ANTHROPIC_TEAM}"`,
+        real
+      ],
+      { timeout: 30_000, stdio: 'ignore' }
+    )
+  } catch {
+    return fail(
+      `The installed Claude at ${real} isn't signed by Anthropic (team ${ANTHROPIC_TEAM}).`
+    )
+  }
   let version: string | null = null
   try {
     const out = execFileSync(real, ['--version'], { timeout: 15_000, encoding: 'utf8' })
@@ -95,23 +112,6 @@ export function checkInstalled(link: string, need: string): InstalledClaude {
       `Installed Claude ${version} is older than this build needs (${need}). Run \`claude update\`.`,
       version
     )
-  try {
-    execFileSync(
-      'codesign',
-      [
-        '--verify',
-        '--strict',
-        `-R=anchor apple generic and certificate leaf[subject.OU] = "${ANTHROPIC_TEAM}"`,
-        real
-      ],
-      { timeout: 30_000, stdio: 'ignore' }
-    )
-  } catch {
-    return fail(
-      `Installed Claude ${version} at ${real} isn't signed by Anthropic (team ${ANTHROPIC_TEAM}).`,
-      version
-    )
-  }
   return { path: real, version, reason: null }
 }
 
