@@ -85,6 +85,9 @@ export interface AgentInfo {
   look?: LookId
   // Skin tone, an index into SKIN_TONES; absent is the first.
   skin?: number
+  // How full the conversation's context is, in tokens, as of the last reply; absent until
+  // one, and after a fresh conversation starts.
+  context?: { used: number; window: number } | null
   queued: number
   kind: 'manager' | 'staff' | 'contractor'
   // Why the queue is on hold (after a restart, or a budget stop); null or absent when it runs.
@@ -579,6 +582,14 @@ export interface AgentUsage {
   today: Usage
   total: Usage
   lastTask: Usage | null
+  // Earlier days, oldest first (the last 90 with any work), for the usage history.
+  days?: DayUsage[]
+}
+
+export interface DayUsage {
+  day: string
+  costUsd: number
+  tasks: number
 }
 
 // Limits per agent; null means no limit.

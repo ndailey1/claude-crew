@@ -52,6 +52,47 @@ interface MenuItem {
   hint?: string
 }
 
+// How full the conversation's context is, with Compact to sum it up and free room. Amber from
+// 60%, red from 85% (Claude compacts by itself near the end, losing detail it may need).
+function ContextMeter({
+  used,
+  window: size,
+  busy,
+  onCompact
+}: {
+  used: number
+  window: number
+  busy: boolean
+  onCompact: () => void
+}): React.JSX.Element {
+  const share = Math.min(1, used / size)
+  const level = share >= 0.85 ? 'high' : share >= 0.6 ? 'mid' : 'low'
+  const k = (n: number): string =>
+    n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}K`
+  return (
+    <div className={`context-meter context-${level}`}>
+      <span title="How much of the conversation Claude holds in mind, out of what fits">
+        Context {Math.round(share * 100)}% · {k(used)} of {k(size)}
+      </span>
+      <span className="context-bar" aria-hidden>
+        <span style={{ width: `${share * 100}%` }} />
+      </span>
+      <button
+        className="link"
+        disabled={busy || share < 0.05}
+        onClick={onCompact}
+        title={
+          busy
+            ? 'Compact when they are not on a task'
+            : 'Sum the conversation up so far, to free room; the details are kept in the summary'
+        }
+      >
+        Compact
+      </button>
+    </div>
+  )
+}
+
 // A teammate's name as it is @mentioned: no spaces.
 const mention = (name: string): string => name.replace(/\s+/g, '')
 // The managers a message @mentions; @everyone is all of them.
@@ -533,6 +574,14 @@ export function Comms({
           </div>
         )}
         <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} details={details} />
+        {agent.context && !guide && (
+          <ContextMeter
+            used={agent.context.used}
+            window={agent.context.window}
+            busy={busy}
+            onCompact={() => void attempt(() => window.api.compact(agent.id))}
+          />
+        )}
         <div className="comms-actions">
           {canReview && (
             <ReviewButton
@@ -565,6 +614,15 @@ export function Comms({
           >
             History
           </button>
+          {!guide && (
+            <button
+              disabled={!snapshot.log.length}
+              onClick={() => void attempt(() => window.api.exportConversation(agent.id))}
+              title="Save this conversation as a Markdown file"
+            >
+              Export
+            </button>
+          )}
           {!ceo && !guide && (
             <button
               onClick={() => setListing(true)}

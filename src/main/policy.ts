@@ -59,10 +59,16 @@ export function addUsage(a: Usage, b: Usage): Usage {
   }
 }
 
-// `today` starts over on a new local day.
+// `today` starts over on a new local day; the day just ended goes into the history.
 export function rollDay(u: AgentUsage): AgentUsage {
   const day = dayKey()
-  return u.day === day ? u : { ...u, day, today: emptyUsage() }
+  if (u.day === day) return u
+  const ended = u.today.costUsd > 0 || u.today.tasks > 0
+  const days = [
+    ...(u.days ?? []),
+    ...(ended ? [{ day: u.day, costUsd: u.today.costUsd, tasks: u.today.tasks }] : [])
+  ].slice(-90)
+  return { ...u, day, today: emptyUsage(), days }
 }
 
 // ---- Caps, rules and hand-offs from the renderer ----

@@ -2,7 +2,7 @@
 // "Always allow" suggests (no suggestion rather than a wide one).
 // Pure logic, no app or API calls: npx tsx scripts/policy-check.mts
 import { homedir } from 'node:os'
-import { matchRule, suggestRule } from '../src/main/policy'
+import { emptyUsage, matchRule, rollDay, suggestRule } from '../src/main/policy'
 import { attachmentProblem, secretContentProblem } from '../src/shared/secrets'
 import type { ApprovalRule } from '../src/shared/types'
 
@@ -220,6 +220,26 @@ for (const name of ['notes.md', 'environment.ts', 'keyboard.png', 'report.pdf', 
   const bad = attachmentProblem(name) ?? secretContentProblem(name, 'plain text, nothing secret')
   if (bad) failed++
   console.log(`${!bad ? 'PASS' : 'FAIL'}  allowed  ${name}`)
+}
+
+// A new day: the day just ended goes into the history (an idle one doesn't).
+{
+  const base = {
+    day: '2026-01-01',
+    today: { ...emptyUsage(), costUsd: 1.5, tasks: 2 },
+    total: emptyUsage(),
+    lastTask: null
+  }
+  const rolled = rollDay(base)
+  const ok =
+    rolled.today.costUsd === 0 &&
+    JSON.stringify(rolled.days) === JSON.stringify([{ day: '2026-01-01', costUsd: 1.5, tasks: 2 }])
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'}  a new day keeps the last one in the history`)
+  const idle = rollDay({ ...base, today: emptyUsage() })
+  const quiet = (idle.days ?? []).length === 0
+  if (!quiet) failed++
+  console.log(`${quiet ? 'PASS' : 'FAIL'}  an idle day is not kept`)
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')

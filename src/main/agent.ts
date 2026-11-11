@@ -125,6 +125,8 @@ export interface StoredSession {
   sessionDay?: string | null
   // The conversation of the Owner's own last task, which Follow up continues.
   ownerSessionId?: string | null
+  // How full that conversation's context was after its last reply.
+  context?: { used: number; window: number } | null
   model?: string | null
   log: LogEntry[]
   queue: QueuedTask[]
@@ -334,6 +336,8 @@ export class AgentSession {
   private totals: SessionTotals | null = null
   private sessionDay: string | null = null
   private ownerSessionId: string | null = null
+  // The model's context window as the SDK last reported it (200K until it says).
+  private contextWindow = 200_000
   private grants: { toolName: string; key: string }[] = []
   private shuttingDown = false
   // Per run: whether the task got past the plan check and the SDK session started, and how
@@ -397,6 +401,7 @@ export class AgentSession {
       this.info = {
         ...this.info,
         sessionId: restored.sessionId ?? null,
+        context: restored.context ?? null,
         model: restored.model ?? null,
         queued: this.queue.length,
         paused: this.queue.length ? (restored.paused ?? PAUSED_RESTART) : null,
@@ -431,6 +436,7 @@ export class AgentSession {
       sessionId: this.info.sessionId,
       sessionDay: this.sessionDay,
       ownerSessionId: this.ownerSessionId,
+      context: this.info.context ?? null,
       model: this.info.model,
       log,
       queue: [...waiting, ...this.queue],
@@ -933,6 +939,19 @@ export class AgentSession {
   }
 
   // A line in this agent's feed from outside its own session (e.g. a crew board message).
+  // Compact: the conversation is summed up to free room in its context, with /compact run in it.
+  compact(): number {
+    if (this.busy) throw new Error('Wait for the task to finish, or stop it, before compacting')
+    if (!this.info.sessionId) throw new Error('There is no conversation to compact yet')
+    return this.enqueue({
+      prompt: '/compact',
+      source: 'owner',
+      display: 'Compact the conversation',
+      resumeId: this.info.sessionId,
+      effort: 'low'
+    })
+  }
+
   notice(text: string): void {
     this.push({ kind: 'board', ts: Date.now(), text })
   }
@@ -1325,8 +1344,22 @@ export class AgentSession {
             this.current.resumeId = msg.session_id
             if (this.current.source === 'owner') this.ownerSessionId = msg.session_id
           }
-          this.update({ model: msg.model, sessionId: msg.session_id })
+          // A new conversation starts empty; a continued one keeps its last reading.
+          this.update({
+            model: msg.model,
+            sessionId: msg.session_id,
+            ...(msg.session_id !== this.info.sessionId && { context: null })
+          })
           this.hooks?.changed()
+        } else if (msg.subtype === 'compact_boundary') {
+          const { pre_tokens: before, post_tokens: after } = msg.compact_metadata
+          const k = (n: number): string => `${Math.round(n / 1000)}K`
+          this.update({
+            context: { used: after ?? 0, window: this.info.context?.window ?? this.contextWindow }
+          })
+          this.notice(
+            `Conversation compacted${after !== undefined ? `: ${k(before)} → ${k(after)} tokens` : ''}.`
+          )
         } else if (msg.subtype === 'task_started' && msg.tool_use_id) {
           const sub = this.subs.get(msg.tool_use_id)
           if (sub) {
@@ -1355,6 +1388,24 @@ export class AgentSession {
         if (msg.parent_tool_use_id) {
           this.handleSubagentAssistant(msg.parent_tool_use_id, msg.message.content)
           break
+        }
+        {
+          // Everything the model read for this reply is what the conversation holds now.
+          const u = msg.message.usage as
+            | {
+                input_tokens?: number
+                cache_read_input_tokens?: number | null
+                cache_creation_input_tokens?: number | null
+              }
+            | undefined
+          const used =
+            (u?.input_tokens ?? 0) +
+            (u?.cache_read_input_tokens ?? 0) +
+            (u?.cache_creation_input_tokens ?? 0)
+          if (used > 0)
+            this.update({
+              context: { used, window: this.info.context?.window ?? this.contextWindow }
+            })
         }
         for (const block of msg.message.content) {
           if (block.type === 'text' && block.text.trim()) {
@@ -1431,6 +1482,18 @@ export class AgentSession {
         if (!this.sawInit) break
         // A "success" can still be an error (e.g. "Not logged in"): is_error says so.
         const ok = msg.subtype === 'success' && !msg.is_error
+        // The model's context window, for the context meter: the teammate's own model's when
+        // the SDK lists it, else the largest it reports.
+        const models = msg.modelUsage ?? {}
+        const own = this.info.model ? models[this.info.model]?.contextWindow : undefined
+        const windows = (own ? [own] : Object.values(models).map((m) => m.contextWindow)).filter(
+          (n) => n > 0
+        )
+        if (windows.length) {
+          this.contextWindow = Math.max(...windows)
+          if (this.info.context)
+            this.update({ context: { ...this.info.context, window: this.contextWindow } })
+        }
         // The whole task so far, which may span several results.
         const usage = this.tally(msg)
         const caps = this.config.caps

@@ -3661,3 +3661,115 @@ textarea:focus {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+
+.project-notes {
+  width: 100%;
+  font: 12px var(--mono);
+  resize: vertical;
+}
+.config-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.context-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.context-bar {
+  flex: 0 0 80px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.context-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ok);
+}
+.context-mid .context-bar > span {
+  background: var(--warn);
+}
+.context-high .context-bar > span {
+  background: var(--bad);
+}
+.context-high > span:first-child {
+  color: var(--bad);
+}
+
+/* Usage history: one series of daily bars, recessive grid, hover tooltip, a table view. */
+.modal.usage-history {
+  width: min(800px, calc(100vw - 48px));
+}
+.usage-total {
+  margin: 0 0 8px;
+}
+.usage-chart {
+  position: relative;
+}
+.usage-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.usage-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.usage-chart .baseline {
+  stroke: var(--border-hi);
+  stroke-width: 1;
+}
+.usage-chart .axis {
+  fill: var(--muted);
+  font: 10px var(--ui);
+}
+.usage-chart .bar {
+  fill: var(--accent);
+}
+.usage-chart .bar.on {
+  fill: var(--text);
+}
+.usage-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-hi);
+  border-radius: 4px;
+  background: var(--panel);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.usage-table {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.usage-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 6px;
+}
+.usage-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.usage-table th:not(:first-child),
+.usage-table td:not(:first-child) {
+  text-align: right;
+}

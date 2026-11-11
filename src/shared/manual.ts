@@ -65,8 +65,12 @@ export const MANUAL: ManualSection[] = [
       'conversations: search them, open one to read it, and click Resume this conversation to ' +
       'carry on from where it stopped; the current one then moves to History; tick All ' +
       "teammates to search everyone's conversations, including what they are on now), " +
+      'Export (saves the conversation as a Markdown file), ' +
       'Remove (takes them off the crew; their folder stays), ' +
-      'Show details (the technical side) and Stop while they work. "Then hand to" under the ' +
+      'Show details (the technical side) and Stop while they work. Under the costs, Context ' +
+      'shows how much of the conversation Claude holds in mind out of what fits (amber from ' +
+      '60%, red from 85%); Compact sums the conversation up to free room, when they are not ' +
+      'on a task. "Then hand to" under the ' +
       'box passes the finished result to another teammate.'
   },
   {
@@ -163,8 +167,9 @@ export const MANUAL: ManualSection[] = [
       'when it opens, and they are sent as if you had typed them, so approvals work as ' +
       'usual), Budget, ' +
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
-      'another teammate automatically, like a relay) and Advanced (the folder or project they ' +
-      'work in). The CEO has a Config too, with fewer cards.'
+      'another teammate automatically, like a relay), Project notes (the CLAUDE.md in their ' +
+      'folder, which Claude reads at the start of every task there: how to build and test, ' +
+      'conventions; edit and Save) and Advanced (the folder or project they work in). The CEO has a Config too, with fewer cards.'
   },
   {
     title: 'What the $ figures mean',
@@ -177,7 +182,7 @@ export const MANUAL: ManualSection[] = [
       'queue until tomorrow, or until you raise the limit and click Resume. New managers start ' +
       'at 40 turns, $2 per task and $10 per day. The Your plan meter in the top bar shows how ' +
       "much of your plan's allowance is used and when it resets; when it is used up, the crew " +
-      'waits until then.'
+      "waits until then. The Usage button on the Board tab (or Usage history in the command palette) shows the crew's ≈ $ of work for each of the last 30 days, and each teammate's share."
   },
   {
     title: 'Away mode',

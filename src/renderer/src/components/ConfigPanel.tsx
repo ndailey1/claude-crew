@@ -1,3 +1,4 @@
+import { ProjectNotes } from './ProjectNotes'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ACCESS_MODES,
@@ -636,6 +637,12 @@ export function ConfigPanel({
             <ScheduleCard agentId={id} name={draft.name || 'this teammate'} schedules={scheduled} />
           </Section>
           <PolicySections snapshot={snapshot} Section={Section} ceo={ceo} />
+          <Section
+            title="Project notes (CLAUDE.md)"
+            summary="What Claude reads first in this folder"
+          >
+            <ProjectNotes agentId={id} />
+          </Section>
 
           {!ceo && (
             <Section

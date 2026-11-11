@@ -35,6 +35,12 @@ const api = {
     ipcRenderer.invoke('crew:answer', id, requestId, answers),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
+  compact: (id: string) => ipcRenderer.invoke('crew:compact', id),
+  exportConversation: (id: string) => ipcRenderer.invoke('crew:export', id),
+  claudeMd: {
+    get: (id: string) => ipcRenderer.invoke('crew:claudeMd:get', id),
+    save: (id: string, text: string) => ipcRenderer.invoke('crew:claudeMd:save', id, text)
+  },
   prompts: {
     list: () => ipcRenderer.invoke('prompts:list'),
     save: (text: string) => ipcRenderer.invoke('prompts:save', text),

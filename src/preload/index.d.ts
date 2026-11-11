@@ -52,6 +52,15 @@ interface CrewApi {
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
   /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  /** Sums the conversation up (/compact) to free room in its context. */
+  compact(id: string): Promise<number>
+  /** Saves the current conversation as Markdown where the Owner picks; null if cancelled. */
+  exportConversation(id: string): Promise<string | null>
+  /** The CLAUDE.md in a teammate's folder (text null when there is none yet). */
+  claudeMd: {
+    get(id: string): Promise<{ path: string; text: string | null }>
+    save(id: string, text: string): Promise<void>
+  }
   /** Prompts saved with /save, for every crew. */
   prompts: {
     list(): Promise<SavedPrompt[]>
