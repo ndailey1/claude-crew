@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
+import { useProgress } from './useProgress'
+import { Toasts } from './components/Toasts'
+import { TrophyDialog } from './components/TrophyDialog'
 import { CrewList } from './components/CrewList'
 import { CrewPicker } from './components/CrewPicker'
 import { SignInBanner } from './components/SignInBanner'
@@ -13,12 +16,15 @@ import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
 import { ApprovalsInbox } from './components/ApprovalsInbox'
 import { Popover } from './components/Popover'
+import { CommandPalette, type Command } from './components/CommandPalette'
 import { changedKeys, type ConfigEdits } from './components/configDraft'
 import { AwayDigest, AwayToggle } from './components/AwayDigest'
 import { GuideConfig } from './components/GuideConfig'
 import { GuidePointer } from './components/GuidePointer'
 import { overlayOpen, typingIn } from './world/keys'
 import { World } from './world/World'
+import { weatherFor } from './world/ambience'
+import { Campus } from './world/Campus'
 import { Tour } from './tour/Tour'
 import { TourMenu } from './tour/TourMenu'
 import { useTour } from './tour/useTour'
@@ -40,6 +46,7 @@ const PALETTE_KEY = 'crew.palette'
 const COMMS_KEY = 'crew.commsWidth'
 const VIEW_KEY = 'crew.view'
 const THEME_KEY = 'crew.theme'
+const AMBIENCE_KEY = 'crew.ambience'
 const THEMES = [
   { id: 'midnight', label: 'Midnight', swatch: '#8ea6ff' },
   { id: 'forest', label: 'Forest', swatch: '#7ee0b0' },
@@ -47,6 +54,12 @@ const THEMES = [
   { id: 'daylight', label: 'Daylight', swatch: '#4b63e6' }
 ] as const
 type ThemeId = (typeof THEMES)[number]['id']
+type Tab = 'comms' | 'config' | 'briefing' | 'board'
+// A question is answered by picking and a plan is read first: neither takes a quick yes or no.
+const yesOrNo = (r: { toolName: string }): boolean =>
+  r.toolName !== 'AskUserQuestion' && r.toolName !== 'ExitPlanMode'
+// The key that goes with K and 1-9: Cmd on a Mac, Ctrl elsewhere.
+const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
 
 function loadTheme(): ThemeId {
   try {
@@ -172,6 +185,8 @@ function RestartBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Element |
 
 function App(): React.JSX.Element {
   const [state] = useCrew()
+  const progress = useProgress(state)
+  const [trophies, setTrophies] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [needsGit, setNeedsGit] = useState(false)
@@ -187,7 +202,18 @@ function App(): React.JSX.Element {
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
   const [sound, setSound] = useState(soundOn)
-  const [tab, setTab] = useState<'comms' | 'config' | 'briefing' | 'board'>('comms')
+  // Day, night and weather on the map (on unless switched off in Settings).
+  const [ambience, setAmbience] = useState(() => {
+    try {
+      return localStorage.getItem(AMBIENCE_KEY) !== 'off'
+    } catch {
+      return true
+    }
+  })
+  const [tab, setTab] = useState<Tab>('comms')
+  const [commanding, setCommanding] = useState(false)
+  // The campus (every crew as a building) takes the office's place on screen.
+  const [campus, setCampus] = useState(false)
   const [commsWidth, setCommsWidth] = useState<number | null>(loadCommsWidth)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
@@ -206,6 +232,7 @@ function App(): React.JSX.Element {
   const [shownCrew, setShownCrew] = useState('')
   if (state.crews.active !== shownCrew) {
     setShownCrew(state.crews.active)
+    setCampus(false)
     setSelected(null)
     setDrafts({})
     setEfforts({})
@@ -341,7 +368,7 @@ function App(): React.JSX.Element {
   )
 
   // Select an agent's chat; with followId, the camera also follows that character.
-  const focus = useCallback((id: string, followId?: string, forceTab?: 'comms'): void => {
+  const focus = useCallback((id: string, followId?: string, forceTab?: Tab): void => {
     setSelected(id)
     setTab((t) => forceTab ?? (t === 'briefing' || t === 'board' ? 'comms' : t))
     if (followId) setView({ mode: 'agent', id: followId })
@@ -362,6 +389,40 @@ function App(): React.JSX.Element {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [openGuide])
+
+  // Shortcuts that work from anywhere, a field being typed in included: Cmd/Ctrl+K opens the
+  // command palette, Cmd/Ctrl+1-9 picks a teammate by their place in the crew list, and
+  // Alt+Y / Alt+N / Alt+A answer the oldest approval (allow, deny, always allow).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey
+      if (mod && e.key.toLowerCase() === 'k') {
+        if (overlayOpen() && !commanding) return
+        e.preventDefault()
+        setCommanding(!commanding)
+        return
+      }
+      if (overlayOpen()) return
+      if (mod && /^[1-9]$/.test(e.key)) {
+        const id = state.order[Number(e.key) - 1]
+        if (!id) return
+        e.preventDefault()
+        focus(id)
+        return
+      }
+      // A question needs an answer picked, not a yes or no.
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
+      if (!askingRequest || !yesOrNo(askingRequest)) return
+      const always = e.code === 'KeyA' && askingRequest.canAlwaysAllow
+      const decision =
+        e.code === 'KeyY' ? 'allow' : e.code === 'KeyN' ? 'deny' : always ? 'always' : null
+      if (!decision) return
+      e.preventDefault()
+      worldDecide(decision, always ? (askingRequest.suggestedRule ?? undefined) : undefined)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [commanding, state.order, focus, askingRequest, worldDecide])
 
   if (!state.loaded) return <div className="loading">Assembling the crew…</div>
 
@@ -395,6 +456,88 @@ function App(): React.JSX.Element {
     </span>
   )
 
+  const toggleCampus = (): void => setCampus((c) => !c)
+  const toggleSound = (on: boolean): void => {
+    setSoundOn(on)
+    setSound(on)
+    if (on) play('select')
+  }
+  // The tour walks through the office, so the campus waits until it is over.
+  const onCampus = campus && !tour.running
+  const commands: Command[] = [
+    ...(askingRequest && yesOrNo(askingRequest)
+      ? [
+          {
+            label: `Allow ${askingRequest.agentName}: ${askingRequest.toolName}`,
+            hint: 'Alt+Y',
+            run: () => worldDecide('allow')
+          },
+          {
+            label: `Deny ${askingRequest.agentName}: ${askingRequest.toolName}`,
+            hint: 'Alt+N',
+            run: () => worldDecide('deny')
+          }
+        ]
+      : []),
+    ...crew.map((a, i) => ({
+      label: `Talk to ${a.agent.name}`,
+      hint: i < 9 ? `${MOD}${i + 1}` : undefined,
+      run: () => focus(a.agent.id, undefined, 'comms')
+    })),
+    ...state.crews.crews
+      .filter((c) => c.id !== state.crews.active)
+      .map((c) => ({
+        label: `Switch to crew: ${c.name}`,
+        hint: c.approvals
+          ? `${c.approvals} waiting`
+          : c.working
+            ? `${c.working} working`
+            : undefined,
+        run: () => void window.api.crews.switch(c.id)
+      })),
+    ...crew
+      .filter((a) => a.agent.running)
+      .map((a) => ({
+        label: `Stop ${a.agent.name}`,
+        run: () => void window.api.stop(a.agent.id)
+      })),
+    { label: 'Open Comms', run: () => setTab('comms') },
+    { label: 'Open Config', run: () => setTab('config') },
+    { label: 'Open Briefing', run: () => setTab('briefing') },
+    { label: 'Open Board', run: openBoard },
+    { label: 'Open the to-do list', run: openBoard },
+    { label: 'Trophies and levels', run: () => setTrophies(true) },
+    {
+      label: 'Start briefing',
+      run: () => {
+        setTab('briefing')
+        void window.api.startBriefing()
+      }
+    },
+    { label: 'Ask Guide for help', hint: '?', run: openGuide },
+    { label: 'New project', run: () => setNewProject(true) },
+    { label: 'Hire a teammate (+ Agent)', run: () => setAdding(true) },
+    { label: 'Import a project folder', run: () => setImporting(true) },
+    {
+      label: `Away mode: turn ${state.away.on ? 'off' : 'on'}`,
+      run: () => void window.api.setAway(!state.away.on)
+    },
+    { label: campus ? 'Campus: back to the office' : 'Campus: see every crew', run: toggleCampus },
+    { label: 'Map: whole office', run: () => setView({ mode: 'map' }) },
+    { label: 'Map: follow whoever is busy', run: () => setView({ mode: 'follow' }) },
+    { label: 'Map: walk the office', hint: 'P', run: () => setView({ mode: 'play' }) },
+    { label: 'Map: build (move and resize rooms)', run: () => setView({ mode: 'build' }) },
+    {
+      label: 'Map: next colour palette',
+      run: () => setPaletteIdx((i) => (i + 1) % PALETTES.length)
+    },
+    ...THEMES.filter((t) => t.id !== theme).map((t) => ({
+      label: `Theme: ${t.label}`,
+      run: () => setTheme(t.id)
+    })),
+    { label: `Sound effects: turn ${sound ? 'off' : 'on'}`, run: () => toggleSound(!sound) }
+  ]
+
   return (
     <div className="app">
       <header className="topbar">
@@ -406,8 +549,15 @@ function App(): React.JSX.Element {
           <CrewPicker
             crews={state.crews}
             managers={team.filter((a) => a.agent.id !== CEO_ID).length}
-            working={crew.filter((a) => a.agent.running).length}
           />
+          <button
+            className={`new-project-button ${onCampus ? 'on' : ''}`}
+            onClick={toggleCampus}
+            aria-pressed={onCampus}
+            title="See every crew at once, each as a building: who is working and who needs you"
+          >
+            Campus
+          </button>
           <button
             className="new-project-button"
             onClick={() => setNewProject(true)}
@@ -451,6 +601,13 @@ function App(): React.JSX.Element {
             </select>
           </label>
           <UsageMeter rateLimit={state.rateLimit} />
+          <button
+            className="chip palette-button"
+            onClick={() => setCommanding(true)}
+            title={`Find a teammate, a screen or an action (${MOD}K)`}
+          >
+            {MOD}K
+          </button>
           <Popover
             label="Settings"
             className="settings-pop"
@@ -497,13 +654,28 @@ function App(): React.JSX.Element {
                   <input
                     type="checkbox"
                     checked={sound}
-                    onChange={(e) => {
-                      setSoundOn(e.target.checked)
-                      setSound(e.target.checked)
-                      if (e.target.checked) play('select')
-                    }}
+                    onChange={(e) => toggleSound(e.target.checked)}
                   />
                   Sound effects
+                </label>
+                <div className="popover-head">Map</div>
+                <label
+                  className="sound-toggle map-toggle"
+                  title="Night falls on the map by your clock; clouds gather as your Claude plan's allowance runs low, and it rains when it is used up"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ambience}
+                    onChange={(e) => {
+                      setAmbience(e.target.checked)
+                      try {
+                        localStorage.setItem(AMBIENCE_KEY, e.target.checked ? 'on' : 'off')
+                      } catch {
+                        // storage unavailable: the choice lasts for this session
+                      }
+                    }}
+                  />
+                  Day, night and weather
                 </label>
                 <TourMenu tour={tour} close={close} />
               </>
@@ -552,27 +724,50 @@ function App(): React.JSX.Element {
           onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
           onWalk={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
+          trophies={progress.earned.length}
+          onTrophies={() => setTrophies(true)}
         />
-        <World
-          key={state.crews.active}
-          layout={state.layout}
-          crew={crew}
-          agents={everyone}
-          selectedId={selectedId}
-          onSelect={focus}
-          view={view}
-          onView={setView}
-          briefing={state.briefing}
-          notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
-          approvalId={askingRequest?.id ?? null}
-          askingRequest={askingRequest}
-          onDecide={worldDecide}
-          onAnswer={worldAnswer}
-          palette={palette}
-          onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
-          guideRoom={tour.running ? guideRoom : null}
-          touring={!!tour.running}
-        />
+        {onCampus ? (
+          <Campus
+            crews={state.crews}
+            palette={palette}
+            onEnter={(id) => {
+              setCampus(false)
+              if (id !== state.crews.active) void window.api.crews.switch(id)
+            }}
+            onNew={() => setNewProject(true)}
+            onClose={() => setCampus(false)}
+          />
+        ) : (
+          <World
+            key={state.crews.active}
+            layout={state.layout}
+            crew={crew}
+            agents={everyone}
+            selectedId={selectedId}
+            onSelect={focus}
+            onOpen={(to, id) => {
+              if (id) setSelected(id)
+              if (to === 'board') openBoard()
+              else setTab(to)
+            }}
+            onTrophies={() => setTrophies(true)}
+            weather={weatherFor(state.rateLimit?.status)}
+            ambience={ambience}
+            view={view}
+            onView={setView}
+            briefing={state.briefing}
+            notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
+            approvalId={askingRequest?.id ?? null}
+            askingRequest={askingRequest}
+            onDecide={worldDecide}
+            onAnswer={worldAnswer}
+            palette={palette}
+            onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
+            guideRoom={tour.running ? guideRoom : null}
+            touring={!!tour.running}
+          />
+        )}
         <div className="side">
           <CommsSplitter onWidth={setCommsWidth} />
           {tab === 'board' ? (
@@ -580,6 +775,7 @@ function App(): React.JSX.Element {
               board={state.board}
               handoffs={state.handoffs}
               hiring={state.hiring}
+              todos={state.todos}
               crew={team}
               palette={palette}
               tabs={tabs}
@@ -598,6 +794,7 @@ function App(): React.JSX.Element {
               key={current.agent.id}
               snapshot={current}
               crew={crew}
+              schedules={state.schedules}
               palette={palette}
               tabs={tabs}
               edits={configEdits}
@@ -606,6 +803,8 @@ function App(): React.JSX.Element {
           ) : current ? (
             <Comms
               snapshot={current}
+              todos={state.todos}
+              crew={team}
               palette={palette}
               tabs={tabs}
               onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
@@ -630,6 +829,16 @@ function App(): React.JSX.Element {
 
       <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />
       <GuidePointer />
+      <Toasts toasts={progress.toasts} dismiss={progress.dismiss} />
+      {trophies && (
+        <TrophyDialog
+          crew={team}
+          earned={progress.earned}
+          palette={palette}
+          onClose={() => setTrophies(false)}
+        />
+      )}
+      {commanding && <CommandPalette commands={commands} onClose={() => setCommanding(false)} />}
       {tour.running && tour.saved && (
         <Tour
           crew={team}

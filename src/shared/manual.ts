@@ -60,8 +60,10 @@ export const MANUAL: ManualSection[] = [
       'Click any manager in the crew list to open their Comms and give them a task straight ' +
       'from the box at the bottom (Send task); the CEO is told so it stays in the loop. A ' +
       "manager's Comms also shows their folder (click it to open it), what they have spent, " +
-      'and buttons: Review (when they work on a project with git), Start fresh (forgets the ' +
-      'conversation, keeps the files), Remove (takes them off the crew; their folder stays), ' +
+      'and buttons: Review (when they work on a project with git), Start fresh (starts a new ' +
+      'conversation and keeps the old one in History; the files stay), History (past ' +
+      'conversations: search them, open one to read it, and click Resume this conversation to ' +
+      'carry on from where it stopped; the current one then moves to History), Remove (takes them off the crew; their folder stays), ' +
       'Show details (the technical side) and Stop while they work. "Then hand to" under the ' +
       'box passes the finished result to another teammate.'
   },
@@ -77,6 +79,58 @@ export const MANUAL: ManualSection[] = [
       'Approval rules. Deny means no; the teammate tries another way. "Approving" something ' +
       'just means clicking Allow. Nothing changes and no command runs unless you allow it or a ' +
       'rule you saved does. On the map, YES and NO answer the oldest request.'
+  },
+  {
+    title: 'Levels and trophies',
+    text:
+      'Teammates level up as they finish tasks (20 XP a task, plus a little for the work in ' +
+      "it): the crew list shows each one's level after their name, like Lv 3. The crew also " +
+      'earns trophies for milestones, such as a first finished task, ten tasks, every manager ' +
+      'having done one, approving a plan, a schedule running, finishing five to-do items or ' +
+      'running three crews. A new level or trophy pops up over the top of the map with a ' +
+      'jingle and goes after a few seconds (or click it). To see them all, click the star count at the bottom of the crew list (like ' +
+      "★ 3/11), or the awards on the wall of the CEO's office on the map. It is only for fun: " +
+      'levels and trophies change nothing about how anyone works.'
+  },
+  {
+    title: 'The to-do list',
+    text:
+      'The to-do list keeps things for later: ideas of yours, and fixes or improvements ' +
+      'teammates suggest while they work (each can add up to three per task instead of doing ' +
+      'them unasked). To add one, type it in any message box and click Add to to-do instead of ' +
+      'Send, or hover something a teammate said and click + To-do. You can also just tell the ' +
+      'CEO to put something on the list. The whole list is at the top of the Board tab, one ' +
+      'line per item (click an item to read its details); a long entry of yours gets a ' +
+      "one-line summary from the CEO. Each manager's own items, in full, are behind the To-do " +
+      "button in their Comms. An item added in the CEO's Comms belongs to nobody yet: the CEO " +
+      'picks who does it. To carry one out, click Start now (the CEO hands it to its manager ' +
+      'right away; if they are busy it joins their queue) or When free (it starts by itself ' +
+      'once that manager has nothing running or queued). It is marked done when the work is ' +
+      'reported back; Done, Reopen and Remove are there too. You can also ask the CEO to start ' +
+      'an item by its number.'
+  },
+  {
+    title: 'Steps (the checklist)',
+    text:
+      'When a manager works on something with several steps, a Steps box appears at the top ' +
+      'of its Comms: every step with a tick when it is done, an arrow on the one being worked ' +
+      'on, and a bar showing how far along it is ("Steps · 2 of 5 done"). The manager keeps it ' +
+      'up to date by itself. The crew list shows the same count (like 2/5) next to their name. ' +
+      'Click the box to fold it away. It goes once everything is done and they have stopped, ' +
+      'and Start fresh clears it.'
+  },
+  {
+    title: 'Plan first',
+    text:
+      "Under a manager's message box is a tick box, Plan first, and wait for my go-ahead. With " +
+      'it ticked, the teammate only reads and plans, changing nothing, then shows a Plan ready ' +
+      'card in its Comms. Read the plan opens the whole plan. Approve plan starts the work with ' +
+      'their usual access (so risky steps still ask). To change it, open the plan, type what ' +
+      'should be different and click Ask for changes: they revise it and show it again. Turn ' +
+      'it down ends the task. The ' +
+      'request is marked "plan first" in Comms. On the map a waiting plan offers SEE PLAN and ' +
+      'APPROVE, and the approvals list has Read the plan. A teammate whose Access is Plan only ' +
+      'never moves on from the plan, even when you approve it.'
   },
   {
     title: 'Model and Effort',
@@ -96,7 +150,15 @@ export const MANUAL: ManualSection[] = [
       '(what they always follow), Personality, Model, Access (what they may do without ' +
       'asking: Ask first; Auto-approve edits, where file changes go through and commands still ' +
       'ask; Auto, where a checker approves safe actions; Plan only, which never changes ' +
-      'anything; you can also block shell commands, file changes, the web or helpers), Budget, ' +
+      'anything; you can also block shell commands, file changes, the web or helpers), ' +
+      'Connectors & skills (the connectors and skills this computer has set up in Claude, such ' +
+      'as claude.ai connectors and plugin skills; every teammate gets them all unless you ' +
+      'untick one here, and connectors are added or signed in from Claude itself), Schedule ' +
+      '(requests the app sends this teammate by itself: every day, every weekday or every week ' +
+      'at a time you pick, or every few hours; each can be switched off, deleted or sent with ' +
+      'Run now; they run while the app is open, one missed while it was closed is sent once ' +
+      'when it opens, and they are sent as if you had typed them, so approvals work as ' +
+      'usual), Budget, ' +
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay) and Advanced (the folder or project they ' +
       'work in). The CEO has a Config too, with fewer cards.'
@@ -137,15 +199,43 @@ export const MANUAL: ManualSection[] = [
     text:
       'The map shows the office: each manager has a room, the CEO has the CEO office, there is ' +
       'a Lobby (where Guide sits at the front desk), a Briefing room and a hangout. Teammates ' +
-      'walk to their desks when they work and come to find you when they need your OK. Buttons ' +
+      'walk to their desks when they work and come to find you when they need your OK. A ' +
+      'teammate working through a checklist has a small bar over their head showing how far ' +
+      'along they are; a finished task throws confetti over them and a failed one a puff of ' +
+      'smoke. The map also follows the day: it darkens in the evening and at night by your ' +
+      "computer's clock. And it has weather that follows your Claude plan: clear normally, " +
+      'cloudy when the allowance is nearly used up, and raining when it is used up and the ' +
+      'crew is waiting for it to reset. Settings (the sliders icon) has a Day, night and ' +
+      'weather switch to turn that off. Buttons ' +
       'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +
       'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
-      'the crew list to follow them.'
+      'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
+      "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
+      'whiteboard opens the Board, the Briefing room table opens Briefing, the front desk opens ' +
+      "Guide, the CEO's desk opens the CEO's chat, and the hangout's games can be played."
   },
   {
-    title: 'Hiring, Import and saved crews',
+    title: 'Keyboard shortcuts and the command palette',
+    text:
+      'Cmd+K (Ctrl+K on Windows and Linux), or the ⌘K button at the top right, opens the command ' +
+      'palette: type a few letters of a teammate, a screen or an action (for example "board", ' +
+      '"away" or "theme"), then press Enter. Cmd/Ctrl+1 to 9 jumps to a teammate by their place ' +
+      'in the crew list. Alt+Y allows the oldest waiting approval, Alt+N denies it and Alt+A ' +
+      'always allows it; these work even while typing. ? opens Guide and P walks the office.'
+  },
+  {
+    title: 'Attaching files and watching replies',
+    text:
+      'To send a file or picture with a request, click Attach under the message box, drop the ' +
+      'file on the box, or paste it (a screenshot, say). Each one shows as a small tag you can ' +
+      'remove with ×; the teammate is told where the file is and reads it. Guide does not take ' +
+      'files. Replies appear word by word as they are written (marked "writing…", or "thinking…" ' +
+      'in grey while the teammate is still reasoning).'
+  },
+  {
+    title: 'Hiring, Import and several crews',
     text:
       '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team. ' +
       'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
@@ -155,10 +245,17 @@ export const MANUAL: ManualSection[] = [
       'another place) and a new crew of just the CEO and Guide. The CEO asks you a few ' +
       'clickable questions, then shows a card with a plan and a team; click Hire this team, ' +
       'or tell the CEO what to change. The plan is saved as PLAN.md in the folder and the CEO ' +
-      'hands out the first steps. Your previous crew is saved. The crew ' +
-      'menu (the crew name at the top left) lists saved crews: switch between them (everyone ' +
-      'must be idle first), rename or remove them. Only one crew works at a time; the others ' +
-      'wait where they left off.'
+      'hands out the first steps. Every crew keeps working at the same time; one is on ' +
+      'screen. The crew menu (the crew name at the top left) lists them with who is working ' +
+      'and how many requests wait for you (a number next to the crew name counts the ones ' +
+      'waiting in other crews). Switch to any crew at any time, or rename it; a crew can be ' +
+      'removed once nobody in it is working. Notifications from a crew that is not on screen ' +
+      'start with its name, and clicking one switches to it. Away mode and signing in apply ' +
+      'to every crew. The command palette (Cmd/Ctrl+K) can switch crews too. The Campus button ' +
+      '(top bar, next to the crew name) shows every crew at once as a building in place of the ' +
+      'office map: a window is lit for each teammate at work, a "!" over the roof means ' +
+      'someone inside needs you, and the flag marks the crew on screen. Click a building to go ' +
+      'into that crew, the empty lot to start a new project, or Back to the office to leave.'
   },
   {
     title: 'Review & land',
@@ -174,7 +271,11 @@ export const MANUAL: ManualSection[] = [
     title: 'Queues, stopping and restarts',
     text:
       'A teammate does one task at a time; more wait in its queue (the +2 next to a name). ' +
-      'Stop ends the current task and clears the queue. If the app was closed while work was ' +
+      'While they work, an Up next box above the message box lists what is waiting: Do next ' +
+      'moves a request to the front, Remove takes it out, and Edit takes one you typed back ' +
+      'into the message box to change it. To change course without waiting, type the new ' +
+      'instruction and click Send now: they stop what they are doing and take it up, and the ' +
+      'rest of the queue stays. Stop ends the current task and clears the queue. If the app was closed while work was ' +
       'waiting, a banner offers Resume all or Clear. A paused queue shows Resume and Clear in ' +
       "that teammate's Comms."
   },

@@ -124,8 +124,8 @@ export type LogEntry =
       from?: string
       // Handed out by the CEO on the Owner's behalf.
       delegated?: boolean
-      // The names of the files attached from the composer.
-      attachments?: string[]
+      // Plan first: nothing changes until the Owner approves the plan.
+      plan?: boolean
     }
   | { kind: 'text'; ts: number; text: string }
   | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
@@ -146,6 +146,11 @@ export type AgentEvent =
   | { type: 'agent'; agent: AgentInfo }
   | { type: 'subagents'; subagents: AgentInfo[] }
   | { type: 'log'; entry: LogEntry }
+  // A few more words of the reply (or of the thinking before it) being written right now. The
+  // finished message still arrives whole as a 'log' entry, which replaces what was streamed.
+  | { type: 'stream'; text: string; thinking: boolean }
+  | { type: 'checklist'; items: ChecklistItem[] }
+  | { type: 'queue'; items: QueuedItem[] }
   | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
   | { type: 'usage'; usage: AgentUsage }
@@ -287,19 +292,23 @@ export interface NewProjectInput {
   parent: string
 }
 
-// 'new' saves the current crew (it can be switched back to) and starts a crew for the project.
+// 'new' starts another crew for the project and puts it on screen; the current one keeps working.
 export type ImportMode = 'add' | 'new'
 
-// A saved crew, for the crew picker. Only the active crew runs; the others wait on disk.
+// A crew, for the crew picker. Every crew runs at the same time; one is on screen.
 export interface CrewSummary {
   id: string
   name: string
   managers: number
   // Folder names of the repos its managers work in.
   projects: string[]
+  // Teammates on a task right now, and requests waiting for the Owner.
+  working: number
+  approvals: number
 }
 
 export interface CrewList {
+  // The crew on screen.
   active: string
   crews: CrewSummary[]
 }
@@ -318,6 +327,22 @@ export interface AgentSettings {
   personality: Personality
   repo: string | null
   staff: StaffMember[]
+  // Connectors and skills this teammate may not use (see Capabilities); the rest are theirs.
+  blockedConnectors: string[]
+  blockedSkills: string[]
+}
+
+// What a teammate gets from this computer's Claude setup besides its own tools: connectors
+// (MCP servers: your claude.ai connectors, plugins', a project's) and skills (yours, your
+// plugins' and the project's; Claude's built-in ones aren't listed).
+export interface Capabilities {
+  connectors: {
+    name: string
+    status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled'
+    // Where it is set up: claude.ai, a plugin, the project, your own settings.
+    from: string
+  }[]
+  skills: { name: string; description: string }[]
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -328,6 +353,24 @@ export interface ModelOption {
   label: string
   description: string
   efforts: Effort[]
+}
+
+// One step of the checklist a teammate keeps for the Owner while it works (see the crew's
+// checklist tool in board.ts).
+export interface ChecklistItem {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+// A request waiting in a teammate's queue, as the dashboard lists it.
+export interface QueuedItem {
+  id: string
+  // What it asks for, as its bubble will show it.
+  text: string
+  // Who it is from when not typed by the Owner: "Schedule", "CEO", "Hand-off from Ada".
+  from?: string
+  // Typed by the Owner: it can be taken back into the message box to change it.
+  own: boolean
 }
 
 export interface AgentSnapshot {
@@ -341,6 +384,12 @@ export interface AgentSnapshot {
   permissions: PermissionRequest[]
   usage: AgentUsage
   policy: AgentPolicy
+  // The message being written right now (renderer only; see the 'stream' event).
+  live?: { text: string; thinking: boolean }
+  // The steps of the work in hand, as the teammate last reported them.
+  checklist?: ChecklistItem[]
+  // The requests waiting behind the one being worked on, next first.
+  queue?: QueuedItem[]
 }
 
 export interface BriefingUpdate {
@@ -423,6 +472,8 @@ export interface CrewSnapshot {
   claude: { installed: string | null; reason: string | null }
   // At most this many managers work at once; the rest wait for a run slot.
   slots: number
+  schedules: Schedule[]
+  todos: Todo[]
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----
@@ -484,6 +535,8 @@ export type CrewEvent =
   | { type: 'project'; project: ProjectState | null }
   | { type: 'hiring'; hiring: HiringState }
   | { type: 'slots'; slots: number }
+  | { type: 'schedules'; schedules: Schedule[] }
+  | { type: 'todos'; todos: Todo[] }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }
@@ -617,6 +670,72 @@ export interface AwayState {
   digest: AwayDigest | null
 }
 
+// Something to do later, kept for the Owner and the CEO: an idea the Owner sent to the list, or a
+// fix or improvement a teammate suggested. The crew's queue shows `summary`; the full entry
+// (`details`) is on its manager's own list.
+export interface Todo {
+  // A short number, so the Owner and the CEO can say "item 12".
+  id: string
+  summary: string
+  details: string
+  // The manager whose list it is on; null until the CEO routes it.
+  agentId: string | null
+  // The teammate who suggested it; null when the Owner added it.
+  byId: string | null
+  byName: string
+  // 'waiting' starts by itself once the team is free; 'doing' has gone to the CEO to hand out.
+  status: 'open' | 'waiting' | 'doing' | 'done'
+  createdAt: number
+  doneAt: number | null
+  // The CEO's request that is carrying it out, and how many handed-out tasks of it finished.
+  request?: string
+  finished?: number
+}
+
+// A request the app sends a teammate by itself, again and again (see shared/schedule.ts).
+export type Repeat = 'day' | 'weekday' | 'week' | 'hours'
+
+export interface Schedule {
+  id: string
+  agentId: string
+  prompt: string
+  repeat: Repeat
+  // "HH:MM" on this computer's clock, for 'day', 'weekday' and 'week'.
+  time: string
+  // 0 (Sunday) to 6, for 'week'.
+  day: number
+  // For 'hours': every this many hours.
+  hours: number
+  enabled: boolean
+  createdAt: number
+  lastRun: number | null
+}
+
+export type ScheduleInput = Pick<
+  Schedule,
+  'agentId' | 'prompt' | 'repeat' | 'time' | 'day' | 'hours'
+> & {
+  // Set to change an existing schedule.
+  id?: string
+  enabled?: boolean
+}
+
+// A conversation with a teammate that Start fresh set aside: it can be read again and resumed.
+export interface PastSummary {
+  id: string
+  // What the first task asked for.
+  title: string
+  startedAt: number
+  endedAt: number
+  tasks: number
+  // Where a search matched, when it wasn't in the title.
+  snippet?: string
+}
+
+export interface PastConversation extends PastSummary {
+  log: LogEntry[]
+}
+
 // Review & land
 export interface ReviewFile {
   path: string
@@ -682,66 +801,3 @@ export interface TourState {
 export type AccountCheck =
   | { ok: true; plan: string | null }
   | { ok: false; reason: 'signin' | 'apikey' | 'start'; detail?: string }
-
-// ---- Files attached from the composer ----
-
-// A file dropped, pasted or picked in the composer: an image, a PDF or a text file. The
-// renderer sends it as base64 (NewAttachment); the main process checks it against the policy,
-// keeps a copy in Claude Crew's own data folder (Attachment) and sends it to the manager with the
-// prompt, as content blocks of the same user message.
-export interface NewAttachment {
-  name: string
-  // Where the file lives on disk when the browser knows (a drop or a pick), for the policy
-  // check; absent for a pasted image.
-  path?: string
-  mediaType: string
-  data: string
-}
-export interface Attachment {
-  name: string
-  mediaType: string
-  size: number
-  file: string
-}
-export const ATTACHMENT_LIMITS = {
-  count: 10,
-  image: 5 * 1024 * 1024,
-  pdf: 10 * 1024 * 1024,
-  text: 200 * 1024
-}
-export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const TEXT_BY_EXT: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  pdf: 'application/pdf',
-  txt: 'text/plain',
-  md: 'text/markdown',
-  csv: 'text/csv',
-  json: 'application/json',
-  log: 'text/plain',
-  py: 'text/x-python',
-  ts: 'text/plain',
-  tsx: 'text/plain',
-  js: 'text/plain',
-  html: 'text/html',
-  xml: 'text/xml',
-  yaml: 'text/yaml',
-  yml: 'text/yaml'
-}
-// What the composer accepts, as the type it is sent with: images, PDFs and text files, by the
-// browser's type or by the name when the browser gives none. Null for anything else.
-export function attachmentType(name: string, mediaType: string): string | null {
-  if (IMAGE_TYPES.includes(mediaType) || mediaType === 'application/pdf') return mediaType
-  if (mediaType.startsWith('text/') || mediaType === 'application/json') return mediaType
-  const ext = name.toLowerCase().split('.').pop() ?? ''
-  return TEXT_BY_EXT[ext] ?? null
-}
-export const attachmentLimit = (mediaType: string): number =>
-  IMAGE_TYPES.includes(mediaType)
-    ? ATTACHMENT_LIMITS.image
-    : mediaType === 'application/pdf'
-      ? ATTACHMENT_LIMITS.pdf
-      : ATTACHMENT_LIMITS.text

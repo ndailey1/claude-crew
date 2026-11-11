@@ -11,7 +11,9 @@ import type {
   OfficeLayout,
   RateLimit,
   HiringState,
-  ProjectState
+  ProjectState,
+  Schedule,
+  Todo
 } from '../../shared/types'
 import { DEFAULT_LAYOUT } from '../../shared/layout'
 
@@ -31,6 +33,8 @@ export interface CrewState {
   hiring: HiringState
   claude: CrewSnapshot['claude']
   slots: number
+  schedules: Schedule[]
+  todos: Todo[]
   loaded: boolean
 }
 
@@ -54,6 +58,8 @@ function reducer(state: CrewState, action: Action): CrewState {
       hiring: action.hiring ?? state.hiring,
       claude: action.claude ?? state.claude,
       slots: action.slots ?? state.slots,
+      schedules: action.schedules ?? state.schedules,
+      todos: action.todos ?? state.todos,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -73,6 +79,8 @@ function reducer(state: CrewState, action: Action): CrewState {
   if (e.type === 'project') return { ...state, project: e.project }
   if (e.type === 'hiring') return { ...state, hiring: e.hiring }
   if (e.type === 'slots') return { ...state, slots: e.slots }
+  if (e.type === 'schedules') return { ...state, schedules: e.schedules }
+  if (e.type === 'todos') return { ...state, todos: e.todos }
   if (e.type === 'visit') return state
   if (e.type === 'switched') return reducer(state, { type: 'roster', ...e.snapshot })
   if (e.type === 'point') return state
@@ -81,13 +89,29 @@ function reducer(state: CrewState, action: Action): CrewState {
   let next: AgentSnapshot
   switch (e.type) {
     case 'agent':
-      next = { ...current, agent: e.agent }
+      // Nothing is being written once the task is over (e.g. stopped mid-sentence).
+      next = { ...current, agent: e.agent, live: e.agent.running ? current.live : undefined }
       break
     case 'subagents':
       next = { ...current, subagents: e.subagents }
       break
     case 'log':
-      next = { ...current, log: [...current.log, e.entry] }
+      next = { ...current, log: [...current.log, e.entry], live: undefined }
+      break
+    case 'queue':
+      next = { ...current, queue: e.items }
+      break
+    case 'checklist':
+      next = { ...current, checklist: e.items }
+      break
+    case 'stream':
+      next = {
+        ...current,
+        live:
+          current.live?.thinking === e.thinking
+            ? { text: current.live.text + e.text, thinking: e.thinking }
+            : { text: e.text, thinking: e.thinking }
+      }
       break
     case 'permission':
       next = {
@@ -122,6 +146,8 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     hiring: { enabled: false, cap: 3, requests: [], hires: [] },
     claude: { installed: null, reason: null },
     slots: 3,
+    schedules: [],
+    todos: [],
     loaded: false
   })
 

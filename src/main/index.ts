@@ -6,8 +6,10 @@ import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
+import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
-import { Crew, isTeam } from './crew'
+import { isTeam, type Crew } from './crew'
+import { Fleet } from './fleet'
 import { repoRoot } from './git'
 import { defaultParent } from './project'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
@@ -19,23 +21,22 @@ import type {
   HandoffSpec,
   ImportMode,
   OrgProposal,
-  NewAttachment,
   CrewEvent,
   NewAgentInput,
   NewProjectInput,
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
+  ScheduleInput,
   TourState
 } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
-let crew: Crew
+let fleet: Fleet
 let alerts: Alerts | null = null
 
 function send(event: CrewEvent): void {
   mainWindow?.webContents.send('crew:event', event)
-  alerts?.handle(event)
 }
 
 const rendererDir = join(__dirname, '../renderer')
@@ -55,26 +56,6 @@ function isAppUrl(url: string | undefined): boolean {
 
 function openExternal(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-}
-
-// The composer's files as the page sent them: a name, a type, base64 data and maybe a path.
-function cleanAttachments(raw: unknown): NewAttachment[] {
-  if (raw === undefined || raw === null) return []
-  if (!Array.isArray(raw)) throw new Error('Files must be a list')
-  return raw.map((a: Partial<NewAttachment>) => {
-    if (
-      typeof a?.name !== 'string' ||
-      typeof a.data !== 'string' ||
-      typeof a.mediaType !== 'string'
-    )
-      throw new Error('A file is missing its name, type or contents')
-    return {
-      name: a.name,
-      mediaType: a.mediaType,
-      data: a.data,
-      ...(typeof a.path === 'string' && a.path && { path: a.path })
-    }
-  })
 }
 
 // The files in a manager's folder as relative paths, for the composer's @ picker: nothing from
@@ -188,7 +169,9 @@ function showWindow(agentId?: string): void {
 }
 
 function registerIpc(): void {
-  handle('crew:snapshot', () => crew.snapshot())
+  // Every call from the dashboard is for the crew on screen.
+  const crew = (): Crew => fleet.shown
+  handle('crew:snapshot', () => crew().snapshot())
   handle(
     'crew:run',
     (
@@ -198,67 +181,100 @@ function registerIpc(): void {
       effort?: Effort,
       handoff?: HandoffSpec,
       model?: string,
-      attachments?: unknown,
+      plan?: boolean,
       followUp?: boolean
-    ) =>
-      crew.run(id, prompt, effort, handoff, model, cleanAttachments(attachments), followUp === true)
+    ) => crew().run(id, prompt, effort, handoff, model, undefined, plan === true, followUp === true)
   )
-  handle('crew:slots', (_, n: number) => crew.setSlots(n))
+  handle('crew:revisePlan', (_, id: string, requestId: string, note: string) =>
+    crew().revisePlan(String(id), String(requestId), note)
+  )
+  handle('crew:slots', (_, n: number) => crew().setSlots(n))
   handle('crew:answer', (_, id: string, requestId: string, answers: unknown) => {
     const clean: Record<string, string> = {}
     if (answers && typeof answers === 'object')
       for (const [q, a] of Object.entries(answers as Record<string, unknown>).slice(0, 4))
         if (typeof a === 'string') clean[q.slice(0, 500)] = a.slice(0, 2000)
-    crew.answer(id, requestId, clean)
+    crew().answer(id, requestId, clean)
   })
-  handle('crew:stop', (_, id: string) => crew.stop(id))
-  handle('crew:reset', (_, id: string) => crew.reset(id))
+  handle('crew:stop', (_, id: string) => crew().stop(id))
+  handle('crew:reset', (_, id: string) => crew().reset(id))
+  handle('history:list', (_, id: string, query?: string) =>
+    crew().history(String(id), String(query ?? '').slice(0, 200))
+  )
+  handle('history:get', (_, id: string, pastId: string) =>
+    crew().pastConversation(String(id), String(pastId))
+  )
+  handle('history:resume', (_, id: string, pastId: string) =>
+    crew().resumeConversation(String(id), String(pastId))
+  )
+  handle('history:remove', (_, id: string, pastId: string) =>
+    crew().removeConversation(String(id), String(pastId))
+  )
   handle(
     'crew:respond',
     (_, id: string, requestId: string, decision: PermissionDecision, rule?: RuleSuggestion) =>
-      crew.respond(
+      crew().respond(
         id,
         requestId,
         decision === 'allow' || decision === 'always' ? decision : 'deny',
         rule
       )
   )
-  handle('crew:names', () => crew.names())
-  handle('crew:policy', (_, id: string, patch: Partial<AgentPolicy>) => crew.setPolicy(id, patch))
-  handle('crew:resumeQueue', (_, id: string) => crew.resumeQueue(id))
-  handle('crew:clearQueue', (_, id: string) => crew.clearQueue(id))
-  handle('crew:away', (_, on: boolean) => crew.setAway(!!on))
-  handle('crew:autoBriefing', (_, on: boolean) => crew.setAutoBriefing(!!on))
-  handle('crew:dismissDigest', () => crew.dismissDigest())
-  handle('crew:approveDenied', (_, itemId: string) => crew.approveDenied(itemId))
-  handle('crew:review', (_, id: string) => crew.review(id))
-  handle('crew:commit', (_, id: string, message: string) => crew.commit(id, message))
-  handle('crew:rebase', (_, id: string) => crew.rebase(id))
-  handle('crew:pr', (_, id: string, title: string, body: string) => crew.openPr(id, title, body))
-  handle('crew:orphans', () => crew.orphans())
-  handle('crew:removeOrphan', (_, orphanId: string) => crew.removeOrphan(orphanId))
+  handle('crew:names', () => crew().names())
+  handle('crew:policy', (_, id: string, patch: Partial<AgentPolicy>) => crew().setPolicy(id, patch))
+  handle('crew:resumeQueue', (_, id: string) => crew().resumeQueue(id))
+  handle('crew:clearQueue', (_, id: string) => crew().clearQueue(id))
+  handle('queue:remove', (_, id: string, qid: string) => crew().removeQueued(String(id), qid))
+  handle('queue:first', (_, id: string, qid: string) => crew().moveQueuedFirst(String(id), qid))
+  handle('crew:redirect', (_, id: string, prompt: string) => crew().redirect(String(id), prompt))
+  handle('crew:away', (_, on: boolean) => fleet.setAway(!!on))
+  handle('crew:autoBriefing', (_, on: boolean) => crew().setAutoBriefing(!!on))
+  handle('crew:dismissDigest', () => crew().dismissDigest())
+  handle('crew:approveDenied', (_, itemId: string) => crew().approveDenied(itemId))
+  handle('crew:review', (_, id: string) => crew().review(id))
+  handle('crew:commit', (_, id: string, message: string) => crew().commit(id, message))
+  handle('crew:rebase', (_, id: string) => crew().rebase(id))
+  handle('crew:pr', (_, id: string, title: string, body: string) => crew().openPr(id, title, body))
+  handle('crew:orphans', () => crew().orphans())
+  handle('crew:removeOrphan', (_, orphanId: string) => crew().removeOrphan(orphanId))
   handle('crew:add', (_, input: NewAgentInput) => {
     if (!isTeam(input?.team)) throw new Error('Unknown team')
-    return crew.add(input)
+    return crew().add(input)
   })
   handle('crew:briefing', () => {
-    void crew.startBriefing().catch(() => undefined)
+    void crew()
+      .startBriefing()
+      .catch(() => undefined)
   })
-  handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) => crew.update(id, patch))
-  handle('crew:models', () => crew.models())
-  handle('crew:git', (_, id: string) => crew.gitStatus(id))
-  handle('crew:analyze', (_, repo: string) => crew.analyze(repo))
-  handle('crew:cancelAnalysis', () => crew.cancelAnalysis())
-  handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
-    crew.importOrg(proposal, repo, mode === 'new' ? 'new' : 'add')
+  handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) => crew().update(id, patch))
+  handle('crew:models', () => crew().models())
+  handle('todo:add', (_, text: string, agentId: string | null) =>
+    crew().addOwnerTodo(text, typeof agentId === 'string' ? agentId : null)
   )
-  handle('crews:switch', (_, id: string) => crew.switchCrew(String(id)))
-  handle('crews:rename', (_, id: string, name: string) => crew.renameCrew(String(id), name))
-  handle('crews:remove', (_, id: string) => crew.removeCrew(String(id)))
-  handle('project:new', (_, input: NewProjectInput) => crew.newProject(input))
-  handle('project:hire', () => crew.hireTeam())
-  handle('hiring:set', (_, patch: { enabled?: boolean; cap?: number }) => crew.setHiring(patch))
-  handle('hiring:remove', (_, hireId: string) => crew.removeHire(String(hireId)))
+  handle('todo:start', (_, id: string, when: string) =>
+    crew().startTodo(String(id), when === 'free' ? 'free' : 'now')
+  )
+  handle('todo:set', (_, id: string, status: string) =>
+    crew().setTodo(String(id), status === 'done' ? 'done' : 'open')
+  )
+  handle('todo:remove', (_, id: string) => crew().removeTodo(String(id)))
+  handle('schedule:save', (_, input: ScheduleInput) => crew().saveSchedule(input))
+  handle('schedule:remove', (_, id: string) => crew().removeSchedule(String(id)))
+  handle('schedule:run', (_, id: string) => crew().runScheduleNow(String(id)))
+  handle('crew:capabilities', (_, id: string) => crew().capabilities(String(id)))
+  handle('crew:git', (_, id: string) => crew().gitStatus(id))
+  handle('crew:analyze', (_, repo: string) => crew().analyze(repo))
+  handle('crew:cancelAnalysis', () => crew().cancelAnalysis())
+  handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
+    crew().importOrg(proposal, repo, mode === 'new' ? 'new' : 'add')
+  )
+  handle('crews:switch', (_, id: string) => fleet.show(String(id)))
+  handle('crews:rename', (_, id: string, name: string) => fleet.rename(String(id), name))
+  handle('crews:remove', (_, id: string) => fleet.remove(String(id)))
+  handle('project:new', (_, input: NewProjectInput) => crew().newProject(input))
+  handle('project:hire', () => crew().hireTeam())
+  handle('hiring:set', (_, patch: { enabled?: boolean; cap?: number }) => crew().setHiring(patch))
+  handle('hiring:remove', (_, hireId: string) => crew().removeHire(String(hireId)))
   handle('project:defaultParent', () => defaultParent())
   handle('project:pickParent', async () => {
     if (!mainWindow) return null
@@ -270,14 +286,16 @@ function registerIpc(): void {
   })
   // Only ever the current project's own folder: the renderer can't pass a path.
   handle('project:reveal', async () => {
-    const dir = crew.snapshot().project?.dir
+    const dir = crew().snapshot().project?.dir
     if (dir) await shell.openPath(dir)
   })
   handle('crew:files', (_, id: string) => {
-    const a = crew.snapshot().agents.find((s) => s.agent.id === id)
+    const a = crew()
+      .snapshot()
+      .agents.find((s) => s.agent.id === id)
     return a ? listFiles(a.agent.workdir) : []
   })
-  handle('crew:dropWorktree', (_, id: string) => crew.dropWorktree(id))
+  handle('crew:dropWorktree', (_, id: string) => crew().dropWorktree(id))
   handle('crew:pickRepo', async () => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -289,8 +307,8 @@ function registerIpc(): void {
     if (!root) throw new Error('That folder is not inside a git repository')
     return root
   })
-  handle('crew:layout', (_, layout: OfficeLayout | null) => crew.setLayout(layout))
-  handle('crew:remove', (_, id: string) => crew.remove(id))
+  handle('crew:layout', (_, layout: OfficeLayout | null) => crew().setLayout(layout))
+  handle('crew:remove', (_, id: string) => crew().remove(id))
   handle('crew:pickWorkdir', async (_, id: string) => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -298,10 +316,11 @@ function registerIpc(): void {
       title: 'Choose a working directory for this agent'
     })
     if (result.canceled || !result.filePaths[0]) return null
-    crew.setWorkdir(id, result.filePaths[0])
+    crew().setWorkdir(id, result.filePaths[0])
     return result.filePaths[0]
   })
   handle('shell:openPath', (_, path: string) => shell.openPath(path))
+  handle('attach:save', (_, name: unknown, data: unknown) => saveAttachment(name, data))
   handle('claude:signIn', () => openSignIn())
   // Claude runs its shell commands through Git Bash on Windows, so it needs Git for Windows.
   handle(
@@ -323,10 +342,10 @@ function registerIpc(): void {
   // Guided tour and its demo project (see tour.ts)
   handle('tour:get', () => loadTour())
   handle('tour:save', (_, patch: Partial<TourState>) => saveTour(patch))
-  handle('tour:account', () => crew.checkPlan())
+  handle('tour:account', () => fleet.checkPlan())
   handle('tour:prepareDemo', async () => {
     const { dir, git } = await prepareDemoFolder()
-    const agentId = crew.setupDemoAgent(dir, git, loadTour().demo?.agentId ?? null)
+    const agentId = crew().setupDemoAgent(dir, git, loadTour().demo?.agentId ?? null)
     const demo = { agentId, dir, git }
     saveTour({ demo }, true)
     return demo
@@ -350,22 +369,33 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  crew = new Crew(send)
+  fleet = new Fleet(send, (crewId, event) => alerts?.handle(crewId, event))
   // Plan only: learn how this computer bills Claude before any task can start, and re-check.
-  void crew.checkPlan()
-  setInterval(() => void crew.checkPlan(), 15 * 60_000)
+  void fleet.checkPlan()
+  setInterval(() => void fleet.checkPlan(), 15 * 60_000)
   // The daily briefing runs by itself once a day (see Crew.maybeDailyBriefing). Tests set
   // CREW_DAILY_EVERY_MS to check more often.
   const every = Number(process.env.CREW_DAILY_EVERY_MS) || 30 * 60_000
-  const daily = (): void => void crew.maybeDailyBriefing().catch(() => undefined)
+  const daily = (): void => void fleet.maybeDailyBriefings()
   setTimeout(daily, Math.min(20_000, every))
   setInterval(daily, every)
+  // Scheduled requests are sent when due: checked every minute, and soon after the app opens
+  // for any that came due while it was closed. Tests set CREW_SCHEDULE_EVERY_MS.
+  const scheduleEvery = Number(process.env.CREW_SCHEDULE_EVERY_MS) || 60_000
+  setTimeout(() => void fleet.runSchedules(), Math.min(15_000, scheduleEvery))
+  setInterval(() => void fleet.runSchedules(), scheduleEvery)
   alerts = new Alerts(
     () => mainWindow,
-    crew.snapshot().agents,
-    () => crew.isAway(),
-    (agentId) => showWindow(agentId)
+    () => fleet.isAway(),
+    // A notification from a crew that isn't on screen puts that crew on screen first.
+    (crewId, agentId) => {
+      fleet.show(crewId)
+      showWindow(agentId)
+    },
+    // Named in notifications once there is more than one crew.
+    (crewId) => (fleet.all.length > 1 ? fleet.name(crewId) : null)
   )
+  for (const [id, crew] of fleet.all) alerts.remember(id, crew.snapshot().agents)
 
   registerIpc()
   createWindow()
@@ -374,7 +404,7 @@ app.whenReady().then(() => {
 })
 
 // Sessions, queues and the running task are saved so they resume after a restart.
-app.on('before-quit', () => crew?.shutdown())
+app.on('before-quit', () => fleet?.shutdown())
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

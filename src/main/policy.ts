@@ -356,9 +356,4 @@ export function suggestRule(
 
 // A file attached from the composer: never one that looks like a secret (keys, credentials,
 // .env files), by its name or where it lives, so a pasted one is refused too.
-const SECRET =
-  /(^|[/\\])(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|key|p12|pfx)|credentials(\.json)?|\.netrc|\.npmrc|\.pypirc)$|[/\\]\.(ssh|aws|gnupg)[/\\]/i
-export function attachmentProblem(name: string, path?: string): string | null {
-  if (SECRET.test(name) || (path && SECRET.test(path))) return `${name} looks like a secret file`
-  return null
-}
+export { attachmentProblem } from '../shared/secrets'

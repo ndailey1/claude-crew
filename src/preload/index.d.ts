@@ -1,6 +1,7 @@
 import type {
   AgentPolicy,
   AgentSettings,
+  Capabilities,
   CommandOutput,
   CrewEvent,
   CrewSnapshot,
@@ -11,13 +12,15 @@ import type {
   ModelOption,
   NewAgentInput,
   NewProjectInput,
-  NewAttachment,
   OfficeLayout,
   PermissionDecision,
   HandoffSpec,
   OrphanItem,
+  PastConversation,
+  PastSummary,
   ReviewInfo,
   RuleSuggestion,
+  ScheduleInput,
   AccountCheck,
   DemoInfo,
   TourState
@@ -32,20 +35,28 @@ interface CrewApi {
     handoff?: HandoffSpec | null,
     /** A model for this task only; the agent's own setting otherwise. */
     model?: string,
-    /** Files from the composer, sent with the prompt. */
-    attachments?: NewAttachment[],
+    /** Plan first: the teammate only reads and plans until its plan is approved. */
+    plan?: boolean,
     /** Continue the last conversation instead of starting a fresh one. */
     followUp?: boolean
   ): Promise<number>
-  /** Where a dropped or picked file lives on disk, or '' when unknown. */
-  attachmentPath(file: File): string
   /** At most this many managers work at once. */
   setSlots(n: number): Promise<void>
+  /** Sends a teammate's plan back with what should change; it presents a new one. */
+  revisePlan(id: string, requestId: string, note: string): Promise<void>
   /** Answers a teammate's multiple-choice question (question text → chosen label(s)). */
   answer(id: string, requestId: string, answers: Record<string, string>): Promise<void>
   startBriefing(): Promise<void>
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
+  /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  history: {
+    list(id: string, query?: string): Promise<PastSummary[]>
+    get(id: string, pastId: string): Promise<PastConversation>
+    /** Picks it up again; the current conversation takes its place in History. */
+    resume(id: string, pastId: string): Promise<void>
+    remove(id: string, pastId: string): Promise<void>
+  }
   respond(
     id: string,
     requestId: string,
@@ -56,6 +67,15 @@ interface CrewApi {
   setPolicy(id: string, patch: Partial<AgentPolicy>): Promise<void>
   resumeQueue(id: string): Promise<void>
   clearQueue(id: string): Promise<void>
+  /** One request in a teammate's queue. */
+  queue: {
+    /** Takes it out; resolves to what it asked for. */
+    remove(id: string, qid: string): Promise<string>
+    /** Moves it to the front. */
+    first(id: string, qid: string): Promise<void>
+  }
+  /** Send now: a busy teammate stops what it is doing for this; its queue stays. */
+  redirect(id: string, prompt: string): Promise<void>
   setAway(on: boolean): Promise<void>
   /** Whether the daily briefing runs by itself once a day. */
   setAutoBriefing(on: boolean): Promise<void>
@@ -70,6 +90,25 @@ interface CrewApi {
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
+  /** The to-do list: things to do later, for the Owner and the CEO to keep track of. */
+  todos: {
+    /** From a manager's Comms it goes on that manager's list; otherwise the CEO routes it. */
+    add(text: string, agentId: string | null): Promise<string>
+    /** 'now' sends it to the CEO at once; 'free' waits until its manager has nothing on. */
+    start(id: string, when: 'now' | 'free'): Promise<void>
+    set(id: string, status: 'open' | 'done'): Promise<void>
+    remove(id: string): Promise<void>
+  }
+  /** Requests the app sends a teammate by itself, again and again. */
+  schedules: {
+    /** Adds one, or changes the one with `id` (which starts its wait again). */
+    save(input: ScheduleInput): Promise<void>
+    remove(id: string): Promise<void>
+    /** Sends it now; a teammate whose queue is paused keeps it waiting. */
+    run(id: string): Promise<void>
+  }
+  /** The connectors and skills a teammate gets from this computer's Claude setup. */
+  capabilities(id: string): Promise<Capabilities>
   gitStatus(id: string): Promise<GitStatus | null>
   /** The files in the agent's folder (relative paths) that the composer's @ picker may name. */
   files(id: string): Promise<string[]>
@@ -82,7 +121,7 @@ interface CrewApi {
   crews: {
     switch(id: string): Promise<void>
     rename(id: string, name: string): Promise<void>
-    /** Deletes a saved crew that isn't active; its worktrees stay on disk. */
+    /** Deletes a crew that is not on screen and not working; its worktrees stay on disk. */
     remove(id: string): Promise<void>
   }
   /** Hiring on request: the switch and limit, and removing a hired manager. */
@@ -102,6 +141,8 @@ interface CrewApi {
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
+  pathForFile(file: File): string
+  saveAttachment(name: string, data: Uint8Array): Promise<string>
   /** 'darwin', 'win32' or 'linux' */
   platform: string
   /** Opens a terminal window that signs the user in to their Claude account. */

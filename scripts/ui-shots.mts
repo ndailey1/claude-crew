@@ -111,6 +111,8 @@ for (const theme of themes) {
     console.log(theme, size, JSON.stringify(await crispness()))
     await page.locator('.tabs button', { hasText: 'Comms' }).click()
     await page.screenshot({ path: name('1-map-comms') })
+    // The app opens on the CEO, whose Config has no Access card: show a manager's.
+    await page.locator('.crew-row:not(.sub)', { hasText: 'Engineer' }).first().click()
     await page.locator('.tabs button', { hasText: 'Config' }).click()
     const head = page
       .locator('.config-card-head, .config-section-head')
@@ -171,7 +173,7 @@ if (fake) {
   await resize(size0[0], size0[1])
   await page.waitForTimeout(800)
   await page.screenshot({ path: `${shots}/${tag}-${themes.at(-1)}-${sizes[0]}-6-feed.png` })
-  await page.locator('.icon-button').click()
+  await page.getByRole('button', { name: 'Settings' }).click()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${shots}/${tag}-${themes.at(-1)}-${sizes[0]}-7-settings.png` })
   await page.keyboard.press('Escape')

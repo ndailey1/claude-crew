@@ -9,10 +9,10 @@ import type {
   CrewEvent,
   NewAgentInput,
   NewProjectInput,
-  NewAttachment,
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
+  ScheduleInput,
   TourState
 } from '../shared/types'
 
@@ -24,32 +24,23 @@ const api = {
     effort?: Effort,
     handoff?: HandoffSpec | null,
     model?: string,
-    attachments?: NewAttachment[],
+    plan?: boolean,
     followUp?: boolean
   ) =>
-    ipcRenderer.invoke(
-      'crew:run',
-      id,
-      prompt,
-      effort,
-      handoff ?? undefined,
-      model,
-      attachments,
-      followUp
-    ),
+    ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, plan, followUp),
   setSlots: (n: number) => ipcRenderer.invoke('crew:slots', n),
-  // Where a dropped or picked file lives on disk (for the policy check); '' when unknown.
-  attachmentPath: (file: File): string => {
-    try {
-      return webUtils.getPathForFile(file)
-    } catch {
-      return ''
-    }
-  },
+  revisePlan: (id: string, requestId: string, note: string) =>
+    ipcRenderer.invoke('crew:revisePlan', id, requestId, note),
   answer: (id: string, requestId: string, answers: Record<string, string>) =>
     ipcRenderer.invoke('crew:answer', id, requestId, answers),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
+  history: {
+    list: (id: string, query?: string) => ipcRenderer.invoke('history:list', id, query),
+    get: (id: string, pastId: string) => ipcRenderer.invoke('history:get', id, pastId),
+    resume: (id: string, pastId: string) => ipcRenderer.invoke('history:resume', id, pastId),
+    remove: (id: string, pastId: string) => ipcRenderer.invoke('history:remove', id, pastId)
+  },
   respond: (
     id: string,
     requestId: string,
@@ -61,6 +52,12 @@ const api = {
     ipcRenderer.invoke('crew:policy', id, patch),
   resumeQueue: (id: string) => ipcRenderer.invoke('crew:resumeQueue', id),
   clearQueue: (id: string) => ipcRenderer.invoke('crew:clearQueue', id),
+  queue: {
+    remove: (id: string, qid: string): Promise<string> =>
+      ipcRenderer.invoke('queue:remove', id, qid),
+    first: (id: string, qid: string) => ipcRenderer.invoke('queue:first', id, qid)
+  },
+  redirect: (id: string, prompt: string) => ipcRenderer.invoke('crew:redirect', id, prompt),
   setAway: (on: boolean) => ipcRenderer.invoke('crew:away', on),
   setAutoBriefing: (on: boolean) => ipcRenderer.invoke('crew:autoBriefing', on),
   dismissDigest: () => ipcRenderer.invoke('crew:dismissDigest'),
@@ -77,6 +74,18 @@ const api = {
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
+  todos: {
+    add: (text: string, agentId: string | null) => ipcRenderer.invoke('todo:add', text, agentId),
+    start: (id: string, when: 'now' | 'free') => ipcRenderer.invoke('todo:start', id, when),
+    set: (id: string, status: 'open' | 'done') => ipcRenderer.invoke('todo:set', id, status),
+    remove: (id: string) => ipcRenderer.invoke('todo:remove', id)
+  },
+  schedules: {
+    save: (input: ScheduleInput) => ipcRenderer.invoke('schedule:save', input),
+    remove: (id: string) => ipcRenderer.invoke('schedule:remove', id),
+    run: (id: string) => ipcRenderer.invoke('schedule:run', id)
+  },
+  capabilities: (id: string) => ipcRenderer.invoke('crew:capabilities', id),
   gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
   files: (id: string) => ipcRenderer.invoke('crew:files', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
@@ -107,6 +116,10 @@ const api = {
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
+  // Where a dropped or picked file lives on disk; '' for one that was pasted (see saveAttachment).
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
+  saveAttachment: (name: string, data: Uint8Array): Promise<string> =>
+    ipcRenderer.invoke('attach:save', name, data),
   platform: process.platform,
   signIn: () => ipcRenderer.invoke('claude:signIn'),
   needsGit: () => ipcRenderer.invoke('system:needsGit'),

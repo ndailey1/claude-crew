@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { attachmentProblem } from '../../../shared/secrets'
 import {
   CEO_ID,
   EFFORTS,
@@ -8,12 +9,9 @@ import {
   type GitStatus,
   type HandoffSpec,
   type ModelOption,
-  type NewAttachment,
   type PermissionDecision,
   type RuleSuggestion,
-  ATTACHMENT_LIMITS,
-  attachmentLimit,
-  attachmentType
+  type Todo
 } from '../../../shared/types'
 import { GUIDE_STARTERS } from '../../../shared/guide'
 import { loadModels } from '../models'
@@ -26,6 +24,10 @@ import { STATUS_LABEL } from './status'
 import { Feed } from './Feed'
 import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
+import { HistoryDialog } from './HistoryDialog'
+import { TodoDialog } from './TodoDialog'
+import { QueueList } from './QueueList'
+import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
@@ -44,6 +46,15 @@ interface MenuItem {
   hint?: string
 }
 
+// What was typed, with the attached files named under it.
+const withFiles = (text: string, files: string[]): string =>
+  [
+    text || (files.length ? 'See the attached files.' : ''),
+    files.length ? `Attached files:\n${files.map((f) => `- ${f}`).join('\n')}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
 interface Props {
   snapshot: AgentSnapshot
   palette: Palette
@@ -61,6 +72,9 @@ interface Props {
   onAnswer: (answers: Record<string, string>) => void
   // Shown above the feed (the CEO's plan for a new project).
   above?: React.ReactNode
+  // The crew's to-do list, and the crew (to name whose list an item is on).
+  todos: Todo[]
+  crew: AgentSnapshot[]
 }
 
 export function Comms({
@@ -75,7 +89,9 @@ export function Comms({
   taskModels,
   setTaskModels,
   onAnswer,
-  above
+  above,
+  todos,
+  crew
 }: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
   // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
@@ -88,49 +104,22 @@ export function Comms({
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
+  const [history, setHistory] = useState(false)
+  const [listing, setListing] = useState(false)
+  // "Added to the to-do list", shown for a moment where it was added.
+  const [added, setAdded] = useState<{ id: string; text: string } | null>(null)
+  const mine = todos.filter((t) => t.agentId === agent.id && t.status !== 'done').length
+  // Plan first, for the next request to each agent.
+  const [planning, setPlanning] = useState<Record<string, boolean>>({})
+  const planFirst = planning[agent.id] ?? false
+  // Files to send along with the next request, as paths on this computer, per agent.
+  const [attached, setAttached] = useState<Record<string, string[]>>({})
+  const files = attached[agent.id] ?? []
+  const filePicker = useRef<HTMLInputElement>(null)
   // A request on its way to the main process: a second Enter must not send it twice.
   const [sending, setSending] = useState(false)
-  // Files dropped, pasted or picked for the next request, per agent.
-  const [files, setFiles] = useState<Record<string, NewAttachment[]>>({})
-  const attached = files[agent.id] ?? []
   const [dropping, setDropping] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
   const textBox = useRef<HTMLTextAreaElement>(null)
-  const addFiles = async (list: Iterable<File>): Promise<void> => {
-    const id = agent.id
-    const next = [...(files[id] ?? [])]
-    for (const file of list) {
-      const mediaType = attachmentType(file.name, file.type)
-      if (!mediaType) {
-        setFailure({
-          id,
-          text: `${file.name}: Claude Crew attaches images, PDFs and text files only`
-        })
-        continue
-      }
-      const limit = attachmentLimit(mediaType)
-      if (file.size > limit) {
-        setFailure({
-          id,
-          text: `${file.name} is too big (${Math.round(file.size / 1024)} KB; the limit is ${Math.round(limit / 1024)} KB)`
-        })
-        continue
-      }
-      if (next.length >= ATTACHMENT_LIMITS.count) {
-        setFailure({ id, text: `At most ${ATTACHMENT_LIMITS.count} files per request` })
-        break
-      }
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      let bin = ''
-      for (let i = 0; i < bytes.length; i += 0x8000)
-        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-      const path = window.api.attachmentPath(file)
-      next.push({ name: file.name, mediaType, data: btoa(bin), ...(path && { path }) })
-    }
-    setFiles((f) => ({ ...f, [id]: next }))
-  }
-  const removeFile = (i: number): void =>
-    setFiles((f) => ({ ...f, [agent.id]: (f[agent.id] ?? []).filter((_, j) => j !== i) }))
   const [models, setModels] = useState<ModelOption[]>([])
   useEffect(() => {
     let alive = true
@@ -235,10 +224,63 @@ export function Comms({
     }
   }
 
-  // A task starts a fresh conversation; Follow up continues the last one.
+  // A file from disk is sent as where it is; a pasted one (a screenshot) is saved first.
+  // Files that look like secrets (keys, .env, credentials) are refused.
+  const attach = async (picked: Iterable<File>): Promise<void> => {
+    const id = agent.id
+    for (const file of picked)
+      await attempt(async () => {
+        const where = window.api.pathForFile(file)
+        const problem = attachmentProblem(file.name, where || undefined)
+        if (problem) throw new Error(problem)
+        const path =
+          where ||
+          (await window.api.saveAttachment(file.name, new Uint8Array(await file.arrayBuffer())))
+        setAttached((m) => ({ ...m, [id]: [...new Set([...(m[id] ?? []), path])] }))
+      })
+  }
+
+  // Keeps something for later instead of doing it now: what was typed (which then clears), or
+  // something the teammate said. From a manager's Comms it goes on that manager's list.
+  const addTodo = useCallback(
+    async (text: string, fromDraft = false): Promise<void> => {
+      const id = agent.id
+      setFailure(null)
+      try {
+        const item = await window.api.todos.add(text, id === CEO_ID || id === GUIDE_ID ? null : id)
+        setAdded({ id, text: `Added to the to-do list as item ${item}. It is on the Board tab.` })
+        setTimeout(() => setAdded((a) => (a?.id === id ? null : a)), 5000)
+        if (!fromDraft) return
+        setDrafts((d) => ({ ...d, [id]: '' }))
+        setAttached((m) => ({ ...m, [id]: [] }))
+      } catch (err) {
+        setFailure({ id, text: errorText(err) })
+      }
+    },
+    [agent.id, setDrafts]
+  )
+  const onTodo = useCallback((text: string) => void addTodo(text), [addTodo])
+
+  // Interrupts a busy teammate with what was typed (with the attached files named).
+  const sendNow = async (): Promise<void> => {
+    const prompt = withFiles(draft.trim(), files)
+    if (!prompt || sending) return
+    setSending(true)
+    try {
+      if (await attempt(() => window.api.redirect(agent.id, prompt))) {
+        setDrafts((d) => ({ ...d, [agent.id]: '' }))
+        setAttached((m) => ({ ...m, [agent.id]: [] }))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
+
+  // A task starts a fresh conversation; Follow up continues the last one. A starter question
+  // (text) goes as it is; what was typed takes the attached files along.
   const submit = async (text?: string, followUp = false): Promise<void> => {
-    let prompt = (text ?? draft).trim()
-    const typed = text === undefined && /^\/(\S+)\s*([\s\S]*)$/.exec(prompt)
+    let typedText = (text ?? draft).trim()
+    const typed = text === undefined && /^\/(\S+)\s*([\s\S]*)$/.exec(typedText)
     const cmd = typed && SLASH.find((c) => c.name === typed[1])
     if (cmd && !offered[cmd.name]) {
       setFailure({ id: agent.id, text: `/${cmd.name} isn't available right now` })
@@ -250,11 +292,12 @@ export function Comms({
         setFailure({ id: agent.id, text: 'Nothing to follow up yet: send a task first' })
         return
       }
-      prompt = typed[2].trim()
+      typedText = typed[2].trim()
       followUp = true
     }
-    const sendFiles = text === undefined ? attached : []
-    if ((!prompt && !sendFiles.length) || sending) return
+    const sent = text === undefined ? files : []
+    const prompt = withFiles(typedText, sent)
+    if (!prompt || sending) return
     setSending(true)
     try {
       if (
@@ -265,16 +308,17 @@ export function Comms({
             effort || undefined,
             handoff,
             taskModel || undefined,
-            sendFiles.length ? sendFiles : undefined,
+            planFirst && text === undefined,
             followUp
           )
         )
       ) {
         if (text === undefined) {
           setDrafts((d) => ({ ...d, [agent.id]: '' }))
-          setFiles((f) => ({ ...f, [agent.id]: [] }))
+          setAttached((m) => ({ ...m, [agent.id]: [] }))
         }
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
+        setPlanning((m) => ({ ...m, [agent.id]: false }))
       }
     } finally {
       setSending(false)
@@ -285,7 +329,7 @@ export function Comms({
     if (name === 'clear') {
       setFailure(null)
       setDraft('')
-      setFiles((f) => ({ ...f, [agent.id]: [] }))
+      setAttached((m) => ({ ...m, [agent.id]: [] }))
     } else if (name === 'stop') void attempt(() => window.api.stop(agent.id))
     else setReviewOpen(true)
   }
@@ -400,16 +444,30 @@ export function Comms({
             onClick={() => {
               if (
                 !confirm(
-                  `Start fresh with ${agent.name}? They forget this conversation; their files stay as they are.`
+                  `Start fresh with ${agent.name}? They start a new conversation; this one is kept in History, where you can read it or pick it up again. Their files stay as they are.`
                 )
               )
                 return
               void attempt(() => window.api.reset(agent.id))
             }}
-            title="Forgets the conversation so far and starts a new one"
+            title="Starts a new conversation; this one is kept in History"
           >
             Start fresh
           </button>
+          <button
+            onClick={() => setHistory(true)}
+            title="Past conversations: search them, read them, pick one up again"
+          >
+            History
+          </button>
+          {!ceo && !guide && (
+            <button
+              onClick={() => setListing(true)}
+              title="Their to-do list: what you sent here for later and what they suggested, in full"
+            >
+              To-do{mine ? ` (${mine})` : ''}
+            </button>
+          )}
           {!ceo && !guide && (
             <button className="danger" disabled={busy} onClick={remove}>
               Remove
@@ -432,7 +490,31 @@ export function Comms({
         </div>
       </div>
 
+      {history && (
+        <HistoryDialog
+          agentId={agent.id}
+          name={agent.name}
+          workdir={agent.workdir}
+          busy={busy}
+          onClose={() => setHistory(false)}
+        />
+      )}
+      {listing && (
+        <TodoDialog
+          agentId={agent.id}
+          name={agent.name}
+          todos={todos}
+          crew={crew}
+          onClose={() => setListing(false)}
+        />
+      )}
+      {added?.id === agent.id && (
+        <div className="todo-added" role="status">
+          {added.text}
+        </div>
+      )}
       <QueueNotice agent={agent} />
+      <Checklist items={snapshot.checklist} running={busy} />
       {above}
       <Feed
         key={agent.id}
@@ -441,12 +523,21 @@ export function Comms({
         workdir={agent.workdir}
         details={details}
         queued={agent.running ? agent.queued : 0}
+        live={snapshot.live}
+        onTodo={guide ? undefined : onTodo}
         empty={
           ceo
             ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here. Lost? Ask Guide (the ? at the top right)."
             : guide
               ? 'Ask me anything about the app below, or pick a question to start.'
               : undefined
+        }
+      />
+      <QueueList
+        agentId={agent.id}
+        items={snapshot.queue}
+        onEdit={(text) =>
+          setDrafts((d) => ({ ...d, [agent.id]: [d[agent.id], text].filter(Boolean).join('\n') }))
         }
       />
       {permission && (
@@ -457,6 +548,9 @@ export function Comms({
           onAnswer={onAnswer}
           framing={ceoFraming(snapshot, permission)}
           palette={palette}
+          onRevise={(note) =>
+            void attempt(() => window.api.revisePlan(agent.id, permission.id, note))
+          }
         />
       )}
 
@@ -467,25 +561,31 @@ export function Comms({
           void submit()
         }}
         onDragOver={(e) => {
-          if (guide) return
+          if (guide || !e.dataTransfer.types.includes('Files')) return
           e.preventDefault()
           setDropping(true)
         }}
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => {
-          if (guide) return
-          e.preventDefault()
           setDropping(false)
-          void addFiles(Array.from(e.dataTransfer.files))
+          if (guide || !e.dataTransfer.files.length) return
+          e.preventDefault()
+          void attach(e.dataTransfer.files)
         }}
       >
         {error && <div className="composer-error">{error}</div>}
-        {attached.length > 0 && (
+        {files.length > 0 && (
           <div className="attachments">
-            {attached.map((a, i) => (
-              <span key={`${a.name}-${i}`} className="attachment" title={a.mediaType}>
-                📎 {a.name}
-                <button type="button" aria-label={`Remove ${a.name}`} onClick={() => removeFile(i)}>
+            {files.map((path) => (
+              <span key={path} className="attachment" title={path}>
+                {path.split(/[\\/]/).pop()}
+                <button
+                  type="button"
+                  aria-label={`Remove ${path}`}
+                  onClick={() =>
+                    setAttached((m) => ({ ...m, [agent.id]: files.filter((f) => f !== path) }))
+                  }
+                >
                   ×
                 </button>
               </span>
@@ -530,11 +630,9 @@ export function Comms({
             }}
             onPaste={(e) => {
               // A pasted screenshot or file attaches; pasted text types as usual.
-              const pasted = [...e.clipboardData.files]
-              if (!guide && pasted.length) {
-                e.preventDefault()
-                void addFiles(pasted)
-              }
+              if (guide || !e.clipboardData.files.length) return
+              e.preventDefault()
+              void attach(e.clipboardData.files)
             }}
             onKeyDown={(e) => {
               if (items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -573,6 +671,19 @@ export function Comms({
           />
         </div>
         {!ceo && !guide && (
+          <label
+            className="plan-first"
+            title="They only read and plan, then show you the plan. Nothing changes until you approve it."
+          >
+            <input
+              type="checkbox"
+              checked={planFirst}
+              onChange={(e) => setPlanning((m) => ({ ...m, [agent.id]: e.target.checked }))}
+            />
+            Plan first, and wait for my go-ahead
+          </label>
+        )}
+        {!ceo && !guide && (
           <HandoffPicker
             agentId={agent.id}
             value={handoff}
@@ -585,20 +696,19 @@ export function Comms({
               <button
                 type="button"
                 className="attach"
-                title="Attach an image, PDF or text file (or drop or paste one here)"
+                title="Attach files or pictures. You can also paste them or drop them here."
                 aria-label="Attach a file"
-                onClick={() => fileInput.current?.click()}
+                onClick={() => filePicker.current?.click()}
               >
                 +
               </button>
               <input
-                ref={fileInput}
+                ref={filePicker}
                 type="file"
                 multiple
                 hidden
-                accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.log,.py,.ts,.tsx,.js,.html,.xml,.yaml,.yml"
                 onChange={(e) => {
-                  void addFiles(Array.from(e.target.files ?? []))
+                  if (e.target.files) void attach([...e.target.files])
                   e.target.value = ''
                 }}
               />
@@ -667,17 +777,41 @@ export function Comms({
             <button
               type="button"
               className="follow-up"
-              disabled={(!draft.trim() && !attached.length) || sending || !agent.sessionId}
+              disabled={(!draft.trim() && !files.length) || sending || !agent.sessionId}
               onClick={() => void submit(undefined, true)}
               title="Continue the last conversation instead of starting a fresh one"
             >
               Follow up
             </button>
           )}
+          {busy && !guide && (
+            <button
+              type="button"
+              disabled={!draft.trim() || sending}
+              onClick={() => void sendNow()}
+              title={`${agent.name} stops what they are doing and takes this up instead; the rest of their queue stays`}
+            >
+              Send now
+            </button>
+          )}
+          {!guide && (
+            <button
+              type="button"
+              disabled={!draft.trim() || sending}
+              onClick={() => void addTodo(withFiles(draft.trim(), files), true)}
+              title={
+                ceo
+                  ? 'Keep it for later: it goes on the to-do list, and the CEO picks who does it when you start it'
+                  : `Keep it for later: it goes on ${agent.name}'s to-do list instead of being done now`
+              }
+            >
+              Add to to-do
+            </button>
+          )}
           <button
             type="submit"
             className="primary"
-            disabled={(!draft.trim() && !attached.length) || sending}
+            disabled={(!draft.trim() && !files.length) || sending}
           >
             {busy ? 'Queue' : guide ? 'Ask' : ceo ? 'Send' : 'Send task'}
           </button>

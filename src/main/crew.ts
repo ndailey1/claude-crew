@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
@@ -13,17 +13,9 @@ import {
   type TaskOutcome
 } from './agent'
 import { Board, writeJson, type BoardAgent } from './board'
-import {
-  addCrew,
-  cleanName,
-  loadIndex,
-  readSaved,
-  removeCrew,
-  renameCrew,
-  switchFiles,
-  type CrewIndex
-} from './crews'
+import { cleanName } from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
+import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
 import { loadTour } from './tour'
 import {
@@ -54,14 +46,7 @@ import {
   worktreeStatus
 } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
-import {
-  EMPTY_CAPS,
-  attachmentProblem,
-  cleanCaps,
-  cleanHandoffs,
-  cleanRules,
-  describeRule
-} from './policy'
+import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
   commitAll,
   findOrphans,
@@ -87,14 +72,19 @@ import {
   type AwayState,
   type BriefingUpdate,
   type BudgetCaps,
+  type Capabilities,
   type CommandOutput,
   type HandoffEvent,
   type HandoffSpec,
   type HireSpec,
   type HiringState,
   type OrphanItem,
+  type PastConversation,
+  type PastSummary,
   type ReviewInfo,
   type RuleSuggestion,
+  type Schedule,
+  type ScheduleInput,
   type GitStatus,
   type ImportMode,
   type LookId,
@@ -108,6 +98,7 @@ import {
   type CrewEvent,
   type CrewList,
   type CrewSnapshot,
+  type CrewSummary,
   type NewAgentInput,
   type NewProjectInput,
   type ProjectPlan,
@@ -115,16 +106,35 @@ import {
   type PermissionDecision,
   type RateLimit,
   type TeamId,
-  ATTACHMENT_LIMITS,
-  attachmentLimit,
-  attachmentType,
-  type Attachment,
-  type NewAttachment
+  type Todo
 } from '../shared/types'
 
 // Approval rules, caps and standing hand-offs live next to the settings in crew.json, but are
 // edited separately (the Config form's Save never touches them).
-type StoredAgent = AgentSettings & { id: string; workdir: string } & Partial<AgentPolicy>
+export type StoredAgent = AgentSettings & { id: string; workdir: string } & Partial<AgentPolicy>
+
+// A past conversation as kept on disk: with what resuming it needs.
+type StoredPast = PastConversation &
+  Pick<StoredSession, 'sessionId' | 'totals'> & {
+    model: string | null
+  }
+const MAX_PAST = 30
+const MAX_SCHEDULES = 20
+const MAX_TODOS = 200
+// A to-do item's line in the crew's queue.
+const TODO_SUMMARY = 90
+const TODO_START_DELAY_MS = 2000
+
+// What a crew needs from the app that runs every crew side by side (see fleet.ts).
+export interface CrewHost {
+  // Every other crew's agents, so ids (and the folders and branches named after them) stay
+  // unique across crews.
+  others(): Pick<StoredAgent, 'id' | 'repo' | 'workdir'>[]
+  list(): CrewList
+  name(): string
+  // Starts a new crew with this roster and puts it on screen.
+  create(name: string, roster: StoredAgent[]): Crew
+}
 
 // Crew-wide state that isn't part of the roster.
 interface Runtime {
@@ -141,6 +151,10 @@ interface Runtime {
   hiring: HiringState
   // At most this many managers work at once; set in the top bar.
   slots: number
+  // Requests the app sends by itself, again and again (see runSchedules).
+  schedules: Schedule[]
+  // The to-do queue (see addTodo).
+  todos: Todo[]
 }
 
 const DEFAULT_SLOTS = 3
@@ -154,7 +168,9 @@ const emptyRuntime = (): Runtime => ({
   autoBriefing: true,
   project: null,
   hiring: emptyHiring(),
-  slots: DEFAULT_SLOTS
+  slots: DEFAULT_SLOTS,
+  schedules: [],
+  todos: []
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -212,7 +228,9 @@ const SETTING_DEFAULTS = {
   blockedTools: [],
   personality: 'balanced',
   repo: null,
-  staff: []
+  staff: [],
+  blockedConnectors: [],
+  blockedSkills: []
 } satisfies Partial<AgentSettings>
 
 const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>[] = [
@@ -287,6 +305,8 @@ const CEO_AGENT = {
   model: 'sonnet',
   access: 'default',
   blockedTools: [],
+  blockedConnectors: [],
+  blockedSkills: [],
   personality: 'balanced',
   repo: null,
   staff: [],
@@ -361,9 +381,22 @@ function settingsOf(a: StoredAgent): AgentSettings {
     blockedTools: a.blockedTools,
     personality: a.personality,
     repo: a.repo,
-    staff: a.staff
+    staff: a.staff,
+    blockedConnectors: a.blockedConnectors ?? [],
+    blockedSkills: a.blockedSkills ?? []
   }
 }
+
+// A connector's name as it appears in its tools' names (mcp__<this>__<tool>).
+const connectorToolName = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_')
+const cleanNames = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? [...new Set(value.filter((v) => typeof v === 'string' && v.trim()).map(String))]
+        .map((v) => v.slice(0, 200))
+        .slice(0, 500)
+    : []
+// How long connectors get to finish connecting before they are listed as they are.
+const CONNECT_WAIT_MS = 8000
 
 const slug = (name: string): string =>
   name
@@ -451,27 +484,38 @@ function persona(a: StoredAgent): string {
 export class Crew {
   private agents!: StoredAgent[]
   private sessions = new Map<string, AgentSession>()
-  private file = join(app.getPath('userData'), 'crew.json')
-  private briefingFile = join(app.getPath('userData'), 'briefing.json')
+  private file: string
+  private briefingFile: string
   private briefing: Briefing | null = null
-  private layoutFile = join(app.getPath('userData'), 'layout.json')
+  private layoutFile: string
   private layout: OfficeLayout = { rooms: [], auto: true }
+  // Shared by every crew: agent ids are unique across crews, so their worktrees never clash.
   private worktreeRoot = join(app.getPath('userData'), 'worktrees')
   private modelList: Promise<ModelOption[]> | null = null
   private board!: Board
-  private sessionsFile = join(app.getPath('userData'), 'sessions.json')
-  private runtimeFile = join(app.getPath('userData'), 'runtime.json')
+  private sessionsFile: string
+  private runtimeFile: string
+  private pastFile: string
+  private past: Record<string, StoredPast[]> = {}
   private runtime: Runtime = emptyRuntime()
   private saveTimer: NodeJS.Timeout | null = null
-  // Set once the app is quitting: the state on disk is final.
+  // Set once the app is quitting (or the crew is removed): the state on disk is final.
   private frozen = false
-  // The saved crews; the active one's files are the ones above (see crews.ts).
-  private crews: CrewIndex
   // Lifts the hold for the plan's usage limit when it resets.
   private limitTimer: NodeJS.Timeout | null = null
 
-  constructor(private emit: (event: CrewEvent) => void) {
-    this.crews = loadIndex()
+  // `dir` holds this crew's files (see crews.ts).
+  constructor(
+    private dir: string,
+    private emit: (event: CrewEvent) => void,
+    private host: CrewHost
+  ) {
+    this.file = join(dir, 'crew.json')
+    this.briefingFile = join(dir, 'briefing.json')
+    this.layoutFile = join(dir, 'layout.json')
+    this.sessionsFile = join(dir, 'sessions.json')
+    this.runtimeFile = join(dir, 'runtime.json')
+    this.pastFile = join(dir, 'history.json')
     this.open()
   }
 
@@ -483,7 +527,7 @@ export class Crew {
     if (this.limitTimer) clearTimeout(this.limitTimer)
     this.limitTimer = null
     this.board = new Board(
-      join(app.getPath('userData'), 'board.json'),
+      join(this.dir, 'board.json'),
       () =>
         this.agents
           .filter((a) => !isGuide(a))
@@ -497,6 +541,11 @@ export class Crew {
       this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
+        checklist: (id, steps) => this.sessions.get(id)?.setChecklist(steps),
+        addTodo: (from, summary, details, manager) =>
+          this.suggestTodo(from, summary, details, manager),
+        todoReport: () => this.todoReport(),
+        startTodo: (from, id) => this.takeTodo(from, id),
         wake: (id, task, queue) => {
           const s = this.sessions.get(id)
           if (!s || (!queue && (s.busy || s.paused))) return false
@@ -513,6 +562,7 @@ export class Crew {
       }
     )
     this.loadRuntime()
+    this.loadPast()
     this.agents = this.load()
     const stored = this.loadSessions()
     for (const a of this.agents) this.start(a, stored[a.id])
@@ -601,7 +651,7 @@ export class Crew {
   }
 
   // Creates the proposed managers (each with its own worktree of the repo) and rebuilds the HQ.
-  // In 'new' mode they form a new crew, which takes over once the current one is saved.
+  // In 'new' mode they form a new crew, which goes on screen; this one keeps working.
   // The roster only changes once every worktree exists, so a failure leaves the crew as it was.
   async importOrg(raw: OrgProposal, repo: string, mode: ImportMode): Promise<void> {
     const proposal = cleanProposal(
@@ -611,7 +661,6 @@ export class Crew {
     if (!proposal.managers.length) throw new Error('The proposal has no managers')
     const root = await repoRoot(repo)
     if (!root) throw new Error('That folder is not inside a git repository')
-    if (mode === 'new') this.assertIdle('starting a new crew')
     const kept = mode === 'new' ? [] : this.agents
     let accent = kept.reduce((m, a) => Math.max(m, a.accent + 1), 0)
     const worn: { look: LookId }[] = [...kept]
@@ -649,15 +698,12 @@ export class Crew {
         await ensureWorktree(root, a.workdir, a.id)
         made.push(a.workdir)
       }
-      if (mode === 'new') this.assertIdle('starting a new crew')
     } catch (err) {
       for (const path of made) await removeWorktree(root, path).catch(() => undefined)
       throw err
     }
     if (mode === 'new') {
-      const [crews, id] = addCrew(this.crews, cleanName(proposal.project) || basename(root), added)
-      this.crews = crews
-      this.switchTo(id)
+      this.host.create(cleanName(proposal.project) || basename(root), added)
       return
     }
     this.agents.push(...added)
@@ -700,6 +746,8 @@ export class Crew {
         delete settings[key]
     const next: StoredAgent = { ...agent, ...settings, id, workdir: agent.workdir }
     next.staff = cleanStaff(next.staff)
+    next.blockedConnectors = cleanNames(next.blockedConnectors)
+    next.blockedSkills = cleanNames(next.blockedSkills)
     next.name = next.name.trim().slice(0, 12)
     if (!next.name) throw new Error('Agent needs a name')
     this.assertUniqueName(next.name, id)
@@ -773,6 +821,51 @@ export class Crew {
     return loading
   }
 
+  // The connectors and skills a teammate would get in its folder, asked of Claude without
+  // sending it anything (like models()). The crew's own tools aren't a connector to switch off.
+  async capabilities(id: string): Promise<Capabilities> {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent || isGuide(agent)) return { connectors: [], skills: [] }
+    const { query } = await import('@anthropic-ai/claude-agent-sdk')
+    const abort = new AbortController()
+    const silent = {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          new Promise<IteratorResult<never>>((resolve) =>
+            abort.signal.addEventListener('abort', () => resolve({ done: true, value: undefined }))
+          )
+      })
+    }
+    mkdirSync(agent.workdir, { recursive: true })
+    const q = query({
+      prompt: silent,
+      options: { abortController: abort, cwd: agent.workdir, ...claudeBinary() }
+    })
+    try {
+      const commands = await q.supportedCommands()
+      const until = Date.now() + CONNECT_WAIT_MS
+      let servers = await q.mcpServerStatus()
+      while (servers.some((s) => s.status === 'pending') && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 400))
+        servers = await q.mcpServerStatus()
+      }
+      return {
+        connectors: servers
+          .filter((s) => s.source !== 'sdk')
+          .map((s) => ({ name: s.name, status: s.status, from: s.source ?? s.scope ?? '' })),
+        // The CEO works through the crew tools alone: it has no Skill tool to use one with.
+        skills: isCeo(agent)
+          ? []
+          : commands
+              .filter((c) => !c.builtin)
+              .map((c) => ({ name: c.name, description: clip(c.description ?? '', 200) }))
+              .sort((x, y) => x.name.localeCompare(y.name))
+      }
+    } finally {
+      abort.abort()
+    }
+  }
+
   snapshot(): CrewSnapshot {
     return {
       agents: this.agentSnapshots(),
@@ -781,13 +874,313 @@ export class Crew {
       board: this.board.snapshot(),
       away: this.runtime.away,
       handoffs: this.runtime.handoffs,
-      crews: this.crewList(),
+      crews: this.host.list(),
       autoBriefing: this.runtime.autoBriefing,
       project: this.runtime.project,
       hiring: this.runtime.hiring,
       slots: this.runtime.slots,
-      claude: { installed: installedClaude().version, reason: installedClaude().reason }
+      claude: { installed: installedClaude().version, reason: installedClaude().reason },
+      schedules: this.runtime.schedules,
+      todos: this.runtime.todos
     }
+  }
+
+  // ---- To-do: things to do later, for the Owner and the CEO to keep track of ----
+  // Each item is on a manager's own list with its full details; the crew's queue shows a one-line
+  // summary of each. The CEO is the top of the chain: an item is carried out by sending it to
+  // the CEO, which hands it to its manager (or picks one for an item nobody has yet).
+
+  // The Owner sends something to the list from a teammate's Comms (what they typed, or
+  // something the teammate said). From a manager's Comms it goes on that manager's list.
+  addOwnerTodo(text: string, agentId: string | null): string {
+    const details = String(text ?? '')
+      .trim()
+      .slice(0, 6000)
+    if (!details) throw new Error('Say what there is to do')
+    const owner = this.managers().find((a) => a.id === agentId)
+    const brief = firstLine(details, TODO_SUMMARY)
+    const id = this.addTodo(brief, details, owner?.id ?? null, null, 'You')
+    // A long entry gets a proper one-line summary from the CEO, in place of its first words.
+    if (details.length > TODO_SUMMARY || details.includes('\n'))
+      void this.ceoSays(
+        'Sum this to-do item up in one plain line of at most 12 words, for a list. Reply with ' +
+          `that line only, no quotes.\n\n${clip(details, 3000)}`
+      )
+        .then((line) => {
+          const summary = firstLine(line ?? '', TODO_SUMMARY)
+          if (summary)
+            this.setTodos(this.runtime.todos.map((t) => (t.id === id ? { ...t, summary } : t)))
+        })
+        .catch(() => undefined)
+    return id
+  }
+
+  private addTodo(
+    summary: string,
+    details: string,
+    agentId: string | null,
+    byId: string | null,
+    byName: string
+  ): string {
+    const id = String(this.runtime.todos.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1)
+    const todo: Todo = {
+      id,
+      summary: firstLine(summary, TODO_SUMMARY) || firstLine(details, TODO_SUMMARY),
+      details,
+      agentId,
+      byId,
+      byName,
+      status: 'open',
+      createdAt: Date.now(),
+      doneAt: null
+    }
+    // Past the limit, the oldest finished items make room.
+    const all = [...this.runtime.todos, todo]
+    const extra = all.length - MAX_TODOS
+    const old = extra > 0 ? all.filter((t) => t.status === 'done').slice(0, extra) : []
+    this.setTodos(all.filter((t) => !old.includes(t)))
+    return id
+  }
+
+  // 'now' sends the item to the CEO at once; 'free' waits until its manager (or, for an item
+  // nobody has yet, the whole crew) has nothing running or queued.
+  startTodo(id: string, when: 'now' | 'free'): void {
+    const todo = this.runtime.todos.find((t) => t.id === id)
+    if (!todo) throw new Error('That item is gone')
+    if (todo.status === 'doing') throw new Error('That item is already under way')
+    if (when === 'free' && !this.freeFor(todo)) return this.patchTodo(id, { status: 'waiting' })
+    this.sendTodo(todo)
+  }
+
+  // Done, or back to open (which also takes a waiting item out of the line).
+  setTodo(id: string, status: 'open' | 'done'): void {
+    if (!this.runtime.todos.some((t) => t.id === id)) throw new Error('That item is gone')
+    this.patchTodo(id, {
+      status,
+      doneAt: status === 'done' ? Date.now() : null,
+      request: undefined,
+      finished: undefined
+    })
+  }
+
+  removeTodo(id: string): void {
+    this.setTodos(this.runtime.todos.filter((t) => t.id !== id))
+  }
+
+  // Waiting items whose manager is free now start, one per manager at a time. Called when a
+  // task ends and with the schedules' minute tick.
+  startWaitingTodos(): void {
+    if (this.frozen) return
+    for (const todo of this.runtime.todos)
+      if (todo.status === 'waiting' && this.freeFor(todo)) this.sendTodo(todo)
+  }
+
+  // Nothing running or queued for the item's manager, and no other item of theirs under way.
+  // An item nobody has yet waits for the whole crew.
+  private freeFor(todo: Todo): boolean {
+    const idle = (a: StoredAgent): boolean => {
+      const s = this.session(a.id).snapshot().agent
+      return !s.running && !s.queued
+    }
+    const busyWith = (agentId: string | null): boolean =>
+      this.runtime.todos.some(
+        (t) =>
+          t.id !== todo.id &&
+          t.status === 'doing' &&
+          (!agentId || !t.agentId || t.agentId === agentId)
+      )
+    const owner = this.managers().find((a) => a.id === todo.agentId)
+    return owner
+      ? idle(owner) && !busyWith(owner.id)
+      : this.managers().every(idle) && !busyWith(null)
+  }
+
+  // To the CEO, as a request of the Owner's: it hands the item to its manager and reports back.
+  private sendTodo(todo: Todo): void {
+    const owner = this.managers().find((a) => a.id === todo.agentId)
+    const request = randomUUID()
+    this.patchTodo(todo.id, { status: 'doing', request, finished: 0, agentId: owner?.id ?? null })
+    this.session(CEO_ID).enqueue({
+      prompt:
+        `Start this item from the to-do list (item ${todo.id}): "${todo.summary}"\n\n` +
+        `${todo.details}\n\n` +
+        (owner
+          ? `It is ${owner.name}'s item: hand it to them with delegate, passing the details on in full.`
+          : 'Nobody has it yet: pick the manager whose role fits it best and hand it to them ' +
+            'with delegate, passing the details on in full.'),
+      effort: 'low',
+      source: 'owner',
+      from: 'To-do',
+      request,
+      display: `To-do item ${todo.id}: ${todo.summary}`
+    })
+  }
+
+  // The work the CEO handed out for an item: a finished task counts towards it, and once every
+  // one is in, the item is done. A failed one puts the item back for the Owner to look at.
+  private todoTaskEnded(request: string | undefined, ok: boolean): void {
+    const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
+    if (!todo || !request) return
+    if (!ok) return this.patchTodo(todo.id, { status: 'open', request: undefined })
+    const finished = (todo.finished ?? 0) + 1
+    if (finished >= this.board.delegated(request).length)
+      this.patchTodo(todo.id, { status: 'done', doneAt: Date.now(), finished })
+    else this.patchTodo(todo.id, { finished })
+  }
+
+  // The crew tools' add_todo: a manager's suggestion goes on its own list; the CEO may name
+  // whose list an item belongs on.
+  private suggestTodo(
+    from: BoardAgent,
+    summary: string,
+    details: string,
+    manager?: string
+  ): string {
+    if (!summary.trim() && !details.trim()) return 'Not added: say what there is to do.'
+    const key = (manager ?? '').trim().toLowerCase().replace(/^the /, '')
+    const named = key
+      ? this.managers().find((a) => a.name.toLowerCase() === key || a.id === key)
+      : undefined
+    if (key && !named)
+      return `Not added: no manager named "${manager}". Managers: ${this.managers()
+        .map((a) => a.name)
+        .join(', ')}.`
+    const owner = from.ceo ? (named?.id ?? null) : from.id
+    const id = this.addTodo(
+      summary,
+      (details.trim() || summary.trim()).slice(0, 6000),
+      owner,
+      from.id,
+      from.name
+    )
+    return (
+      `Added to the to-do list as item ${id}. The Owner decides when it is done; ` +
+      "don't start on it yourself."
+    )
+  }
+
+  // The crew tools' read_todos: the queue as the CEO reads it.
+  private todoReport(): string {
+    const open = this.runtime.todos.filter((t) => t.status !== 'done')
+    if (!open.length) return 'The to-do list is empty.'
+    const name = (id: string | null): string =>
+      this.agents.find((a) => a.id === id)?.name ?? 'nobody yet (you route it)'
+    return open
+      .map(
+        (t) =>
+          `Item ${t.id} [${t.status}] ${t.summary}: for ${name(t.agentId)}, ` +
+          `${t.byId ? `suggested by ${t.byName}` : 'from the Owner'}\n  ${clip(t.details, 400)}`
+      )
+      .join('\n')
+  }
+
+  // The crew tools' start_todo: the CEO takes an item up because the Owner asked it to in chat.
+  private takeTodo(from: BoardAgent, id: string): string {
+    const todo = this.runtime.todos.find((t) => t.id === String(id).replace(/\D/g, ''))
+    if (!todo) return `No item ${id} on the to-do list (see read_todos).`
+    if (todo.status === 'doing') return `Item ${todo.id} is already under way.`
+    const running = this.session(from.id).runningTask
+    if (running && !running.request) running.request = randomUUID()
+    const owner = this.managers().find((a) => a.id === todo.agentId)
+    this.patchTodo(todo.id, { status: 'doing', request: running?.request, finished: 0 })
+    return (
+      `Item ${todo.id} is yours to hand out now: "${todo.summary}"\n${todo.details}\n` +
+      (owner
+        ? `It is ${owner.name}'s item: delegate it to them, passing the details on in full.`
+        : 'Nobody has it yet: delegate it to the manager whose role fits best.')
+    )
+  }
+
+  private patchTodo(id: string, patch: Partial<Todo>): void {
+    this.setTodos(this.runtime.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+  }
+
+  private setTodos(todos: Todo[]): void {
+    this.runtime = { ...this.runtime, todos }
+    this.saveRuntime()
+    this.emit({ type: 'todos', todos })
+  }
+
+  // ---- Schedules: requests sent by themselves, again and again ----
+
+  saveSchedule(input: ScheduleInput): void {
+    const agent = this.agents.find((a) => a.id === input?.agentId)
+    if (!agent || isGuide(agent)) throw new Error('Pick a teammate for this schedule')
+    const prompt = String(input.prompt ?? '')
+      .trim()
+      .slice(0, 4000)
+    if (!prompt) throw new Error('Say what they should do each time')
+    if (!['day', 'weekday', 'week', 'hours'].includes(input.repeat))
+      throw new Error('Pick how often it repeats')
+    const [h, m] = String(input.time ?? '')
+      .split(':')
+      .map(Number)
+    const timed = input.repeat !== 'hours'
+    if (timed && !(/^\d\d:\d\d$/.test(input.time) && h < 24 && m < 60))
+      throw new Error('Pick a time of day')
+    const hours = Math.round(Number(input.hours))
+    if (!timed && !(hours >= 1 && hours <= 168)) throw new Error('Between 1 and 168 hours')
+    const existing = this.runtime.schedules.find((s) => s.id === input.id)
+    if (!existing && this.runtime.schedules.length >= MAX_SCHEDULES)
+      throw new Error(`A crew can have ${MAX_SCHEDULES} schedules at most`)
+    const next: Schedule = {
+      id: existing?.id ?? randomUUID(),
+      agentId: agent.id,
+      prompt,
+      repeat: input.repeat,
+      time: timed ? input.time : '09:00',
+      day: Math.min(6, Math.max(0, Math.round(Number(input.day)) || 0)),
+      hours: timed ? 24 : hours,
+      enabled: input.enabled ?? existing?.enabled ?? true,
+      // Changing when it runs starts the wait again, so it never fires at once.
+      createdAt: Date.now(),
+      lastRun: null
+    }
+    // A changed schedule keeps its place in the list.
+    this.setSchedules(
+      existing
+        ? this.runtime.schedules.map((s) => (s.id === next.id ? next : s))
+        : [...this.runtime.schedules, next]
+    )
+  }
+
+  removeSchedule(id: string): void {
+    this.setSchedules(this.runtime.schedules.filter((s) => s.id !== id))
+  }
+
+  // Sends every schedule that is due (called every minute, and once at start). A teammate
+  // whose queue is paused, or a computer that isn't on a Claude plan, keeps it waiting.
+  async runSchedules(now = Date.now()): Promise<void> {
+    if (this.frozen) return
+    for (const s of this.runtime.schedules) if (isDue(s, now)) await this.runSchedule(s.id, now)
+    this.startWaitingTodos()
+  }
+
+  private async runSchedule(id: string, now: number): Promise<void> {
+    const s = this.runtime.schedules.find((x) => x.id === id)
+    if (!s || this.session(s.agentId).paused) return
+    try {
+      await this.run(s.agentId, s.prompt, undefined, null, undefined, 'Schedule')
+    } catch (err) {
+      console.warn(`Schedule for ${s.agentId} did not start`, err)
+      return
+    }
+    this.setSchedules(this.runtime.schedules.map((x) => (x.id === id ? { ...x, lastRun: now } : x)))
+  }
+
+  // The card's "Run now": sent at once, and when it next runs by itself stays as it was.
+  async runScheduleNow(id: string): Promise<void> {
+    const s = this.runtime.schedules.find((x) => x.id === id)
+    if (!s) throw new Error('That schedule is gone')
+    if (this.session(s.agentId).paused)
+      throw new Error('Their queue is paused: resume it in Comms first')
+    await this.run(s.agentId, s.prompt, undefined, null, undefined, 'Schedule')
+  }
+
+  private setSchedules(schedules: Schedule[]): void {
+    this.runtime = { ...this.runtime, schedules }
+    this.saveRuntime()
+    this.emit({ type: 'schedules', schedules })
   }
 
   setAutoBriefing(on: boolean): void {
@@ -823,89 +1216,42 @@ export class Crew {
     return true
   }
 
-  // ---- Saved crews ----
+  // ---- Running side by side with other crews (see fleet.ts) ----
 
-  crewList(): CrewList {
+  // What the crew menu shows about this crew.
+  summary(): Omit<CrewSummary, 'id' | 'name'> {
+    const snaps = this.agents.map((a) => this.session(a.id).snapshot())
     return {
-      active: this.crews.active,
-      crews: this.crews.crews.map((c) => {
-        const agents = c.id === this.crews.active ? this.agents : this.savedAgents(c.id)
-        return {
-          id: c.id,
-          name: c.name,
-          managers: agents.filter((a) => !isCeo(a) && !isGuide(a)).length,
-          projects: [...new Set(agents.flatMap((a) => (a.repo ? [basename(a.repo)] : [])))]
-        }
-      })
+      managers: this.managers().length,
+      projects: [...new Set(this.agents.flatMap((a) => (a.repo ? [basename(a.repo)] : [])))],
+      working: snaps.filter((s) => s.agent.running).length,
+      approvals: snaps.reduce((n, s) => n + s.permissions.length, 0)
     }
   }
 
-  switchCrew(id: string): void {
-    if (id === this.crews.active) return
-    if (!this.crews.crews.some((c) => c.id === id)) throw new Error('That crew is gone')
-    this.assertIdle('switching crews')
-    this.switchTo(id)
+  members(): Pick<StoredAgent, 'id' | 'repo' | 'workdir'>[] {
+    return this.agents.map((a) => ({ id: a.id, repo: a.repo, workdir: a.workdir }))
   }
 
-  renameCrew(id: string, name: string): void {
-    const clean = cleanName(name)
-    if (!clean) throw new Error('A crew needs a name')
-    this.crews = renameCrew(this.crews, id, clean)
-    this.emit({ type: 'crews', crews: this.crewList() })
+  busy(): boolean {
+    return this.agents.some((a) => this.session(a.id).busy)
   }
 
-  // Its worktrees stay on disk, and worktree clean-up keeps finding them.
-  removeCrew(id: string): void {
-    const saved = readSaved(id, 'runtime.json') as Partial<Runtime> | null
-    const repos = [
-      ...this.savedAgents(id).flatMap((a) => (a.repo ? [a.repo] : [])),
-      ...(Array.isArray(saved?.repos) ? saved.repos : [])
+  // Every repo this crew's agents worked in, so worktree clean-up still finds them once the
+  // crew is removed.
+  repos(): string[] {
+    return [
+      ...new Set([...this.runtime.repos, ...this.agents.flatMap((a) => (a.repo ? [a.repo] : []))])
     ]
-    this.crews = removeCrew(this.crews, id)
+  }
+
+  rememberRepos(repos: string[]): void {
     for (const repo of repos) this.knowRepo(repo)
-    this.emit({ type: 'crews', crews: this.crewList() })
   }
 
-  // A crew can only be put away while nobody is working.
-  private assertIdle(doing: string): void {
-    if (this.agents.some((a) => this.session(a.id).busy))
-      throw new Error(`Stop all running agents before ${doing}`)
-    if (this.briefing && !this.briefing.finishedAt)
-      throw new Error(`Wait for the briefing to finish before ${doing}`)
-  }
-
-  // Saves the running crew, stops its sessions and starts crew `id` where it left off.
-  private switchTo(id: string): void {
-    this.saveSessions()
-    for (const s of this.sessions.values()) s.shutdown()
-    try {
-      this.crews = switchFiles(this.crews, id)
-    } catch (err) {
-      // The files couldn't be swapped: whichever crew crews.json names (the previous one,
-      // put back by switchFiles) runs again, and the Owner sees why.
-      try {
-        this.crews = loadIndex()
-      } catch (bad) {
-        console.warn('Could not read crews.json after a failed switch', bad)
-      }
-      this.open()
-      this.emit({ type: 'switched', snapshot: this.snapshot() })
-      throw err
-    }
-    this.open()
-    this.emit({ type: 'switched', snapshot: this.snapshot() })
-  }
-
-  private savedAgents(id: string): StoredAgent[] {
-    const list = readSaved(id, 'crew.json')
-    return Array.isArray(list) ? (list as StoredAgent[]) : []
-  }
-
-  // The agents of every crew that isn't running.
-  private restingAgents(): StoredAgent[] {
-    return this.crews.crews
-      .filter((c) => c.id !== this.crews.active)
-      .flatMap((c) => this.savedAgents(c.id))
+  // The agents of every other crew.
+  private restingAgents(): Pick<StoredAgent, 'id' | 'repo' | 'workdir'>[] {
+    return this.host.others()
   }
 
   // Who a finished task can be handed to (the CEO gets results through delegation instead).
@@ -921,10 +1267,14 @@ export class Crew {
     effort?: Effort,
     handoff?: HandoffSpec | null,
     model?: string,
-    attachments: NewAttachment[] = [],
+    // Shown instead of "You" on the request, when the Owner didn't type it just now.
+    from?: string,
+    // Plan first: nothing changes until the Owner approves the teammate's plan.
+    plan?: boolean,
+    // The Owner's Follow up: continues the last conversation instead of starting a fresh one.
     followUp = false
   ): Promise<number> {
-    if (!prompt.trim() && !attachments.length) throw new Error('Empty request')
+    if (!prompt.trim()) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
     if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
     if (model !== undefined && !/^[\w.:-]{1,64}$/.test(model)) throw new Error('Unknown model')
@@ -950,24 +1300,24 @@ export class Crew {
         effort: GUIDE_EFFORT,
         source: 'owner'
       })
-    const stored = this.storeAttachments(attachments)
-    const text = prompt.trim() || 'See the attached file(s).'
+    const text = prompt.trim()
     if (isCeo(agent))
       return this.session(id).enqueue({
         prompt: text,
         effort: effort ?? 'low',
         model,
         source: 'owner',
-        request: randomUUID(),
-        ...(stored.length && { attachments: stored })
+        from,
+        request: randomUUID()
       })
     const pos = this.session(id).enqueue({
       prompt: text,
       effort,
       model,
       source: 'owner',
+      from,
       handoff: spec,
-      ...(stored.length && { attachments: stored }),
+      plan: !!plan,
       ...(followUp && { followUp: true })
     })
     if (this.sessions.has(CEO_ID))
@@ -976,32 +1326,6 @@ export class Crew {
         `The Owner asked ${agent.name} directly: "${clip(prompt.trim(), 300)}"${pos ? ' (queued)' : ''}.`
       )
     return pos
-  }
-
-  // The composer's files: checked against the policy (no secrets), of an accepted type and size, and kept in Claude Crew's own data folder for the
-  // task. A refusal names the file and the reason.
-  private storeAttachments(list: NewAttachment[]): Attachment[] {
-    if (list.length > ATTACHMENT_LIMITS.count)
-      throw new Error(`At most ${ATTACHMENT_LIMITS.count} files per request`)
-    const dir = join(app.getPath('userData'), 'attachments')
-    if (list.length) mkdirSync(dir, { recursive: true })
-    return list.map((a) => {
-      const name = basename(a.name).slice(0, 200) || 'file'
-      const problem = attachmentProblem(name, a.path || undefined)
-      if (problem) throw new Error(problem)
-      const mediaType = attachmentType(name, a.mediaType)
-      if (!mediaType)
-        throw new Error(`${name}: Claude Crew attaches images, PDFs and text files only`)
-      const bytes = Buffer.from(a.data, 'base64')
-      const limit = attachmentLimit(mediaType)
-      if (bytes.length > limit)
-        throw new Error(
-          `${name} is too big (${Math.round(bytes.length / 1024)} KB; the limit is ${Math.round(limit / 1024)} KB)`
-        )
-      const file = join(dir, `${randomUUID()}-${name.replace(/[^\w.-]+/g, '_')}`)
-      writeFileSync(file, bytes)
-      return { name, mediaType, size: bytes.length, file }
-    })
   }
 
   // ---- The CEO's delegation ----
@@ -1074,6 +1398,9 @@ export class Crew {
         "the Owner's. Report to the Owner instead, and let them decide what's next."
       )
     this.board.recordDelegation(request, target.id, task)
+    // An item nobody had yet is now on the list of whoever the CEO gave it to.
+    const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
+    if (todo && !todo.agentId) this.patchTodo(todo.id, { agentId: target.id })
     const prompt = [task, context && `Context from the CEO: ${context}`]
       .filter(Boolean)
       .join('\n\n')
@@ -1095,8 +1422,8 @@ export class Crew {
 
   // ---- New project: a crew started from scratch, planned with the CEO ----
 
-  // Makes the project's folder and a new crew of just the CEO and Guide (the current crew is
-  // saved and can be switched back to), then starts the CEO planning it with the Owner.
+  // Makes the project's folder and a new crew of just the CEO and Guide (this crew keeps
+  // working), puts it on screen and starts its CEO planning the project with the Owner.
   async newProject(input: NewProjectInput): Promise<void> {
     const name = cleanName(String(input?.name ?? ''))
     if (!name) throw new Error('Give your project a name')
@@ -1106,17 +1433,18 @@ export class Crew {
     if (!idea) throw new Error('Say in a sentence or two what you want to make')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
     if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
-    this.assertIdle('starting a new project')
     const { dir, git } = await makeProjectFolder(
       name,
       idea,
       String(input?.parent || defaultParent())
     )
-    this.assertIdle('starting a new project')
-    const [crews, id] = addCrew(this.crews, name, [this.ceoAgent(), this.guideAgent()])
-    this.crews = crews
-    this.switchTo(id)
-    const project: ProjectState = { name, dir, idea, git, stage: 'planning', plan: null }
+    this.host
+      .create(name, [this.ceoAgent(), this.guideAgent()])
+      .beginProject({ name, dir, idea, git, stage: 'planning', plan: null })
+  }
+
+  // A crew just made by newProject: the CEO plans the project with the Owner.
+  beginProject(project: ProjectState): void {
     this.runtime = { ...this.runtime, project }
     this.saveRuntime()
     this.emit({ type: 'project', project })
@@ -1125,7 +1453,7 @@ export class Crew {
       effort: 'low',
       source: 'owner',
       request: randomUUID(),
-      display: `New project "${name}": ${idea}`
+      display: `New project "${project.name}": ${project.idea}`
     })
   }
 
@@ -1316,6 +1644,47 @@ export class Crew {
     this.session(id).clearQueue()
   }
 
+  // One request out of a teammate's queue. Work the CEO handed out is reported to it as
+  // cancelled. Returns what it asked for, for the Owner to change and send again.
+  removeQueued(id: string, qid: string): string {
+    const task = this.session(id).removeQueued(String(qid))
+    if (!task) throw new Error('That request already started, or is gone')
+    this.droppedTasks(id, [task], 'the Owner took it out of the queue')
+    return task.display ?? task.prompt
+  }
+
+  moveQueuedFirst(id: string, qid: string): void {
+    this.session(id).moveQueuedFirst(String(qid))
+  }
+
+  // Send now: the teammate stops what it is doing and takes this up; the rest of its queue
+  // stays as it is. The CEO hears about it, as with any request made to a manager directly.
+  async redirect(id: string, text: string): Promise<void> {
+    const prompt = String(text ?? '').trim()
+    if (!prompt) throw new Error('Empty request')
+    if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent || isGuide(agent)) throw new Error(`Unknown agent: ${id}`)
+    const session = this.session(id)
+    const interrupting = session.busy
+    session.redirect({
+      prompt: interrupting
+        ? 'The Owner interrupted the task you were on with this message. Follow it: it may ' +
+          `change or replace what you were doing.\n\n${prompt}`
+        : prompt,
+      // Shown as the Owner typed it.
+      ...(interrupting && { display: prompt }),
+      source: 'owner',
+      ...(isCeo(agent) && { effort: 'low' as const, request: randomUUID() })
+    })
+    if (!isCeo(agent) && this.sessions.has(CEO_ID))
+      this.board.deliver(
+        CEO_ID,
+        `The Owner ${interrupting ? 'interrupted' : 'asked'} ${agent.name} directly: ` +
+          `"${clip(prompt, 300)}".`
+      )
+  }
+
   // ---- Policy: budget caps, standing approval rules, standing hand-offs ----
 
   setPolicy(id: string, patch: Partial<AgentPolicy>): void {
@@ -1356,8 +1725,20 @@ export class Crew {
     const source = this.agents.find((a) => a.id === id)
     // Guide's answers are for the Owner alone: no hand-offs, away digest or CEO report.
     if (!source || isGuide(source)) return
+    // The CEO finished with a to-do item without handing any of it out (it asked the Owner
+    // something, say): the item is open again rather than under way for ever.
+    if (isCeo(source)) {
+      const todo = this.runtime.todos.find(
+        (t) => t.request === task.request && t.status === 'doing'
+      )
+      if (todo && task.request && !this.board.delegated(task.request).length)
+        this.patchTodo(todo.id, { status: 'open', request: undefined })
+    }
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed, dropped)
+    if (task.source === 'delegated') this.todoTaskEnded(task.request, outcome.ok)
+    // Once this task is really over, anything waiting for a free team can start.
+    setTimeout(() => this.startWaitingTodos(), TODO_START_DELAY_MS)
   }
 
   // Queues the hand-offs that follow a finished task (and the away-mode record of it);
@@ -1838,8 +2219,111 @@ export class Crew {
     this.session(id).stop()
   }
 
+  // Start fresh: the conversation so far is set aside in History, not thrown away.
   reset(id: string): void {
+    const past = this.setAside(id)
     this.session(id).resetSession()
+    if (past) this.keepPast(id, past)
+    this.emitRoster()
+  }
+
+  // ---- History: past conversations, per teammate (history.json) ----
+
+  // The conversation a teammate is in now, as a History entry; null when nothing was asked yet.
+  private setAside(id: string): StoredPast | null {
+    const { sessionId, model, log, totals } = this.session(id).persist()
+    const tasks = log.flatMap((e) => (e.kind === 'task' ? [e] : []))
+    if (!tasks.length) return null
+    return {
+      id: randomUUID(),
+      title: firstLine(tasks[0].text, 80),
+      startedAt: log[0].ts,
+      endedAt: log[log.length - 1].ts,
+      tasks: tasks.length,
+      log,
+      sessionId,
+      model: model ?? null,
+      totals
+    }
+  }
+
+  private keepPast(id: string, past: StoredPast): void {
+    // ponytail: the oldest are dropped past MAX_PAST per teammate; archive to files if that hurts.
+    this.past[id] = [past, ...(this.past[id] ?? [])].slice(0, MAX_PAST)
+    this.savePast()
+  }
+
+  private savePast(): void {
+    if (this.frozen) return
+    mkdirSync(this.dir, { recursive: true })
+    writeJson(this.pastFile, this.past)
+  }
+
+  private loadPast(): void {
+    try {
+      const stored = existsSync(this.pastFile)
+        ? JSON.parse(readFileSync(this.pastFile, 'utf8'))
+        : null
+      this.past = stored && typeof stored === 'object' ? stored : {}
+    } catch (err) {
+      console.warn(`Could not read ${this.pastFile}`, err)
+      this.past = {}
+    }
+  }
+
+  // Newest first. With a query: those whose title or any message contains it.
+  history(id: string, query = ''): PastSummary[] {
+    const q = query.trim().toLowerCase()
+    const summary = ({ id, title, startedAt, endedAt, tasks }: StoredPast): PastSummary => ({
+      id,
+      title,
+      startedAt,
+      endedAt,
+      tasks
+    })
+    return (this.past[id] ?? []).flatMap((p) => {
+      if (!q || p.title.toLowerCase().includes(q)) return [summary(p)]
+      for (const e of p.log) {
+        const text = e.kind === 'result' ? e.result.text : 'text' in e ? e.text : ''
+        const at = text.toLowerCase().indexOf(q)
+        if (at >= 0)
+          return [{ ...summary(p), snippet: clip(text.slice(Math.max(0, at - 30)), 120) }]
+      }
+      return []
+    })
+  }
+
+  pastConversation(id: string, pastId: string): PastConversation {
+    const p = (this.past[id] ?? []).find((x) => x.id === pastId)
+    if (!p) throw new Error('That conversation is gone')
+    const { id: _id, title, startedAt, endedAt, tasks, log } = p
+    return { id: _id, title, startedAt, endedAt, tasks, log }
+  }
+
+  // Picks a past conversation up again; the current one takes its place in History.
+  resumeConversation(id: string, pastId: string): void {
+    const p = (this.past[id] ?? []).find((x) => x.id === pastId)
+    if (!p) throw new Error('That conversation is gone')
+    const current = this.setAside(id)
+    this.session(id).resetSession(p)
+    this.past[id] = this.past[id].filter((x) => x.id !== pastId)
+    if (current) this.keepPast(id, current)
+    else this.savePast()
+    this.emitRoster()
+  }
+
+  removeConversation(id: string, pastId: string): void {
+    this.past[id] = (this.past[id] ?? []).filter((x) => x.id !== pastId)
+    this.savePast()
+  }
+
+  // The Owner wants a teammate's plan changed before it starts.
+  revisePlan(id: string, requestId: string, note: string): void {
+    const text = String(note ?? '')
+      .trim()
+      .slice(0, 2000)
+    if (!text) throw new Error('Say what should change')
+    this.session(id).revisePlan(requestId, text)
   }
 
   // With "always" and a rule, the rule is saved for the agent and applies from now on.
@@ -1967,6 +2451,11 @@ export class Crew {
     session.clearQueue('the agent was removed')
     this.sessions.delete(id)
     this.agents = this.agents.filter((a) => a.id !== id)
+    if (this.runtime.schedules.some((s) => s.agentId === id))
+      this.setSchedules(this.runtime.schedules.filter((s) => s.agentId !== id))
+    // Their to-do items stay, for the CEO to route to someone else.
+    if (this.runtime.todos.some((t) => t.agentId === id))
+      this.setTodos(this.runtime.todos.map((t) => (t.agentId === id ? { ...t, agentId: null } : t)))
     if (markRemoved(this.runtime.hiring, id)) this.saveHiring()
     for (const a of this.agents)
       if (a.handoffs?.some((h) => h.to === id)) {
@@ -2011,7 +2500,13 @@ export class Crew {
       // day; Guide keeps its own going.
       conversation: isCeo(a) ? 'day' : isGuide(a) ? undefined : 'task',
       access: isCeo(a) ? 'default' : a.access,
-      blockedTools: isCeo(a) ? [] : a.blockedTools,
+      // Switched-off connectors and skills are deny rules like any blocked tool: a call to
+      // one is refused, whatever the access mode or approval rules say.
+      blockedTools: [
+        ...(isCeo(a) ? [] : a.blockedTools),
+        ...(a.blockedConnectors ?? []).map((n) => `mcp__${connectorToolName(n)}`),
+        ...(isCeo(a) ? [] : (a.blockedSkills ?? [])).map((n) => `Skill(${n})`)
+      ],
       // The CEO works through the crew tools alone, plus questions to the Owner.
       tools: isCeo(a) ? ['AskUserQuestion'] : undefined,
       staff: isCeo(a) ? [] : a.staff,
@@ -2035,7 +2530,7 @@ export class Crew {
   private guideState(): Parameters<typeof guidePrompt>[0] {
     const snaps = this.agentSnapshots()
     return {
-      crewName: this.crews.crews.find((c) => c.id === this.crews.active)?.name ?? 'Crew',
+      crewName: this.host.name(),
       roster: snaps
         .filter((s) => !isGuide(s.agent))
         .flatMap((s) => [
@@ -2194,7 +2689,7 @@ export class Crew {
     const all: Record<string, StoredSession> = {}
     for (const [id, s] of this.sessions) all[id] = s.persist()
     try {
-      mkdirSync(app.getPath('userData'), { recursive: true })
+      mkdirSync(this.dir, { recursive: true })
       writeJson(this.sessionsFile, all)
     } catch (err) {
       console.warn('Could not save sessions', err)
@@ -2215,7 +2710,7 @@ export class Crew {
   private saveRuntime(): void {
     if (this.frozen) return
     try {
-      mkdirSync(app.getPath('userData'), { recursive: true })
+      mkdirSync(this.dir, { recursive: true })
       writeJson(this.runtimeFile, this.runtime)
     } catch (err) {
       console.warn('Could not save runtime state', err)
@@ -2241,7 +2736,9 @@ export class Crew {
         slots:
           Number.isInteger(stored.slots) && stored.slots! >= 1 && stored.slots! <= MAX_SLOTS
             ? stored.slots!
-            : DEFAULT_SLOTS
+            : DEFAULT_SLOTS,
+        schedules: Array.isArray(stored.schedules) ? stored.schedules : [],
+        todos: Array.isArray(stored.todos) ? stored.todos : []
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".
@@ -2313,7 +2810,7 @@ export class Crew {
   }
 
   private save(): void {
-    mkdirSync(app.getPath('userData'), { recursive: true })
+    mkdirSync(this.dir, { recursive: true })
     writeJson(this.file, this.agents)
   }
 
