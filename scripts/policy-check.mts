@@ -73,6 +73,21 @@ check('npm test /dev/null', 'Bash', { command: 'npm test /dev/null' }, false)
 check('npm test ../x', 'Bash', { command: 'npm test ../x' }, false)
 check('npm test sub/../../x', 'Bash', { command: 'npm test sub/../../x' }, false)
 check('npm test $HOME/x', 'Bash', { command: 'npm test $HOME/x' }, false)
+// What the shell rewrites first (escapes, braces, "~user", variables mid-word, input redirects),
+// a value stuck to a short flag, and a cd that may fail before the next part runs.
+for (const command of [
+  'cd \\/Users/x && npm test',
+  'cd \\.. && npm test',
+  'npm test \\/etc/passwd',
+  'npm test {/Users/x,y}',
+  'cd {/Users/x,} && npm test',
+  'cd nosuch; npm test ../other',
+  'npm test </etc/passwd',
+  'npm test -C/Users/x',
+  'npm test ~nate/.ssh/id_rsa',
+  'npm test x${IFS}/etc/passwd'
+])
+  check(command, 'Bash', { command }, false)
 
 // A read rule names a folder; the file or folder read is resolved first, so ".." can't leave it.
 const reads: ApprovalRule[] = [{ id: 'r', tool: 'Read', match: '/work/data/' }]

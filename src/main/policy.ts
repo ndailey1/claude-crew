@@ -172,7 +172,10 @@ const outside = (abs: string, workdir: string): boolean => {
 // one that resolves outside the agent's folder, also after "=" ("--basetemp=/x",
 // "--output=~/.zshrc", "--no-index /dev/null ~/.aws/credentials"). No rule covers it.
 function escapesFolder(word: string, cwd: string, workdir: string): boolean {
-  for (const piece of word.replace(/['"]/g, '').split('=')) {
+  // "--out=/x" and a value stuck to a short flag ("-C/x", "-O/x") are each checked too.
+  const pieces = word.replace(/['"]/g, '').split('=')
+  for (const p of [...pieces]) if (/^-[A-Za-z]./.test(p)) pieces.push(p.slice(2))
+  for (const piece of pieces) {
     if (!/^[~/.$]|\//.test(piece)) continue
     if (piece.startsWith('$')) return true
     const abs = resolve(cwd, piece.replace(/^~(?=\/|$)/, homedir()))
@@ -180,6 +183,11 @@ function escapesFolder(word: string, cwd: string, workdir: string): boolean {
   }
   return false
 }
+
+// What the shell rewrites before the command runs, which a word-by-word check can't follow: an
+// escape, braces, a variable or command substitution anywhere in a word, "~user", an input
+// redirect. A part that has any of these matches no rule.
+const SHELL_TRICKS = /[\\{}`$~<]/
 
 // Every part of a compound command must be covered: "npm test && rm -rf x" needs a rule for rm too.
 // A "cd <dir>" is followed: one that leaves the agent's folder matches no rule, so a rule meant
@@ -190,9 +198,13 @@ function bashMatch(rules: ApprovalRule[], command: string, workdir: string): App
   if (!bash.length) return null
   const parts = commandParts(command)
   if (!parts?.length) return null
+  // A "cd" is only followed when nothing runs after a failed one: "cd nosuch; rm -rf ../x" would
+  // run rm in the folder it never left.
+  if (parts.some((p) => /^cd\b/.test(p)) && /;|\|\||\n/.test(command)) return null
   let cwd = resolve(workdir)
   let first: ApprovalRule | null = null
   for (const part of parts) {
+    if (SHELL_TRICKS.test(part)) return null
     const cd = /^cd(?:\s+(.*))?$/.exec(part)
     if (cd) {
       const target = (cd[1] ?? '').replace(/['"]/g, '').trim()
