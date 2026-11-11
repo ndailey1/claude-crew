@@ -155,6 +155,10 @@ export class Fleet {
     for (const [, crew] of this.all) await crew.maybeDailyBriefing().catch(() => false)
   }
 
+  async runSchedules(): Promise<void> {
+    for (const [, crew] of this.all) await crew.runSchedules().catch(() => undefined)
+  }
+
   shutdown(): void {
     for (const [, crew] of this.all) crew.shutdown()
   }

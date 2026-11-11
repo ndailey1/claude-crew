@@ -15,6 +15,7 @@ import {
 import { Board, writeJson, type BoardAgent } from './board'
 import { cleanName } from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
+import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
 import { loadTour } from './tour'
 import {
@@ -82,6 +83,8 @@ import {
   type PastSummary,
   type ReviewInfo,
   type RuleSuggestion,
+  type Schedule,
+  type ScheduleInput,
   type GitStatus,
   type ImportMode,
   type LookId,
@@ -115,6 +118,7 @@ type StoredPast = PastConversation &
     model: string | null
   }
 const MAX_PAST = 30
+const MAX_SCHEDULES = 20
 
 // What a crew needs from the app that runs every crew side by side (see fleet.ts).
 export interface CrewHost {
@@ -140,6 +144,8 @@ interface Runtime {
   project: ProjectState | null
   // Hiring on request (see hiring.ts).
   hiring: HiringState
+  // Requests the app sends by itself, again and again (see runSchedules).
+  schedules: Schedule[]
 }
 
 const emptyRuntime = (): Runtime => ({
@@ -149,7 +155,8 @@ const emptyRuntime = (): Runtime => ({
   limit: null,
   autoBriefing: true,
   project: null,
-  hiring: emptyHiring()
+  hiring: emptyHiring(),
+  schedules: []
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -851,8 +858,90 @@ export class Crew {
       crews: this.host.list(),
       autoBriefing: this.runtime.autoBriefing,
       project: this.runtime.project,
-      hiring: this.runtime.hiring
+      hiring: this.runtime.hiring,
+      schedules: this.runtime.schedules
     }
+  }
+
+  // ---- Schedules: requests sent by themselves, again and again ----
+
+  saveSchedule(input: ScheduleInput): void {
+    const agent = this.agents.find((a) => a.id === input?.agentId)
+    if (!agent || isGuide(agent)) throw new Error('Pick a teammate for this schedule')
+    const prompt = String(input.prompt ?? '')
+      .trim()
+      .slice(0, 4000)
+    if (!prompt) throw new Error('Say what they should do each time')
+    if (!['day', 'weekday', 'week', 'hours'].includes(input.repeat))
+      throw new Error('Pick how often it repeats')
+    const [h, m] = String(input.time ?? '')
+      .split(':')
+      .map(Number)
+    const timed = input.repeat !== 'hours'
+    if (timed && !(/^\d\d:\d\d$/.test(input.time) && h < 24 && m < 60))
+      throw new Error('Pick a time of day')
+    const hours = Math.round(Number(input.hours))
+    if (!timed && !(hours >= 1 && hours <= 168)) throw new Error('Between 1 and 168 hours')
+    const existing = this.runtime.schedules.find((s) => s.id === input.id)
+    if (!existing && this.runtime.schedules.length >= MAX_SCHEDULES)
+      throw new Error(`A crew can have ${MAX_SCHEDULES} schedules at most`)
+    const next: Schedule = {
+      id: existing?.id ?? randomUUID(),
+      agentId: agent.id,
+      prompt,
+      repeat: input.repeat,
+      time: timed ? input.time : '09:00',
+      day: Math.min(6, Math.max(0, Math.round(Number(input.day)) || 0)),
+      hours: timed ? 24 : hours,
+      enabled: input.enabled ?? existing?.enabled ?? true,
+      // Changing when it runs starts the wait again, so it never fires at once.
+      createdAt: Date.now(),
+      lastRun: null
+    }
+    // A changed schedule keeps its place in the list.
+    this.setSchedules(
+      existing
+        ? this.runtime.schedules.map((s) => (s.id === next.id ? next : s))
+        : [...this.runtime.schedules, next]
+    )
+  }
+
+  removeSchedule(id: string): void {
+    this.setSchedules(this.runtime.schedules.filter((s) => s.id !== id))
+  }
+
+  // Sends every schedule that is due (called every minute, and once at start). A teammate
+  // whose queue is paused, or a computer that isn't on a Claude plan, keeps it waiting.
+  async runSchedules(now = Date.now()): Promise<void> {
+    if (this.frozen) return
+    for (const s of this.runtime.schedules) if (isDue(s, now)) await this.runSchedule(s.id, now)
+  }
+
+  private async runSchedule(id: string, now: number): Promise<void> {
+    const s = this.runtime.schedules.find((x) => x.id === id)
+    if (!s || this.session(s.agentId).paused) return
+    try {
+      await this.run(s.agentId, s.prompt, undefined, null, undefined, 'Schedule')
+    } catch (err) {
+      console.warn(`Schedule for ${s.agentId} did not start`, err)
+      return
+    }
+    this.setSchedules(this.runtime.schedules.map((x) => (x.id === id ? { ...x, lastRun: now } : x)))
+  }
+
+  // The card's "Run now": sent at once, and when it next runs by itself stays as it was.
+  async runScheduleNow(id: string): Promise<void> {
+    const s = this.runtime.schedules.find((x) => x.id === id)
+    if (!s) throw new Error('That schedule is gone')
+    if (this.session(s.agentId).paused)
+      throw new Error('Their queue is paused: resume it in Comms first')
+    await this.run(s.agentId, s.prompt, undefined, null, undefined, 'Schedule')
+  }
+
+  private setSchedules(schedules: Schedule[]): void {
+    this.runtime = { ...this.runtime, schedules }
+    this.saveRuntime()
+    this.emit({ type: 'schedules', schedules })
   }
 
   setAutoBriefing(on: boolean): void {
@@ -938,7 +1027,9 @@ export class Crew {
     prompt: string,
     effort?: Effort,
     handoff?: HandoffSpec | null,
-    model?: string
+    model?: string,
+    // Shown instead of "You" on the request, when the Owner didn't type it just now.
+    from?: string
   ): Promise<number> {
     if (!prompt.trim()) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
@@ -972,6 +1063,7 @@ export class Crew {
         effort: effort ?? 'low',
         model,
         source: 'owner',
+        from,
         request: randomUUID()
       })
     const pos = this.session(id).enqueue({
@@ -979,6 +1071,7 @@ export class Crew {
       effort,
       model,
       source: 'owner',
+      from,
       handoff: spec
     })
     if (this.sessions.has(CEO_ID))
@@ -2045,6 +2138,8 @@ export class Crew {
     session.clearQueue('the agent was removed')
     this.sessions.delete(id)
     this.agents = this.agents.filter((a) => a.id !== id)
+    if (this.runtime.schedules.some((s) => s.agentId === id))
+      this.setSchedules(this.runtime.schedules.filter((s) => s.agentId !== id))
     if (markRemoved(this.runtime.hiring, id)) this.saveHiring()
     for (const a of this.agents)
       if (a.handoffs?.some((h) => h.to === id)) {
@@ -2262,7 +2357,8 @@ export class Crew {
             : null,
         autoBriefing: stored.autoBriefing !== false,
         project: storedProject(stored.project),
-        hiring: cleanHiring(stored.hiring)
+        hiring: cleanHiring(stored.hiring),
+        schedules: Array.isArray(stored.schedules) ? stored.schedules : []
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

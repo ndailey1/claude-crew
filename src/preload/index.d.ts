@@ -20,6 +20,7 @@ import type {
   PastSummary,
   ReviewInfo,
   RuleSuggestion,
+  ScheduleInput,
   AccountCheck,
   DemoInfo,
   TourState
@@ -72,6 +73,14 @@ interface CrewApi {
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
+  /** Requests the app sends a teammate by itself, again and again. */
+  schedules: {
+    /** Adds one, or changes the one with `id` (which starts its wait again). */
+    save(input: ScheduleInput): Promise<void>
+    remove(id: string): Promise<void>
+    /** Sends it now; a teammate whose queue is paused keeps it waiting. */
+    run(id: string): Promise<void>
+  }
   /** The connectors and skills a teammate gets from this computer's Claude setup. */
   capabilities(id: string): Promise<Capabilities>
   gitStatus(id: string): Promise<GitStatus | null>

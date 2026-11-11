@@ -25,6 +25,7 @@ import type {
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
+  ScheduleInput,
   TourState
 } from '../shared/types'
 
@@ -201,6 +202,9 @@ function registerIpc(): void {
   })
   handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) => crew().update(id, patch))
   handle('crew:models', () => crew().models())
+  handle('schedule:save', (_, input: ScheduleInput) => crew().saveSchedule(input))
+  handle('schedule:remove', (_, id: string) => crew().removeSchedule(String(id)))
+  handle('schedule:run', (_, id: string) => crew().runScheduleNow(String(id)))
   handle('crew:capabilities', (_, id: string) => crew().capabilities(String(id)))
   handle('crew:git', (_, id: string) => crew().gitStatus(id))
   handle('crew:analyze', (_, repo: string) => crew().analyze(repo))
@@ -313,6 +317,11 @@ app.whenReady().then(() => {
   const daily = (): void => void fleet.maybeDailyBriefings()
   setTimeout(daily, Math.min(20_000, every))
   setInterval(daily, every)
+  // Scheduled requests are sent when due: checked every minute, and soon after the app opens
+  // for any that came due while it was closed. Tests set CREW_SCHEDULE_EVERY_MS.
+  const scheduleEvery = Number(process.env.CREW_SCHEDULE_EVERY_MS) || 60_000
+  setTimeout(() => void fleet.runSchedules(), Math.min(15_000, scheduleEvery))
+  setInterval(() => void fleet.runSchedules(), scheduleEvery)
   alerts = new Alerts(
     () => mainWindow,
     () => fleet.isAway(),

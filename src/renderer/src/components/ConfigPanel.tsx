@@ -11,6 +11,7 @@ import {
   type AgentSettings,
   type AgentSnapshot,
   type ModelOption,
+  type Schedule,
   type StaffMember
 } from '../../../shared/types'
 import type { Palette } from '../world/palette'
@@ -19,6 +20,7 @@ import { ApprovalRules } from './ApprovalRules'
 import { Avatar } from './Avatar'
 import { changedKeys, useFlash, type ConfigEdits, type SaveStatus } from './configDraft'
 import { ConnectorsSkills } from './ConnectorsSkills'
+import { ScheduleCard } from './ScheduleCard'
 import { errorText } from './fmt'
 import { PolicySections } from './PolicySections'
 import { ReviewPanel } from './ReviewPanel'
@@ -84,6 +86,8 @@ interface Props {
   snapshot: AgentSnapshot
   // The whole roster, to show which looks the other managers already wear.
   crew: AgentSnapshot[]
+  // The crew's scheduled requests; this teammate's are shown on its Schedule card.
+  schedules: Schedule[]
   palette: Palette
   tabs: React.ReactNode
   // Owned by App so edits still on their way to being saved survive switching agents and tabs.
@@ -96,6 +100,7 @@ interface Props {
 export function ConfigPanel({
   snapshot,
   crew,
+  schedules,
   palette,
   tabs,
   edits,
@@ -267,6 +272,7 @@ export function ConfigPanel({
     }
     set('blockedTools', [...next])
   }
+  const scheduled = schedules.filter((s) => s.agentId === id)
   const switchedOff = draft.blockedConnectors.length + (ceo ? 0 : draft.blockedSkills.length)
   const blockedGroups = TOOL_GROUPS.filter((g) => g.tools.every((t) => blocked.has(t)))
   const access = ACCESS_MODES.find((m) => m.id === draft.access)!
@@ -578,6 +584,16 @@ export function ConfigPanel({
               onConnectors={(v) => set('blockedConnectors', v)}
               onSkills={(v) => set('blockedSkills', v)}
             />
+          </Section>
+          <Section
+            title="Schedule"
+            summary={
+              scheduled.length
+                ? `${scheduled.filter((s) => s.enabled).length} of ${scheduled.length} on`
+                : 'Nothing scheduled'
+            }
+          >
+            <ScheduleCard agentId={id} name={draft.name || 'this teammate'} schedules={scheduled} />
           </Section>
           <PolicySections snapshot={snapshot} Section={Section} ceo={ceo} />
 

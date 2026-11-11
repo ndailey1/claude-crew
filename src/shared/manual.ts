@@ -101,7 +101,12 @@ export const MANUAL: ManualSection[] = [
       'anything; you can also block shell commands, file changes, the web or helpers), ' +
       'Connectors & skills (the connectors and skills this computer has set up in Claude, such ' +
       'as claude.ai connectors and plugin skills; every teammate gets them all unless you ' +
-      'untick one here, and connectors are added or signed in from Claude itself), Budget, ' +
+      'untick one here, and connectors are added or signed in from Claude itself), Schedule ' +
+      '(requests the app sends this teammate by itself: every day, every weekday or every week ' +
+      'at a time you pick, or every few hours; each can be switched off, deleted or sent with ' +
+      'Run now; they run while the app is open, one missed while it was closed is sent once ' +
+      'when it opens, and they are sent as if you had typed them, so approvals work as ' +
+      'usual), Budget, ' +
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay) and Advanced (the folder or project they ' +
       'work in). The CEO has a Config too, with fewer cards.'
