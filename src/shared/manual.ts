@@ -308,7 +308,12 @@ export const MANUAL: ManualSection[] = [
       'they changed: each green line is something new. Save a checkpoint keeps this version as ' +
       'a snapshot you can always go back to (a git commit; a note is written for you). Catch ' +
       'up with main brings in the latest from the main project. Publish for review… opens a ' +
-      'pull request for others to look at; Claude Crew never uploads anything for you. Cleanup ' +
+      'pull request for others to look at. Claude Crew never uploads anything by itself: ' +
+      'Publish shows the upload command (git push) with a Run button, so it is one click. Once ' +
+      'the pull request exists, Review shows it: its checks (failing, running, passing), the ' +
+      'review (approved or changes requested) and the comments, including those on lines of ' +
+      'the code. "Ask … to address it" sends the comments and failing checks to the teammate ' +
+      'as a task; Merge merges it on GitHub (it asks first, and warns if checks fail). Cleanup ' +
       'lists old working copies no teammate uses any more.'
   },
   {

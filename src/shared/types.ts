@@ -807,6 +807,22 @@ export interface ReviewInfo {
   truncated: boolean
 }
 
+// The pull request for a teammate's branch, as GitHub has it (see Review → Pull request).
+export interface PrStatus {
+  number: number
+  url: string
+  title: string
+  state: 'OPEN' | 'CLOSED' | 'MERGED'
+  draft: boolean
+  // 'MERGEABLE', 'CONFLICTING' or 'UNKNOWN' (GitHub is still working it out).
+  mergeable: string
+  // 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED', or '' when no review is required.
+  reviewDecision: string
+  checks: { name: string; state: 'pass' | 'fail' | 'pending'; url: string }[]
+  // Review summaries, conversation comments and comments on lines of the code.
+  feedback: { author: string; body: string; where?: string }[]
+}
+
 export interface CommandOutput {
   ok: boolean
   command: string

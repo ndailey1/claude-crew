@@ -219,6 +219,9 @@ function registerIpc(): void {
   handle('commands:stop', (_, runId: string) => stopCommand(String(runId)))
   handle('commands:list', () => listRuns())
   handle('preview:open', (_, url: string) => openPreview(url))
+  handle('crew:prStatus', (_, id: string) => crew().prStatus(String(id)))
+  handle('crew:fixPr', (_, id: string) => crew().fixPr(String(id)))
+  handle('crew:mergePr', (_, id: string) => crew().mergePr(String(id)))
   // The CLAUDE.md in a teammate's folder, read and written only there.
   const claudeMdOf = (id: string): string => {
     const snap = crew()

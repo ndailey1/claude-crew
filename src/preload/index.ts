@@ -38,6 +38,9 @@ const api = {
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   compact: (id: string) => ipcRenderer.invoke('crew:compact', id),
   preview: (url: string) => ipcRenderer.invoke('preview:open', url),
+  prStatus: (id: string) => ipcRenderer.invoke('crew:prStatus', id),
+  fixPr: (id: string) => ipcRenderer.invoke('crew:fixPr', id),
+  mergePr: (id: string) => ipcRenderer.invoke('crew:mergePr', id),
   commands: {
     run: (id: string, command: string) => ipcRenderer.invoke('commands:run', id, command),
     stop: (runId: string) => ipcRenderer.invoke('commands:stop', runId),

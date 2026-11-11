@@ -51,6 +51,8 @@ import {
   commitAll,
   findOrphans,
   openPullRequest,
+  mergePullRequest,
+  pullRequestStatus,
   rebaseOntoBase,
   removeOrphan,
   reviewInfo
@@ -82,6 +84,7 @@ import {
   type OrphanItem,
   type PastConversation,
   type PastSummary,
+  type PrStatus,
   type ConversationHit,
   CURRENT_CONVERSATION,
   type ReviewInfo,
@@ -2178,6 +2181,42 @@ export class Crew {
   openPr(id: string, title: string, body: string): Promise<CommandOutput> {
     const a = this.repoAgent(id)
     return openPullRequest(a.repo, a.workdir, String(title ?? ''), String(body ?? ''))
+  }
+
+  prStatus(id: string): Promise<PrStatus | null> {
+    return pullRequestStatus(this.repoAgent(id).workdir)
+  }
+
+  // "Ask them to address it": the review feedback and failing checks go to the teammate as a task.
+  async fixPr(id: string): Promise<number> {
+    const a = this.repoAgent(id)
+    const pr = await pullRequestStatus(a.workdir)
+    if (!pr) throw new Error('There is no pull request for this branch yet')
+    const failing = pr.checks.filter((c) => c.state === 'fail')
+    if (!pr.feedback.length && !failing.length)
+      throw new Error('There is no feedback or failing check to address')
+    const notes = [
+      ...pr.feedback.map(
+        (f) => `- ${f.author}${f.where ? ` on ${f.where}` : ''}: ${clip(f.body, 1500)}`
+      ),
+      ...failing.map((c) => `- The check "${c.name}" fails${c.url ? ` (${c.url})` : ''}`)
+    ].join('\n')
+    return this.session(a.id).enqueue({
+      prompt:
+        `Address the feedback on your pull request #${pr.number} ("${pr.title}", ${pr.url}):\n\n` +
+        `${clip(notes, 12000)}\n\n` +
+        'Make the changes in your folder and save a checkpoint (git commit). Do not push: the ' +
+        'Owner uploads it. Then summarise what you changed for each point.',
+      source: 'owner',
+      display: `Address the feedback on pull request #${pr.number}`
+    })
+  }
+
+  async mergePr(id: string): Promise<CommandOutput> {
+    const a = this.repoAgent(id)
+    const pr = await pullRequestStatus(a.workdir)
+    if (!pr || pr.state !== 'OPEN') throw new Error('There is no open pull request to merge')
+    return mergePullRequest(a.workdir, pr.number)
   }
 
   // Other saved crews' worktrees and branches are in use too.
