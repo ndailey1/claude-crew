@@ -1019,6 +1019,29 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* Config: connectors and skills (components/ConnectorsSkills.tsx) */
+.caps-list label > span {
+  overflow-wrap: anywhere;
+}
+.caps-status.ok {
+  color: var(--ok);
+}
+.caps-skills-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.caps-bulk {
+  display: flex;
+  gap: 10px;
+}
+.caps-skills {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 /* A teammate's past conversations (components/HistoryDialog.tsx) */
 .modal.history {
   display: flex;

@@ -313,6 +313,22 @@ export interface AgentSettings {
   personality: Personality
   repo: string | null
   staff: StaffMember[]
+  // Connectors and skills this teammate may not use (see Capabilities); the rest are theirs.
+  blockedConnectors: string[]
+  blockedSkills: string[]
+}
+
+// What a teammate gets from this computer's Claude setup besides its own tools: connectors
+// (MCP servers: your claude.ai connectors, plugins', a project's) and skills (yours, your
+// plugins' and the project's; Claude's built-in ones aren't listed).
+export interface Capabilities {
+  connectors: {
+    name: string
+    status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled'
+    // Where it is set up: claude.ai, a plugin, the project, your own settings.
+    from: string
+  }[]
+  skills: { name: string; description: string }[]
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'

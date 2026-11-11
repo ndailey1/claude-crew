@@ -201,6 +201,7 @@ function registerIpc(): void {
   })
   handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) => crew().update(id, patch))
   handle('crew:models', () => crew().models())
+  handle('crew:capabilities', (_, id: string) => crew().capabilities(String(id)))
   handle('crew:git', (_, id: string) => crew().gitStatus(id))
   handle('crew:analyze', (_, repo: string) => crew().analyze(repo))
   handle('crew:cancelAnalysis', () => crew().cancelAnalysis())
