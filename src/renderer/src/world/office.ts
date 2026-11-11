@@ -79,15 +79,15 @@ export interface BuiltRoom {
 }
 
 const FLOORS: Record<string, FloorStyle> = {
-  research: 'planks',
-  engineering: 'planks',
+  research: 'tiles',
+  engineering: 'tiles',
   product: 'carpet',
   ops: 'tiles',
   design: 'planks',
-  hangout: 'carpet',
+  hangout: 'planks',
   lobby: 'checker',
   office: 'carpet',
-  ceo: 'carpet',
+  ceo: 'planks',
   briefing: 'tiles',
   hall: 'carpet'
 }
@@ -700,20 +700,46 @@ export class Office {
     const plant = (x: number, y: number): void =>
       ctx.drawImage(bake('plant', SPRITES.plant, pal), x, y)
 
-    const floorTile = (x: number, y: number, ty: number, style: FloorStyle, t: RoomTheme): void => {
+    // Soft shadow and highlight washes; the four-shade palettes go without.
+    const sh = (x: number, y: number, w: number, h: number): void => {
+      if (pal.shadow) r(x, y, w, h, pal.shadow)
+    }
+    const hi = (x: number, y: number, w: number, h: number): void => {
+      if (pal.shine) r(x, y, w, h, pal.shine)
+    }
+
+    // tx, ty are the tile's place on the map, so patterns run on across rooms.
+    const floorTile = (
+      x: number,
+      y: number,
+      tx: number,
+      ty: number,
+      style: FloorStyle,
+      t: RoomTheme
+    ): void => {
       r(x, y, TILE, TILE, t.floor)
       if (style === 'planks') {
-        r(x, y + 15, TILE, 1, t.floorLine)
-        r(x + (ty % 2 ? 4 : 12), y, 1, 15, t.floorLine)
+        // Two boards to a tile: a lit top edge, a dark seam, and the odd butt joint.
+        for (let k = 0; k < 2; k++) {
+          const py = y + k * 8
+          const board = ty * 2 + k
+          hi(x, py, TILE, 1)
+          r(x, py + 7, TILE, 1, t.floorLine)
+          if ((tx * 3 + board * 5) % 4 === 0) r(x + 1 + ((board * 7) % 13), py, 1, 7, t.floorLine)
+        }
       } else if (style === 'carpet') {
-        r(x + 3, y + 3, 1, 1, t.floorLine)
-        r(x + 11, y + 11, 1, 1, t.floorLine)
+        for (let j = 0; j < 4; j++)
+          for (let i = 0; i < 4; i++) r(x + i * 4 + (j % 2) * 2, y + j * 4 + 2, 1, 1, t.floorLine)
       } else if (style === 'tiles') {
-        r(x, y + 15, TILE, 1, t.floorLine)
-        r(x + 15, y, 1, TILE, t.floorLine)
+        r(x, y, TILE, 1, t.floorLine)
+        r(x, y, 1, TILE, t.floorLine)
+        hi(x + 1, y + 1, 15, 1)
+        hi(x + 1, y + 2, 1, 14)
       } else {
         r(x, y, 8, 8, t.floorLine)
         r(x + 8, y + 8, 8, 8, t.floorLine)
+        hi(x + 1, y + 1, 1, 1)
+        hi(x + 9, y + 9, 1, 1)
       }
     }
 
@@ -1101,15 +1127,17 @@ export class Office {
         for (const it of room.items)
           if (animating(room, it))
             drawItem(room, it, (room.spec.x + it.x) * TILE, (room.spec.y + it.y) * TILE)
-      this.drawEdges(ctx, c3)
+      this.drawEdges(ctx, pal)
       return
     }
 
     this.drawGrounds(ctx, pal)
-    ctx.fillStyle = pal.wallTop
+    // Solid walls between rooms, seen from above: lit along the top, dark along the bottom.
     for (const k of this.walls) {
       const [x, y] = k.split(',').map(Number)
-      ctx.fillRect(x * TILE, y * TILE, TILE, TILE)
+      r(x * TILE, y * TILE, TILE, TILE, pal.wallTop)
+      if (!this.walls.has(key(x, y - 1))) r(x * TILE, y * TILE, TILE, 1, pal.wallTopLight)
+      if (!this.walls.has(key(x, y + 1))) r(x * TILE, y * TILE + 15, TILE, 1, pal.wallTopDark)
     }
     for (const room of this.rooms) {
       const { id, kind, x, y, w, h } = room.spec
@@ -1127,16 +1155,23 @@ export class Office {
         }
       const style = FLOORS[id] ?? FLOORS[look] ?? 'planks'
       for (let ty = 0; ty < h; ty++)
-        for (let tx = 0; tx < w; tx++) floorTile(X + tx * TILE, Y + ty * TILE, ty, style, theme)
+        for (let tx = 0; tx < w; tx++)
+          floorTile(X + tx * TILE, Y + ty * TILE, x + tx, y + ty, style, theme)
 
       if (kind === 'hall') this.drawHall(ctx, pal, room, theme)
       if (hasWall(kind)) {
+        // The back wall's face, under its cap (see drawEdges): plaster, a panelled dado and
+        // a wooden skirting board.
         r(X, Y, w * TILE, 16, theme.wall)
-        for (let wx = 15; wx < w * TILE; wx += 16) r(X + wx, Y, 1, 12, theme.wallDark)
-        r(X, Y + 12, w * TILE, 3, theme.wallDark)
-        r(X, Y + 15, w * TILE, 1, c3)
+        sh(X, Y + 3, w * TILE, 1)
+        r(X, Y + 9, w * TILE, 4, theme.wallDark)
+        hi(X, Y + 9, w * TILE, 1)
+        for (let wx = 7; wx < w * TILE; wx += 8) sh(X + wx, Y + 10, 1, 3)
+        r(X, Y + 13, w * TILE, 3, pal.woodDark)
+        r(X, Y + 13, w * TILE, 1, pal.wood)
         // The wall's shadow on the floor.
-        r(X, Y + 16, w * TILE, 2, theme.floorLine)
+        if (pal.shadow) sh(X, Y + 16, w * TILE, 2)
+        else r(X, Y + 16, w * TILE, 2, theme.floorLine)
         // Windows where the wall is the outside of the building.
         const covered = new Set<number>()
         for (const it of room.items)
@@ -1145,22 +1180,24 @@ export class Office {
           if (covered.has(tx) || covered.has(tx - 1) || covered.has(tx + 1)) continue
           if ((x + tx) % 3 !== 1 || this.solid(x + tx, y - 1)) continue
           const wx = X + tx * TILE
-          r(wx + 1, Y + 1, 14, 11, theme.wallDark)
-          r(wx + 2, Y + 2, 12, 9, pal.sky)
-          r(wx + 2, Y + 2, 5, 2, pal.board)
-          r(wx + 7, Y + 2, 2, 9, theme.wallDark)
-          r(wx + 1, Y + 11, 14, 2, pal.wood)
+          r(wx + 1, Y + 3, 14, 9, pal.woodDark)
+          r(wx + 2, Y + 4, 12, 7, pal.sky)
+          r(wx + 3, Y + 5, 2, 1, pal.board)
+          r(wx + 3, Y + 6, 1, 1, pal.board)
+          r(wx + 8, Y + 4, 1, 7, theme.wall)
+          r(wx, Y + 12, 16, 1, pal.woodLight)
         }
         for (const d of room.doors) {
           if (d.side !== 'top') continue
-          for (let dx = d.from; dx < d.to; dx++) floorTile(X + dx * TILE, Y, 0, style, theme)
+          for (let dx = d.from; dx < d.to; dx++)
+            floorTile(X + dx * TILE, Y, x + dx, y, style, theme)
           r(X + d.from * TILE - 2, Y, 2, 16, c3)
           r(X + d.to * TILE, Y, 2, 16, c3)
         }
       }
       for (const it of room.items) drawItem(room, it, X + it.x * TILE, Y + it.y * TILE)
     }
-    this.drawEdges(ctx, c3)
+    this.drawEdges(ctx, pal)
     this.drawShell(ctx, pal)
   }
 
@@ -1206,9 +1243,10 @@ export class Office {
       const above = this.roomAt(x + tx, y - 1)
       const backed = (above && above.spec.kind !== 'hall') || this.walls.has(key(x + tx, y - 1))
       if (!backed || opening.has(tx)) continue
-      fill(X + tx * TILE, Y, TILE, 6, t.wall)
-      fill(X + tx * TILE, Y + 6, TILE, 1, t.wallDark)
-      fill(X + tx * TILE, Y + 7, TILE, 2, t.floorLine)
+      fill(X + tx * TILE, Y, TILE, 5, t.wall)
+      fill(X + tx * TILE, Y + 5, TILE, 2, pal.woodDark)
+      fill(X + tx * TILE, Y + 5, TILE, 1, pal.wood)
+      fill(X + tx * TILE, Y + 7, TILE, 2, pal.shadow ?? t.floorLine)
     }
   }
 
@@ -1223,34 +1261,41 @@ export class Office {
       const [x, y] = k.split(',').map(Number)
       const X = x * TILE
       const Y = y * TILE
-      fill(X, Y, TILE, TILE, pal.path)
-      if (!this.paths.has(key(x - 1, y))) fill(X, Y, 2, TILE, pal.pathDark)
-      if (!this.paths.has(key(x + 1, y))) fill(X + 14, Y, 2, TILE, pal.pathDark)
-      // Paving stones.
-      fill(X + (((y % 2) * 8 + 2) % 16), Y + 7, 5, 1, pal.pathDark)
-      fill(X + (((y % 2) * 8 + 10) % 16), Y + 15, 5, 1, pal.pathDark)
+      // Paving stones in two staggered courses, each with a lit corner.
+      fill(X, Y, TILE, TILE, pal.pathDark)
+      fill(X, Y, 15, 7, pal.path)
+      fill(X, Y + 8, 7, 7, pal.path)
+      fill(X + 8, Y + 8, 8, 7, pal.path)
+      if (pal.shine) {
+        fill(X, Y, 1, 1, pal.shine)
+        fill(X + 8, Y + 8, 1, 1, pal.shine)
+      }
+      if (!this.paths.has(key(x - 1, y))) fill(X, Y, 1, TILE, pal.pathEdge)
+      if (!this.paths.has(key(x + 1, y))) fill(X + 15, Y, 1, TILE, pal.pathEdge)
+    }
+    // A filled ellipse, a row at a time so its edge stays crisp.
+    const disc = (cx: number, cy: number, rx: number, ry: number, color: string): void => {
+      for (let py = Math.ceil(cy - ry - 0.5); py <= cy + ry - 0.5; py++) {
+        const dy = (py + 0.5 - cy) / ry
+        const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - dy * dy)))
+        if (half > 0) fill(cx - half, py, half * 2, 1, color)
+      }
     }
     for (const d of this.decor) {
       const X = d.x * TILE
       const Y = d.y * TILE
       if (d.type === 'tree') {
-        // A round canopy on a short trunk, two tiles square.
+        // A round canopy on a short trunk, two tiles square, lit from the top left.
+        if (pal.shadow) disc(X + 17, Y + 29, 14, 3, pal.shadow)
+        else fill(X + 6, Y + 28, 20, 3, pal.groundDark)
         fill(X + 13, Y + 20, 6, 10, c3)
         fill(X + 14, Y + 20, 4, 9, pal.woodDark)
-        fill(X + 6, Y + 28, 20, 3, pal.groundDark)
-        const radius = 12.5 - d.v * 0.5
-        for (let py = 0; py < 24; py++) {
-          const dy = py - 11.5
-          if (Math.abs(dy) > radius) continue
-          const half = Math.round(Math.sqrt(radius * radius - dy * dy))
-          fill(X + 16 - half, Y + py, half * 2, 1, c3)
-          if (half > 1) fill(X + 17 - half, Y + py, half * 2 - 2, 1, pal.leafDark)
-        }
-        for (let py = 2; py < 15; py++) {
-          const dy = py - 8
-          const half = Math.round(Math.sqrt(Math.max(0, 42 - dy * dy)))
-          fill(X + 13 - half, Y + py, half * 2, 1, pal.leaf)
-        }
+        fill(X + 14, Y + 20, 2, 9, pal.wood)
+        const radius = 12 - d.v * 0.5
+        disc(X + 16, Y + 12, radius, radius, c3)
+        disc(X + 16, Y + 12, radius - 1, radius - 1, pal.leafDark)
+        disc(X + 15, Y + 11, radius - 3, radius - 3, pal.leaf)
+        disc(X + 13, Y + 8, radius - 7, radius - 8, pal.groundLight)
         for (const [lx, ly] of [
           [9, 5],
           [14, 3],
@@ -1258,7 +1303,7 @@ export class Office {
           [11, 15],
           [22, 16]
         ])
-          fill(X + lx, Y + ly, 2, 1, (lx + d.v) % 2 ? pal.grass : pal.leafDark)
+          fill(X + lx, Y + ly, 2, 1, (lx + d.v) % 2 ? pal.groundLight : pal.leafDark)
       } else if (d.type === 'flowers') {
         for (const [fx, fy, i] of [
           [3, 4, 0],
@@ -1272,10 +1317,13 @@ export class Office {
           fill(X + fx, Y + fy + 1, 1, 1, pal.boss)
         }
       } else {
+        if (pal.shadow) fill(X + 3, Y + 13, 28, 3, pal.shadow)
         fill(X + 1, Y + 3, 30, 4, c3)
         fill(X + 2, Y + 4, 28, 2, pal.wood)
+        fill(X + 2, Y + 4, 28, 1, pal.woodLight)
         fill(X + 1, Y + 8, 30, 5, c3)
         fill(X + 2, Y + 9, 28, 3, pal.wood)
+        fill(X + 2, Y + 9, 28, 1, pal.woodLight)
         fill(X + 3, Y + 13, 2, 3, c3)
         fill(X + 27, Y + 13, 2, 3, c3)
       }
@@ -1305,22 +1353,34 @@ export class Office {
         const Y = y * TILE
         const s = (dx: number, dy: number): boolean => this.solid(x + dx, y + dy)
         const atDoor = door && y === door.y && (x === door.x || x === door.x + 1)
-        if (s(0, 1)) fill(X, Y + TILE - T, TILE, T, pal.wallTop)
+        if (s(0, 1)) {
+          fill(X, Y + TILE - T, TILE, T, pal.wallTop)
+          fill(X, Y + TILE - T, TILE, 1, pal.wallTopLight)
+        }
         if (s(0, -1) && !atDoor) {
           fill(X, Y, TILE, T, pal.wallTop)
+          fill(X, Y + T - 1, TILE, 1, pal.wallTopDark)
+          // The front of the building: boards, each lit along its top.
           fill(X, Y + T, TILE, F, pal.facade)
-          fill(X, Y + T + F - 2, TILE, 2, pal.facadeDark)
+          for (let k = 0; k < F; k += 3) fill(X, Y + T + k, TILE, 1, pal.facadeLight)
+          fill(X, Y + T + F - 1, TILE, 1, pal.facadeDark)
           if (x % 3 === 1 && room(x, y - 1)) {
-            fill(X + 3, Y + T + 1, 10, 5, pal.facadeDark)
-            fill(X + 4, Y + T + 2, 8, 3, pal.sky)
+            fill(X + 3, Y + T + 1, 10, 6, pal.facadeDark)
+            fill(X + 4, Y + T + 2, 8, 4, pal.sky)
+            fill(X + 8, Y + T + 2, 1, 4, pal.facadeDark)
+            fill(X + 5, Y + T + 3, 1, 1, pal.board)
           }
+          if (pal.shadow) fill(X, Y + T + F, TILE, 3, pal.shadow)
         }
         if (s(-1, 0)) {
           fill(X, Y, T, TILE, pal.wallTop)
+          fill(X + T - 1, Y, 1, TILE, pal.wallTopDark)
           if (y % 3 === 1 && inside(x - 1, y)) fill(X + 1, Y + 3, 2, 10, pal.sky)
+          if (pal.shadow) fill(X + T, Y, 3, TILE, pal.shadow)
         }
         if (s(1, 0)) {
           fill(X + TILE - T, Y, T, TILE, pal.wallTop)
+          fill(X + TILE - T, Y, 1, TILE, pal.wallTopLight)
           if (y % 3 === 1 && inside(x + 1, y)) fill(X + TILE - 3, Y + 3, 2, 10, pal.sky)
         }
         // Outside corners.
@@ -1341,8 +1401,12 @@ export class Office {
 
   // Walls around every room, open where there's a door. Drawn after furniture, so live
   // furniture repaints are followed by another pass to keep the outlines on top.
-  private drawEdges(ctx: CanvasRenderingContext2D, color: string): void {
-    ctx.fillStyle = color
+  private drawEdges(ctx: CanvasRenderingContext2D, pal: Palette): void {
+    // Each wall is seen from above as a thin cap: lit on its top and left, dark on the others.
+    const strip = (x: number, y: number, w: number, h: number, color: string): void => {
+      ctx.fillStyle = color
+      ctx.fillRect(x, y, w, h)
+    }
     for (const room of this.rooms) {
       const { x, y, w, h } = room.spec
       const X = x * TILE
@@ -1356,10 +1420,27 @@ export class Office {
         }
         if (at < length) draw(at, length)
       }
-      edge('top', w, (a, b) => ctx.fillRect(X + a * TILE, Y, (b - a) * TILE, 2))
-      edge('bottom', w, (a, b) => ctx.fillRect(X + a * TILE, Y + h * TILE - 2, (b - a) * TILE, 2))
-      edge('left', h, (a, b) => ctx.fillRect(X, Y + a * TILE, 2, (b - a) * TILE))
-      edge('right', h, (a, b) => ctx.fillRect(X + w * TILE - 2, Y + a * TILE, 2, (b - a) * TILE))
+      const B = Y + h * TILE
+      const R = X + w * TILE
+      edge('left', h, (a, b) => {
+        strip(X, Y + a * TILE, 2, (b - a) * TILE, pal.wallTop)
+        strip(X + 1, Y + a * TILE, 1, (b - a) * TILE, pal.wallTopDark)
+      })
+      edge('right', h, (a, b) => {
+        strip(R - 2, Y + a * TILE, 2, (b - a) * TILE, pal.wallTop)
+        strip(R - 2, Y + a * TILE, 1, (b - a) * TILE, pal.wallTopLight)
+      })
+      edge('bottom', w, (a, b) => {
+        strip(X + a * TILE, B - 2, (b - a) * TILE, 2, pal.wallTop)
+        strip(X + a * TILE, B - 2, (b - a) * TILE, 1, pal.wallTopLight)
+      })
+      // A walled room's back wall has a thicker cap, over its face.
+      const cap = hasWall(room.spec.kind) ? 3 : 2
+      edge('top', w, (a, b) => {
+        strip(X + a * TILE, Y, (b - a) * TILE, cap, pal.wallTop)
+        if (cap === 3) strip(X + a * TILE, Y, (b - a) * TILE, 1, pal.wallTopLight)
+        strip(X + a * TILE, Y + cap - 1, (b - a) * TILE, 1, pal.wallTopDark)
+      })
     }
   }
 }

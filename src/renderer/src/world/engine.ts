@@ -1552,6 +1552,19 @@ export class WorldEngine {
       g.fillRect(x + 2, y - 1, 1, 3)
       g.fillRect(x + 4, y, 1, 2)
     }
+    // Lighter flecks, so the lawn isn't one flat green.
+    g.fillStyle = pal.groundLight
+    for (const [x, y] of [
+      [9, 2],
+      [17, 11],
+      [28, 14],
+      [2, 16],
+      [22, 29],
+      [14, 26]
+    ]) {
+      g.fillRect(x, y, 1, 1)
+      g.fillRect(x + 1, y + 1, 1, 1)
+    }
     const pattern = this.view.createPattern(tile, 'repeat')!
     this.lawnFor = { pal, pattern }
     return pattern
