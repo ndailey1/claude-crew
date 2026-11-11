@@ -1019,6 +1019,50 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* The requests waiting in a teammate's queue (components/QueueList.tsx) */
+.queue-list {
+  flex-shrink: 0;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-2);
+  font: 12px var(--ui);
+}
+.queue-list summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.queue-list ol {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 120px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.queue-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.queue-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.queue-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 10px;
+}
+
 /* To-do items (components/TodoList.tsx), on the Board and on a manager's own list */
 .board-todo {
   flex-shrink: 0;

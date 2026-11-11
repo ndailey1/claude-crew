@@ -140,6 +140,7 @@ export type AgentEvent =
   // finished message still arrives whole as a 'log' entry, which replaces what was streamed.
   | { type: 'stream'; text: string; thinking: boolean }
   | { type: 'checklist'; items: ChecklistItem[] }
+  | { type: 'queue'; items: QueuedItem[] }
   | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
   | { type: 'usage'; usage: AgentUsage }
@@ -351,6 +352,17 @@ export interface ChecklistItem {
   status: 'pending' | 'in_progress' | 'completed'
 }
 
+// A request waiting in a teammate's queue, as the dashboard lists it.
+export interface QueuedItem {
+  id: string
+  // What it asks for, as its bubble will show it.
+  text: string
+  // Who it is from when not typed by the Owner: "Schedule", "CEO", "Hand-off from Ada".
+  from?: string
+  // Typed by the Owner: it can be taken back into the message box to change it.
+  own: boolean
+}
+
 export interface AgentSnapshot {
   settings: AgentSettings
   agent: AgentInfo
@@ -366,6 +378,8 @@ export interface AgentSnapshot {
   live?: { text: string; thinking: boolean }
   // The steps of the work in hand, as the teammate last reported them.
   checklist?: ChecklistItem[]
+  // The requests waiting behind the one being worked on, next first.
+  queue?: QueuedItem[]
 }
 
 export interface BriefingUpdate {

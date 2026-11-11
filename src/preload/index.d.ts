@@ -63,6 +63,15 @@ interface CrewApi {
   setPolicy(id: string, patch: Partial<AgentPolicy>): Promise<void>
   resumeQueue(id: string): Promise<void>
   clearQueue(id: string): Promise<void>
+  /** One request in a teammate's queue. */
+  queue: {
+    /** Takes it out; resolves to what it asked for. */
+    remove(id: string, qid: string): Promise<string>
+    /** Moves it to the front. */
+    first(id: string, qid: string): Promise<void>
+  }
+  /** Send now: a busy teammate stops what it is doing for this; its queue stays. */
+  redirect(id: string, prompt: string): Promise<void>
   setAway(on: boolean): Promise<void>
   /** Whether the daily briefing runs by itself once a day. */
   setAutoBriefing(on: boolean): Promise<void>

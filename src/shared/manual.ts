@@ -252,7 +252,11 @@ export const MANUAL: ManualSection[] = [
     title: 'Queues, stopping and restarts',
     text:
       'A teammate does one task at a time; more wait in its queue (the +2 next to a name). ' +
-      'Stop ends the current task and clears the queue. If the app was closed while work was ' +
+      'While they work, an Up next box above the message box lists what is waiting: Do next ' +
+      'moves a request to the front, Remove takes it out, and Edit takes one you typed back ' +
+      'into the message box to change it. To change course without waiting, type the new ' +
+      'instruction and click Send now: they stop what they are doing and take it up, and the ' +
+      'rest of the queue stays. Stop ends the current task and clears the queue. If the app was closed while work was ' +
       'waiting, a banner offers Resume all or Clear. A paused queue shows Resume and Clear in ' +
       "that teammate's Comms."
   },
