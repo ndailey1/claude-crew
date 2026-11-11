@@ -271,7 +271,7 @@ function ReviewTab({
             </span>
           </div>
           {info && (
-            <RunnableCode agentId={agentId}>
+            <RunnableCode agentId={agentId} workdir={info.path}>
               <code className="language-bash">{`git push -u origin ${info.branch}`}</code>
             </RunnableCode>
           )}

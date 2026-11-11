@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { claudeBinary, installedClaude } from './claudeBinary'
@@ -1846,6 +1846,7 @@ export class Crew {
     const source = this.agents.find((a) => a.id === id)
     // Guide's answers are for the Owner alone: no hand-offs, away digest or CEO report.
     if (!source || isGuide(source)) return
+    this.unqueued(id, dropped)
     // The CEO finished with a to-do item without handing any of it out (it asked the Owner
     // something, say): the item is open again rather than under way for ever.
     if (isCeo(source)) {
@@ -2016,9 +2017,20 @@ export class Crew {
     return tasks.map((t) => `"${clip(firstLine(t.prompt, 160), 160)}"`).join('; ')
   }
 
+  // Tasks thrown out of a queue before they ran (Stop, Clear queue, Start fresh, Remove): a
+  // to-do item one was for is open again, like one whose task failed, and what one was to tell
+  // the agent (a manager's report to the CEO, say) waits as a note for its next turn.
+  private unqueued(id: string, tasks: QueuedTask[]): void {
+    for (const t of tasks) {
+      if (t.source === 'delegated' || t.from === 'To-do') this.todoTaskEnded(t.request, false)
+      if (t.note) this.board.deliver(id, t.note)
+    }
+  }
+
   // Delegated work thrown away from a queue without running (Stop, Clear queue, Reset,
   // Remove): the CEO is told, so it never reports it as in motion or done.
   private droppedTasks(id: string, tasks: QueuedTask[], why: string): void {
+    this.unqueued(id, tasks)
     const source = this.agents.find((a) => a.id === id)
     const mine = tasks.filter((t) => this.forCeo(t))
     if (!source || !mine.length || !this.sessions.has(CEO_ID)) return
@@ -2981,6 +2993,7 @@ export class Crew {
         const stored = JSON.parse(raw) as StoredAgent[]
         if (!Array.isArray(stored)) throw new Error('not a list of agents')
         if (stored.length) {
+          this.ownCeoFolder(stored)
           // A crew saved before the CEO was an agent gets one, written first in the roster
           // file with the other agents' data left exactly as it was.
           if (!stored.some(isCeo)) writeJson(this.file, [this.ceoAgent(), ...stored])
@@ -3020,8 +3033,25 @@ export class Crew {
     writeJson(this.file, this.agents)
   }
 
+  // The CEO's folder is its crew's own, so its Project notes are too.
   private ceoAgent(): StoredAgent {
-    return { ...CEO_AGENT, workdir: this.defaultWorkdir(CEO_ID) }
+    return { ...CEO_AGENT, workdir: this.defaultWorkdir(`${CEO_ID}-${basename(this.dir)}`) }
+  }
+
+  // A CEO saved with another folder (the one every crew's CEO used to share, or that of the
+  // crew which made this one) moves to its own. Project notes in the old shared folder are
+  // copied along; that folder is left as it is.
+  private ownCeoFolder(stored: StoredAgent[]): void {
+    const ceo = stored.find(isCeo)
+    const own = this.ceoAgent().workdir
+    if (!ceo || ceo.workdir === own) return
+    const notes = join(this.defaultWorkdir(CEO_ID), 'CLAUDE.md')
+    if (ceo.workdir === dirname(notes) && existsSync(notes)) {
+      mkdirSync(own, { recursive: true })
+      if (!existsSync(join(own, 'CLAUDE.md'))) copyFileSync(notes, join(own, 'CLAUDE.md'))
+    }
+    ceo.workdir = own
+    writeJson(this.file, stored)
   }
 
   // Guide's settings never change, so a fresh copy replaces whatever was stored.

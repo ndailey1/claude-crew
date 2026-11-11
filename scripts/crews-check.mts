@@ -18,6 +18,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync
@@ -444,6 +445,12 @@ writeJson(crewFile(alphaId, 'board.json'), board)
 ;({ app, page } = await launch())
 check('restart: A still active', (await pickerName(page)) === 'Alpha App')
 await checkAlpha(page, 'restart')
+// A's CEO gets notes and a command of its own, for B's CEO not to have (below).
+const alphaCeoDir = agentOf(await snap(page), 'CEO')!.agent.workdir
+await page.evaluate(async () => {
+  await window.api.claudeMd.save('ceo', 'Alpha CEO notes')
+  await window.api.commands.run('ceo', 'echo alpha-only')
+})
 await importRepo(app, page, beta)
 const index3 = readJson(join(userData, 'crews.json'))
 const betaId: string = index3.active
@@ -453,6 +460,24 @@ check(
 )
 check('new crew B: roster', same(await rosterNames(page), ['Ada', 'Dee', 'Cy']))
 const betaSnap = await snap(page)
+check(
+  "new crew B: its CEO has a folder of its own, without A's notes",
+  agentOf(betaSnap, 'CEO')!.agent.workdir !== alphaCeoDir &&
+    (await page.evaluate(() => window.api.claudeMd.get('ceo'))).text === null,
+  agentOf(betaSnap, 'CEO')!.agent.workdir
+)
+const ceoDirs = [oldId, alphaId, betaId].map(
+  (id) => readJson(crewFile(id, 'crew.json')).find((a: { id: string }) => a.id === 'ceo').workdir
+)
+check("every crew's CEO has a folder of its own", new Set(ceoDirs).size === 3, ceoDirs)
+await page.click('.crew-row.ceo-row')
+await page.click('.comms-actions button:has-text("Terminal")')
+check(
+  "new crew B: its CEO's Terminal has none of A's commands",
+  !((await page.locator('.terminal-dialog').textContent()) ?? '').includes('alpha-only'),
+  await page.locator('.terminal-dialog').textContent()
+)
+await page.keyboard.press('Escape')
 check(
   'new crew B: ids unique across crews',
   same(
@@ -660,6 +685,46 @@ check(
     .catch(() => false)
 )
 await app.close()
+
+// ---- A CEO saved with the folder every crew's CEO used to share moves to its own, and takes
+// a copy of the notes that were there (the shared folder is left as it is) ----
+{
+  const active = readJson(join(userData, 'crews.json')).active
+  const roster = readJson(crewFile(active, 'crew.json'))
+  const shared = join(realpathSync(root), 'sandbox', 'ceo')
+  roster.find((a: { id: string }) => a.id === 'ceo').workdir = shared
+  writeJson(crewFile(active, 'crew.json'), roster)
+  mkdirSync(shared, { recursive: true })
+  writeFileSync(join(shared, 'CLAUDE.md'), 'Notes from the shared folder')
+  ;({ app, page } = await launch())
+  const dir = agentOf(await snap(page), 'CEO')!.agent.workdir
+  check('a CEO saved with the shared folder gets its own', dir !== shared, dir)
+  check(
+    'with a copy of the notes that were there, which stay where they were',
+    dir !== shared &&
+      existsSync(join(dir, 'CLAUDE.md')) &&
+      readFileSync(join(dir, 'CLAUDE.md'), 'utf8') === 'Notes from the shared folder' &&
+      existsSync(join(shared, 'CLAUDE.md'))
+  )
+  await app.close()
+}
+
+// ---- A teammate's folder that can't be reached (an unplugged drive) doesn't stop the app ----
+{
+  const active = readJson(join(userData, 'crews.json')).active
+  const roster = readJson(crewFile(active, 'crew.json'))
+  roster.find((a: { id: string }) => a.id !== 'ceo' && a.id !== 'guide').workdir = '/dev/null/gone'
+  writeJson(crewFile(active, 'crew.json'), roster)
+  const again = await electron.launch({ args: [mainJs, `--user-data-dir=${userData}`], cwd: root })
+  check(
+    "the app opens when a teammate's folder can't be reached",
+    await again.firstWindow({ timeout: 15_000 }).then(
+      () => true,
+      () => false
+    )
+  )
+  await again.close()
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
 console.log(`Screenshots: ${shots}`)

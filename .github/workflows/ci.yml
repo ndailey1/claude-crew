@@ -23,6 +23,6 @@ jobs:
       - run: npx electron-vite build
       # The checks that need neither the app window nor Claude.
       - run: |
-          for check in policy risk resume transcript preview; do
+          for check in policy risk resume transcript preview review; do
             npx tsx "scripts/$check-check.mts"
           done

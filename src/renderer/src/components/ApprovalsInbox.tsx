@@ -66,143 +66,154 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
         </button>
       )}
     >
-      <div className="popover-head">Approvals</div>
-      {count === 0 ? (
-        <p className="popover-empty">
-          Nothing needs your approval right now. Teammates ask you before anything risky, even on
-          jobs the CEO handed them.
-        </p>
-      ) : (
-        <>
-          {plain.length > 1 && (
-            <div className="inbox-batch">
-              {low.length > 0 && low.length < plain.length && (
-                <button
-                  onClick={() => allowAll(low)}
-                  title="Allow every low-risk request (reading and looking things up)"
-                >
-                  Allow {low.length} low-risk
-                </button>
-              )}
-              <button
-                onClick={() => {
-                  const high = plain.filter((i) => i.risk === 'high').length
-                  if (
-                    high &&
-                    !confirm(
-                      `Allow all ${plain.length} requests, including ${high} high-risk ${high === 1 ? 'one' : 'ones'}? Questions and plans are left for you.`
-                    )
-                  )
-                    return
-                  allowAll(plain)
-                }}
-                title="Allow every request waiting here; questions and plans are left for you"
-              >
-                Allow all {plain.length}
-              </button>
-            </div>
-          )}
-          <ul className="inbox-list">
-            {items.map(({ snap, request, risk }) => {
-              const { agent } = snap
-              const question = request.toolName === 'AskUserQuestion'
-              const plan = request.toolName === 'ExitPlanMode'
-              const line = question
-                ? (questionsOf(request)[0]?.question ?? null)
-                : plan
-                  ? String(request.input.plan ?? '')
-                  : preview(request)
-              const said = describe(request.toolName, request.input, agent.workdir)
-              return (
-                <li
-                  key={request.id}
-                  className={`inbox-item risk-${question || plan ? 'ask' : risk}`}
-                >
-                  <Avatar
-                    accent={agent.accent}
-                    look={lookOf(agent)}
-                    palette={palette}
-                    skin={agent.skin}
-                    size={28}
-                  />
-                  <div className="inbox-main">
-                    <div className="inbox-ceo" title="What your CEO knows about this request">
-                      <Avatar accent={0} look="ceo" palette={palette} size={18} />
-                      <span>{ceoFraming(snap, request)}</span>
-                    </div>
-                    <div className="inbox-who" title={request.toolName}>
+      {(close) => {
+        // Answer, Read the plan and a name lead to that teammate's Comms: the list steps aside.
+        const go = (id: string): void => {
+          close()
+          onOpen(id)
+        }
+        return (
+          <>
+            <div className="popover-head">Approvals</div>
+            {count === 0 ? (
+              <p className="popover-empty">
+                Nothing needs your approval right now. Teammates ask you before anything risky, even
+                on jobs the CEO handed them.
+              </p>
+            ) : (
+              <>
+                {plain.length > 1 && (
+                  <div className="inbox-batch">
+                    {low.length > 0 && low.length < plain.length && (
                       <button
-                        className="link"
-                        onClick={() => onOpen(agent.id)}
-                        title={`Open ${agent.name}'s comms`}
+                        onClick={() => allowAll(low)}
+                        title="Allow every low-risk request (reading and looking things up)"
                       >
-                        {request.agentName}
-                      </button>{' '}
-                      {question
-                        ? 'has a question for you'
-                        : plan
-                          ? 'has a plan for you'
-                          : `wants to ${said.ask}`}
-                    </div>
-                    {!question && !plan && (
-                      <span className={`risk-tag risk-${risk}`}>{RISK_LABEL[risk]}</span>
+                        Allow {low.length} low-risk
+                      </button>
                     )}
-                    {line && (
-                      <div className="inbox-preview mono" title={line}>
-                        {line.slice(0, 300)}
-                      </div>
-                    )}
-                    <div className="inbox-actions">
-                      {question ? (
-                        <>
-                          <button className="primary" onClick={() => onOpen(agent.id)}>
-                            Answer
-                          </button>
-                          <button
-                            onClick={() => respond(agent.id, request.id, 'deny')}
-                            title="They'll pick the most sensible option themselves"
-                          >
-                            Skip
-                          </button>
-                        </>
-                      ) : plan ? (
-                        <>
-                          <button className="primary" onClick={() => onOpen(agent.id)}>
-                            Read the plan
-                          </button>
-                          <button onClick={() => respond(agent.id, request.id, 'allow')}>
-                            Approve
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            className="primary"
-                            onClick={() => respond(agent.id, request.id, 'allow')}
-                          >
-                            Allow
-                          </button>
-                          {request.canAlwaysAllow && (
-                            <button onClick={() => respond(agent.id, request.id, 'always')}>
-                              Always allow
-                            </button>
-                          )}
-                          <button
-                            className="danger"
-                            onClick={() => respond(agent.id, request.id, 'deny')}
-                          >
-                            Deny
-                          </button>
-                        </>
-                      )}
-                    </div>
+                    <button
+                      onClick={() => {
+                        const high = plain.filter((i) => i.risk === 'high').length
+                        if (
+                          high &&
+                          !confirm(
+                            `Allow all ${plain.length} requests, including ${high} high-risk ${high === 1 ? 'one' : 'ones'}? Questions and plans are left for you.`
+                          )
+                        )
+                          return
+                        allowAll(plain)
+                      }}
+                      title="Allow every request waiting here; questions and plans are left for you"
+                    >
+                      Allow all {plain.length}
+                    </button>
                   </div>
-                </li>
-              )
-            })}
-          </ul>
-        </>
-      )}
+                )}
+                <ul className="inbox-list">
+                  {items.map(({ snap, request, risk }) => {
+                    const { agent } = snap
+                    const question = request.toolName === 'AskUserQuestion'
+                    const plan = request.toolName === 'ExitPlanMode'
+                    const line = question
+                      ? (questionsOf(request)[0]?.question ?? null)
+                      : plan
+                        ? String(request.input.plan ?? '')
+                        : preview(request)
+                    const said = describe(request.toolName, request.input, agent.workdir)
+                    return (
+                      <li
+                        key={request.id}
+                        className={`inbox-item risk-${question || plan ? 'ask' : risk}`}
+                      >
+                        <Avatar
+                          accent={agent.accent}
+                          look={lookOf(agent)}
+                          palette={palette}
+                          skin={agent.skin}
+                          size={28}
+                        />
+                        <div className="inbox-main">
+                          <div className="inbox-ceo" title="What your CEO knows about this request">
+                            <Avatar accent={0} look="ceo" palette={palette} size={18} />
+                            <span>{ceoFraming(snap, request)}</span>
+                          </div>
+                          <div className="inbox-who" title={request.toolName}>
+                            <button
+                              className="link"
+                              onClick={() => go(agent.id)}
+                              title={`Open ${agent.name}'s comms`}
+                            >
+                              {request.agentName}
+                            </button>{' '}
+                            {question
+                              ? 'has a question for you'
+                              : plan
+                                ? 'has a plan for you'
+                                : `wants to ${said.ask}`}
+                          </div>
+                          {!question && !plan && (
+                            <span className={`risk-tag risk-${risk}`}>{RISK_LABEL[risk]}</span>
+                          )}
+                          {line && (
+                            <div className="inbox-preview mono" title={line}>
+                              {line.slice(0, 300)}
+                            </div>
+                          )}
+                          <div className="inbox-actions">
+                            {question ? (
+                              <>
+                                <button className="primary" onClick={() => go(agent.id)}>
+                                  Answer
+                                </button>
+                                <button
+                                  onClick={() => respond(agent.id, request.id, 'deny')}
+                                  title="They'll pick the most sensible option themselves"
+                                >
+                                  Skip
+                                </button>
+                              </>
+                            ) : plan ? (
+                              <>
+                                <button className="primary" onClick={() => go(agent.id)}>
+                                  Read the plan
+                                </button>
+                                <button onClick={() => respond(agent.id, request.id, 'allow')}>
+                                  Approve
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  className="primary"
+                                  onClick={() => respond(agent.id, request.id, 'allow')}
+                                >
+                                  Allow
+                                </button>
+                                {request.canAlwaysAllow && (
+                                  <button onClick={() => respond(agent.id, request.id, 'always')}>
+                                    Always allow
+                                  </button>
+                                )}
+                                <button
+                                  className="danger"
+                                  onClick={() => respond(agent.id, request.id, 'deny')}
+                                >
+                                  Deny
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            )}
+          </>
+        )
+      }}
     </Popover>
   )
 }

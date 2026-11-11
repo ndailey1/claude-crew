@@ -116,7 +116,8 @@ export const MANUAL: ManualSection[] = [
       'picks who does it. To carry one out, click Start now (the CEO hands it to its manager ' +
       'right away; if they are busy it joins their queue) or When free (it starts by itself ' +
       'once that manager has nothing running or queued). It is marked done when the work is ' +
-      'reported back; Done, Reopen and Remove are there too. You can also ask the CEO to start ' +
+      'reported back, and open again if its task fails or is taken out of the queue before it ' +
+      'starts; Done, Reopen and Remove are there too. You can also ask the CEO to start ' +
       'an item by its number.'
   },
   {
@@ -172,7 +173,8 @@ export const MANUAL: ManualSection[] = [
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay), Project notes (the CLAUDE.md in their ' +
       'folder, which Claude reads at the start of every task there: how to build and test, ' +
-      'conventions; edit and Save) and Advanced (the folder or project they work in, and Also ' +
+      "conventions; edit and Save; each crew's CEO has its own) and Advanced (the folder or " +
+      'project they work in, and Also ' +
       'works in: up to five other folders, another repo say, they may also read and change; ' +
       'changes there ask you as usual). The CEO has a Config too, with fewer cards.'
   },
@@ -236,7 +238,8 @@ export const MANUAL: ManualSection[] = [
       'it, and it sticks to a room it is dropped next to, or hold Alt to place it freely; ' +
       'click a room and drag its sides or corners to resize it; the arrow keys move the ' +
       'selected room and Shift+arrows resize it; Undo and Redo, also Cmd/Ctrl+Z and ' +
-      'Shift+Cmd/Ctrl+Z, step back and forward through your changes). Scroll to zoom, drag ' +
+      'Shift+Cmd/Ctrl+Z, step back and forward through your changes; leaving Build with ' +
+      'changes you have not saved asks first). Scroll to zoom, drag ' +
       'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
       'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
       "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
@@ -250,7 +253,11 @@ export const MANUAL: ManualSection[] = [
       'palette: type a few letters of a teammate, a screen or an action (for example "board", ' +
       '"away" or "theme"), then press Enter. Cmd/Ctrl+1 to 9 jumps to a teammate by their place ' +
       'in the crew list. Alt+Y allows the oldest waiting approval, Alt+N denies it and Alt+A ' +
-      'always allows it; these work even while typing. ? opens Guide and P walks the office.'
+      'always allows it; these work even while typing (except on a Mac, where Option with a ' +
+      'letter types a character, so there they wait until you click outside the box). ? opens ' +
+      'Guide and P walks the office, whenever you are not typing in a box. In the palette, ' +
+      '"Config:" and a name opens that teammate\'s settings, and a question or plan waiting ' +
+      'for you has its own entry.'
   },
   {
     title: 'Attaching files and watching replies',
@@ -335,7 +342,9 @@ export const MANUAL: ManualSection[] = [
       'moves a request to the front, Remove takes it out, and Edit takes one you typed back ' +
       'into the message box to change it. To change course without waiting, type the new ' +
       'instruction and click Send now: they stop what they are doing and take it up, and the ' +
-      'rest of the queue stays. Stop ends the current task and clears the queue. If the app was closed while work was ' +
+      'rest of the queue stays. Stop ends the current task and clears the queue; a report or ' +
+      'message that was waiting in it is not lost, they read it at the start of their next ' +
+      'task. If the app was closed while work was ' +
       'waiting, a banner offers Resume all or Clear. A paused queue shows Resume and Clear in ' +
       "that teammate's Comms."
   },

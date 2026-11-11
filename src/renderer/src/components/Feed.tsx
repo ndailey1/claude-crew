@@ -178,13 +178,18 @@ type Blocks = {
   a: (p: { href?: string; children?: React.ReactNode }) => React.JSX.Element
 }
 const blocks = new Map<string, Blocks>()
-function blocksFor(agentId = ''): Blocks {
-  let made = blocks.get(agentId)
+function blocksFor(agentId = '', workdir: string): Blocks {
+  const key = `${agentId}\n${workdir}`
+  let made = blocks.get(key)
   if (!made) {
     const id = agentId || undefined
     made = {
       pre: function Block({ children }) {
-        return <RunnableCode agentId={id}>{children}</RunnableCode>
+        return (
+          <RunnableCode agentId={id} workdir={workdir}>
+            {children}
+          </RunnableCode>
+        )
       },
       // A link to a page on this computer (a dev server) also gets a Preview button.
       a: function Link({ href, children }) {
@@ -206,7 +211,7 @@ function blocksFor(agentId = ''): Blocks {
         )
       }
     }
-    blocks.set(agentId, made)
+    blocks.set(key, made)
   }
   return made
 }
@@ -220,7 +225,7 @@ function renderEntries(
   onTodo?: (text: string) => void,
   agentId?: string
 ): React.ReactNode {
-  const components = blocksFor(agentId)
+  const components = blocksFor(agentId, workdir)
   return log.map((e, i) => {
     switch (e.kind) {
       case 'task':

@@ -230,6 +230,23 @@ await page.keyboard.press('p')
 await page.waitForTimeout(400)
 check('P leaves play mode', (await text('.seg button.on')) === 'Map')
 
+// A conversation ends with the walk: a menu left open by going to another view is not there
+// on the way back. And P works with Caps Lock on.
+await page.click('.seg button:text-is("Walk the office")')
+await faceCeo()
+await page.waitForTimeout(400)
+await page.keyboard.press('Enter')
+await page.waitForTimeout(400)
+const talking = await menuOpen()
+await page.click('.seg button:text-is("Follow")')
+await page.waitForTimeout(300)
+await page.click('.seg button:text-is("Walk the office")')
+await page.waitForTimeout(400)
+check('A talk menu left by another view is gone on the way back', talking && !(await menuOpen()))
+await page.keyboard.press('P')
+await page.waitForTimeout(400)
+check('A capital P leaves play mode too', (await text('.seg button.on')) === 'Map')
+
 // ---- A pending request, faked: Deny buttons deny, popovers close, only the map says YES ----
 type Decision = { channel: string; id: string; requestId: string; decision: unknown }
 const snap = (await page.evaluate(() => window.api.snapshot())) as CrewSnapshot
@@ -354,6 +371,12 @@ await app.evaluate(({ BrowserWindow, ipcMain }) => {
   })
 })
 await page.waitForSelector('.digest-modal')
+// It takes the keyboard from the Away switch, so Enter closes it instead of going away again.
+check(
+  'The away box takes the keyboard',
+  await page.evaluate(() => !!document.activeElement?.closest('.digest-modal')),
+  await focused()
+)
 await blur()
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)

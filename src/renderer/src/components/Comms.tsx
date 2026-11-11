@@ -27,7 +27,7 @@ import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { HistoryDialog } from './HistoryDialog'
 import { TerminalDialog } from './TerminalDialog'
-import { useCommandRuns } from '../commandRuns'
+import { useRunsOf } from '../commandRuns'
 import { TodoDialog } from './TodoDialog'
 import { QueueList } from './QueueList'
 import { Checklist } from './Checklist'
@@ -174,9 +174,7 @@ export function Comms({
   const [details, setDetails] = useState(false)
   const [history, setHistory] = useState(false)
   const [terminal, setTerminal] = useState(false)
-  const running = useCommandRuns().filter(
-    (r) => r.agentId === agent.id && r.endedAt === null
-  ).length
+  const running = useRunsOf(agent.id, agent.workdir).filter((r) => r.endedAt === null).length
   const [listing, setListing] = useState(false)
   // "Added to the to-do list", shown for a moment where it was added.
   const [added, setAdded] = useState<{ id: string; text: string } | null>(null)

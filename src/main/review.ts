@@ -44,39 +44,47 @@ export async function reviewInfo(repo: string, path: string): Promise<ReviewInfo
   ])
   const fork = await git(path, 'merge-base', base, 'HEAD').catch(() => base)
   const [committed, porcelain, counts] = await Promise.all([
-    git(path, 'diff', '--name-status', fork, 'HEAD'),
+    // -z: names come as they are, where git would otherwise quote a space or an accent.
+    git(path, 'diff', '--name-status', '-z', fork, 'HEAD'),
     // Not trimmed by git(): leading spaces in the status column matter.
-    run('git', ['-C', path, 'status', '--porcelain', '-uall'], { maxBuffer: 4 * 1024 * 1024 }).then(
-      (r) => r.stdout
-    ),
+    run('git', ['-C', path, 'status', '--porcelain', '-uall', '-z'], {
+      maxBuffer: 4 * 1024 * 1024
+    }).then((r) => r.stdout),
     git(path, 'rev-list', '--left-right', '--count', `${base}...HEAD`).catch(() => '0\t0')
   ])
-  const files: ReviewFile[] = [
-    ...committed
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => {
-        const [status, ...rest] = line.split('\t')
-        return { path: rest[rest.length - 1], status: status[0], committed: true }
-      }),
-    ...porcelain
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => ({
-        path: line.slice(3).replace(/^.* -> /, ''),
-        status: line.slice(0, 2).trim(),
-        committed: false
-      }))
-  ]
-  let diff = await git(path, 'diff', fork)
+  const files: ReviewFile[] = []
+  // Committed: a status, then the name; a rename or copy has the old name before the new one.
+  const names = committed.split('\0')
+  for (let i = 0; i + 1 < names.length; i += 2) {
+    const status = names[i]
+    if (/^[RC]/.test(status)) i++
+    files.push({ path: names[i + 1], status: status[0], committed: true })
+  }
+  // Uncommitted: "XY name"; a rename is followed by the old name, which is skipped.
+  const entries = porcelain.split('\0')
+  for (let i = 0; i < entries.length; i++) {
+    if (!entries[i]) continue
+    const status = entries[i].slice(0, 2)
+    files.push({ path: entries[i].slice(3), status: status.trim(), committed: false })
+    if (/[RC]/.test(status)) i++
+  }
+  // quotePath off: an accented name reads as itself in the diff's headers too.
+  let diff = await git(path, '-c', 'core.quotePath=false', 'diff', fork)
   const untracked = files.filter((f) => !f.committed && f.status === '??').slice(0, MAX_UNTRACKED)
   for (const f of untracked) {
     const abs = join(path, f.path)
     if (!existsSync(abs) || statSync(abs).size > MAX_UNTRACKED_BYTES) continue
     // Exits 1 when the files differ, which is always the case here.
-    const patch = await git(path, 'diff', '--no-index', '--', '/dev/null', f.path).catch(
-      (err: ExecError) => err.stdout ?? ''
-    )
+    const patch = await git(
+      path,
+      '-c',
+      'core.quotePath=false',
+      'diff',
+      '--no-index',
+      '--',
+      '/dev/null',
+      f.path
+    ).catch((err: ExecError) => err.stdout ?? '')
     diff += `${diff ? '\n' : ''}${patch.trim()}`
   }
   const [behind, ahead] = counts.split(/\s+/).map(Number)

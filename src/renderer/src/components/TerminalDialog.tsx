@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { LogEntry } from '../../../shared/types'
-import { useCommandRuns } from '../commandRuns'
+import { useRunsOf } from '../commandRuns'
 import { Modal } from './Modal'
 import { PreviewLinks } from './PreviewLinks'
 
@@ -35,7 +35,7 @@ export function TerminalDialog({
   workdir: string
   onClose: () => void
 }): React.JSX.Element {
-  const runs = useCommandRuns().filter((r) => r.agentId === agentId)
+  const runs = useRunsOf(agentId, workdir)
   const results = new Map<string, Extract<LogEntry, { kind: 'tool_result' }>>()
   for (const e of log) if (e.kind === 'tool_result') results.set(e.toolUseId, e)
   const lines: Line[] = [
@@ -65,7 +65,10 @@ export function TerminalDialog({
     }))
   ].sort((a, b) => a.ts - b.ts)
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [lines.length])
+  useEffect(() => {
+    // In a block: scrollIntoView answers with a promise, which React would take for a clean-up.
+    end.current?.scrollIntoView({ block: 'end' })
+  }, [lines.length])
 
   return (
     <Modal

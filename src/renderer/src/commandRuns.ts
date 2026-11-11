@@ -27,8 +27,14 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function useCommandRuns(): CommandRun[] {
+function useCommandRuns(): CommandRun[] {
   return useSyncExternalStore(subscribe, () => runs)
+}
+
+// One teammate's runs. By folder as well as id: every crew has a "ceo", each with a folder of
+// its own. (A teammate moved to another folder starts a new list.)
+export function useRunsOf(agentId: string | undefined, workdir: string): CommandRun[] {
+  return useCommandRuns().filter((r) => r.agentId === agentId && r.cwd === workdir)
 }
 
 // The command a shell block asks to run: a console transcript keeps only its "$ " lines.

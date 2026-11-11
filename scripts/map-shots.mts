@@ -213,7 +213,10 @@ await shot('7-agent')
 await seg('Map')
 await page.waitForTimeout(1500)
 
-// A mini-game through the invite menu.
+// A mini-game through the invite menu. Nobody asks while a manager is working, so the faked
+// work ends first.
+for (const id of Object.keys(STATES)) delete STATES[id]
+await fake(page)
 await page.evaluate(() => {
   ;(window as unknown as { __crewWorld: { nextInviteAt: number } }).__crewWorld.nextInviteAt = 0
 })
