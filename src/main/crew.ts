@@ -527,6 +527,7 @@ export class Crew {
       this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
+        checklist: (id, steps) => this.sessions.get(id)?.setChecklist(steps),
         wake: (id, task, queue) => {
           const s = this.sessions.get(id)
           if (!s || (!queue && (s.busy || s.paused))) return false

@@ -8,6 +8,7 @@ import type {
   BoardClaim,
   BoardConflict,
   BoardState,
+  ChecklistItem,
   CrewEvent,
   HireSpec,
   ProjectPlan
@@ -65,6 +66,8 @@ export interface WakeTask {
 export interface BoardHooks {
   // Adds a line to an agent's feed.
   log(agentId: string, text: string): void
+  // A manager's steps for the work in hand, for the Owner to follow.
+  checklist(agentId: string, steps: ChecklistItem[]): void
   // Starts a task if the agent is idle; false if it is busy. With `queue`, a busy agent (or a
   // paused queue) gets the task queued instead, so it is never lost; false only for an agent
   // that is gone.
@@ -248,6 +251,9 @@ export class Board {
                 'with the crew tools: claim a resource before you change it (a file path, directory or ' +
                 'glob, "branch:<name>" or "pr:<number>"), release it when you are done, post_update ' +
                 'when you start or finish a piece of work, and read_board for the latest picture. The ' +
+                'Owner follows your progress on a checklist, so unless the task is a single quick ' +
+                'action, begin by calling checklist with your steps, and call it again with the ' +
+                'whole list each time a step starts or is done, ending with every step completed. The ' +
                 "app also warns you when your edits overlap someone else's; coordinate before you " +
                 'change anything another agent holds. To ask or tell another agent something directly, ' +
                 `use message_agent (at most ${MAX_DMS_PER_TASK} per task, keep it short). Crew: ` +
@@ -356,6 +362,24 @@ export class Board {
       )
     ]
     const claimTools = [
+      tool(
+        'checklist',
+        'Show the Owner the steps of the work in hand and how far you are. Pass the whole list every time: all steps when you start, then again whenever a step starts (in_progress) or is done (completed). Use it for any task that is more than a single quick action.',
+        {
+          steps: z
+            .array(
+              z.object({
+                text: z.string().describe('The step, in a few plain words'),
+                status: z.enum(['pending', 'in_progress', 'completed'])
+              })
+            )
+            .describe('Every step, in order')
+        },
+        async ({ steps }) => {
+          this.hooks.checklist(me().id, steps)
+          return text('Shown to the Owner.')
+        }
+      ),
       tool(
         'claim',
         'Claim a resource so other agents know you are changing it: a file path, directory or glob (e.g. "src/main/**"), "branch:<name>" or "pr:<number>". Warns you if someone else holds or recently edited it.',

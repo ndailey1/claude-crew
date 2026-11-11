@@ -89,6 +89,9 @@ function reducer(state: CrewState, action: Action): CrewState {
     case 'log':
       next = { ...current, log: [...current.log, e.entry], live: undefined }
       break
+    case 'checklist':
+      next = { ...current, checklist: e.items }
+      break
     case 'stream':
       next = {
         ...current,

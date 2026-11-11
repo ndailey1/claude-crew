@@ -81,6 +81,16 @@ export const MANUAL: ManualSection[] = [
       'rule you saved does. On the map, YES and NO answer the oldest request.'
   },
   {
+    title: 'Steps (the checklist)',
+    text:
+      'When a manager works on something with several steps, a Steps box appears at the top ' +
+      'of its Comms: every step with a tick when it is done, an arrow on the one being worked ' +
+      'on, and a bar showing how far along it is ("Steps · 2 of 5 done"). The manager keeps it ' +
+      'up to date by itself. The crew list shows the same count (like 2/5) next to their name. ' +
+      'Click the box to fold it away. It goes once everything is done and they have stopped, ' +
+      'and Start fresh clears it.'
+  },
+  {
     title: 'Plan first',
     text:
       "Under a manager's message box is a tick box, Plan first, and wait for my go-ahead. With " +

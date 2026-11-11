@@ -139,6 +139,7 @@ export type AgentEvent =
   // A few more words of the reply (or of the thinking before it) being written right now. The
   // finished message still arrives whole as a 'log' entry, which replaces what was streamed.
   | { type: 'stream'; text: string; thinking: boolean }
+  | { type: 'checklist'; items: ChecklistItem[] }
   | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
   | { type: 'usage'; usage: AgentUsage }
@@ -343,6 +344,13 @@ export interface ModelOption {
   efforts: Effort[]
 }
 
+// One step of the checklist a teammate keeps for the Owner while it works (see the crew's
+// checklist tool in board.ts).
+export interface ChecklistItem {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
 export interface AgentSnapshot {
   settings: AgentSettings
   agent: AgentInfo
@@ -356,6 +364,8 @@ export interface AgentSnapshot {
   policy: AgentPolicy
   // The message being written right now (renderer only; see the 'stream' event).
   live?: { text: string; thinking: boolean }
+  // The steps of the work in hand, as the teammate last reported them.
+  checklist?: ChecklistItem[]
 }
 
 export interface BriefingUpdate {

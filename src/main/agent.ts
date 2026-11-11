@@ -16,6 +16,7 @@ import type {
   AgentUsage,
   ApprovalRule,
   BudgetCaps,
+  ChecklistItem,
   Effort,
   AgentStatus,
   HandoffSpec,
@@ -105,6 +106,7 @@ export interface StoredSession {
   paused: string | null
   usage: AgentUsage
   totals: SessionTotals | null
+  checklist?: ChecklistItem[]
 }
 
 // The SDK's running totals for one session: results report them cumulatively across resumes.
@@ -153,6 +155,8 @@ const PAUSED_PLAN = 'Not on a Claude plan'
 const BACKGROUNDED = /running in the background/i
 const LOG_KEEP = 300
 const STREAM_EVERY_MS = 60
+const MAX_CHECKLIST = 30
+const CHECKLIST_NUDGE_AT = 3
 // How a teammate in plan mode presents its plan: a request for the Owner's go-ahead.
 const PLAN_TOOL = 'ExitPlanMode'
 const AWAY_QUESTION_MESSAGE =
@@ -259,6 +263,10 @@ export class AgentSession {
   // the task ended.
   private started = false
   private sawInit = false
+  private checklist: ChecklistItem[] = []
+  // This task: tool calls so far, and whether it has reported a checklist.
+  private steps = 0
+  private listed = false
   private streamed: { text: string; thinking: boolean } | null = null
   private streamTimer: ReturnType<typeof setTimeout> | undefined
   private outcome: TaskOutcome | null = null
@@ -294,6 +302,7 @@ export class AgentSession {
       paused: null
     }
     if (restored) {
+      this.checklist = restored.checklist ?? []
       this.log = restored.log ?? []
       this.usage = rollDay({ ...emptyAgentUsage(), ...restored.usage })
       this.totals = restored.totals ?? null
@@ -322,7 +331,8 @@ export class AgentSession {
       log: this.log,
       permission: this.oldestPending()?.request ?? null,
       permissions: this.pendingRequests(),
-      usage: this.usage
+      usage: this.usage,
+      checklist: this.checklist
     }
   }
 
@@ -342,8 +352,24 @@ export class AgentSession {
       current: this.busy && this.started ? this.current : null,
       paused: this.info.paused ?? null,
       usage: this.usage,
-      totals: this.totals
+      totals: this.totals,
+      checklist: this.checklist
     }
+  }
+
+  // The steps of the work in hand, as the teammate reports them (the crew's checklist tool, or
+  // Claude's own to-do tool where a version has one). Kept until it reports a new list.
+  setChecklist(items: ChecklistItem[]): void {
+    this.listed = true
+    this.checklist = items
+      .filter((i) => i && typeof i.text === 'string' && i.text.trim())
+      .slice(0, MAX_CHECKLIST)
+      .map((i) => ({
+        text: i.text.trim().slice(0, 200),
+        status: i.status === 'completed' || i.status === 'in_progress' ? i.status : 'pending'
+      }))
+    this.emit({ type: 'checklist', items: this.checklist })
+    this.hooks?.changed()
   }
 
   get paused(): boolean {
@@ -383,6 +409,8 @@ export class AgentSession {
   resetSession(past?: Pick<StoredSession, 'sessionId' | 'model' | 'log' | 'totals'>): void {
     if (this.busy) throw new Error('Cannot reset while a task is running')
     const dropped = this.queue
+    this.checklist = []
+    this.emit({ type: 'checklist', items: [] })
     this.log = past?.log ?? []
     this.queue = []
     this.totals = past?.totals ?? null
@@ -561,8 +589,9 @@ export class AgentSession {
                       async (input) => {
                         // A subagent's tool call: leave the notes for the manager to read.
                         if (input.agent_id) return {}
-                        const note = coord.drainNotes()
-                        if (note) this.push({ kind: 'board', ts: Date.now(), text: note })
+                        const board = coord.drainNotes()
+                        if (board) this.push({ kind: 'board', ts: Date.now(), text: board })
+                        const note = [board, this.checklistNudge()].filter(Boolean).join('\n\n')
                         return note
                           ? {
                               hookSpecificOutput: {
@@ -583,6 +612,8 @@ export class AgentSession {
         })
       const resume = this.info.sessionId ?? undefined
       this.sawInit = false
+      this.steps = 0
+      this.listed = false
       try {
         for await (const msg of await start(resume)) this.handle(msg, dayBound)
       } catch (err) {
@@ -1164,6 +1195,13 @@ export class AgentSession {
             const summary = summarizeToolInput(input)
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
             this.coord?.observe(block.name, input)
+            if (block.name === 'TodoWrite' && Array.isArray(input.todos))
+              this.setChecklist(
+                (input.todos as { content?: unknown; status?: unknown }[]).map((t) => ({
+                  text: String(t?.content ?? ''),
+                  status: t?.status as ChecklistItem['status']
+                }))
+              )
             if (block.name === 'Bash') this.bashCalls.add(block.id)
             if (SPAWN_TOOLS.has(block.name)) this.spawnSub(block.id, input)
             this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
@@ -1434,6 +1472,18 @@ export class AgentSession {
       this.subs.delete(id)
       this.emitSubs()
     }, SUB_LINGER_MS)
+  }
+
+  // A task that turns out to take several steps, with no checklist yet: one reminder, after
+  // the third tool call. A quick task never sees it. Managers only: the CEO (which works
+  // through its own few tools) has no checklist tool.
+  private checklistNudge(): string | null {
+    if (this.config.tools || this.listed || ++this.steps !== CHECKLIST_NUDGE_AT) return null
+    return (
+      'The Owner follows your progress on a checklist and you have not made one for this ' +
+      'task. Call the checklist tool now with every step (done ones as completed), and keep ' +
+      'it up to date as you go.'
+    )
   }
 
   // Words of the message being written, sent on in small batches rather than one event each.

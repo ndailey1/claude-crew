@@ -23,6 +23,7 @@ import { Feed } from './Feed'
 import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { HistoryDialog } from './HistoryDialog'
+import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
@@ -325,6 +326,7 @@ export function Comms({
         />
       )}
       <QueueNotice agent={agent} />
+      <Checklist items={snapshot.checklist} running={busy} />
       {above}
       <Feed
         key={agent.id}

@@ -1019,6 +1019,74 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* Read out, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The steps of the work in hand (components/Checklist.tsx) */
+.checklist {
+  flex-shrink: 0;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-2);
+  font: 12px var(--ui);
+}
+.checklist summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.checklist ol {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 148px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.checklist li {
+  display: flex;
+  gap: 7px;
+  color: var(--muted);
+}
+.step-mark {
+  flex-shrink: 0;
+  width: 12px;
+  text-align: center;
+}
+.checklist .step-in_progress {
+  color: var(--text);
+  font-weight: 600;
+}
+.checklist .step-in_progress .step-mark {
+  color: var(--accent);
+}
+.checklist .step-completed .step-mark {
+  color: var(--ok);
+}
+.crew-steps {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font: 600 11px var(--mono);
+  color: var(--ok);
+}
+
 /* A teammate's plan waiting for approval (components/PlanPanel.tsx) and "Plan first" */
 /* The whole plan, in a dialog: only the plan scrolls, the box for changes and the buttons
    stay in view. */

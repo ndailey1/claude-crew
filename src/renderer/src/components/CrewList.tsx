@@ -11,7 +11,7 @@ import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { activityOf } from './describe'
-import { STATUS_LABEL } from './status'
+import { STATUS_LABEL, progress } from './status'
 import { CrewSpend } from './UsageBadge'
 
 function Row({
@@ -19,10 +19,13 @@ function Row({
   palette,
   selected,
   sub,
+  steps,
   onClick,
   onDoubleClick
 }: {
   agent: AgentInfo
+  // How far their checklist is ("2/5"), while there is one to follow.
+  steps?: string | null
   palette: Palette
   selected?: boolean
   sub?: boolean
@@ -58,6 +61,11 @@ function Row({
         </span>
         {agent.status !== 'idle' && activity && <span className="crew-activity">{activity}</span>}
       </span>
+      {steps && (
+        <span className="crew-steps" title={`Steps done: ${steps.replace('/', ' of ')}`}>
+          {steps}
+        </span>
+      )}
       {agent.queued > 0 && (
         <span
           className="crew-queued"
@@ -155,7 +163,7 @@ export function CrewList({
             </span>
           </span>
         </button>
-        {agents.map(({ agent, subagents, staff }) => {
+        {agents.map(({ agent, subagents, staff, checklist }) => {
           const members = [
             ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
             ...subagents.filter((s) => s.kind === 'contractor')
@@ -166,6 +174,7 @@ export function CrewList({
             <div key={agent.id} className={`crew-group ${members.length ? 'has-staff' : ''}`}>
               <Row
                 agent={agent}
+                steps={progress(checklist, agent.running)}
                 palette={palette}
                 selected={agent.id === selectedId}
                 onClick={() => onSelect(agent.id)}

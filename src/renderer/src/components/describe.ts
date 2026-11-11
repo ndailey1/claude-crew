@@ -166,6 +166,8 @@ export function describe(
         resource(str('resource'), workdir),
         true
       )
+    case 'mcp__crew__checklist':
+      return said('list', ['update', 'updating', 'updated'], 'their checklist', true)
     case 'mcp__crew__read_board':
       return said('board', ['check', 'checking', 'checked'], 'the crew board', true)
     case 'mcp__crew__post_update': {
