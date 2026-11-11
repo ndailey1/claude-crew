@@ -81,6 +81,19 @@ export const MANUAL: ManualSection[] = [
       'rule you saved does. On the map, YES and NO answer the oldest request.'
   },
   {
+    title: 'Plan first',
+    text:
+      "Under a manager's message box is a tick box, Plan first, and wait for my go-ahead. With " +
+      'it ticked, the teammate only reads and plans, changing nothing, then shows a Plan ready ' +
+      'card in its Comms. Read the plan opens the whole plan. Approve plan starts the work with ' +
+      'their usual access (so risky steps still ask). To change it, open the plan, type what ' +
+      'should be different and click Ask for changes: they revise it and show it again. Turn ' +
+      'it down ends the task. The ' +
+      'request is marked "plan first" in Comms. On the map a waiting plan offers SEE PLAN and ' +
+      'APPROVE, and the approvals list has Read the plan. A teammate whose Access is Plan only ' +
+      'never moves on from the plan, even when you approve it.'
+  },
+  {
     title: 'Model and Effort',
     text:
       'Next to the Send button are two dropdowns. Model picks which version of Claude does ' +

@@ -44,7 +44,7 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
           {count === 0
             ? 'No approvals'
             : count === 1
-              ? `${pending[0].permission!.agentName} ${pending[0].permission!.toolName === 'AskUserQuestion' ? 'has a question' : 'needs approval'}`
+              ? `${pending[0].permission!.agentName} ${pending[0].permission!.toolName === 'AskUserQuestion' ? 'has a question' : pending[0].permission!.toolName === 'ExitPlanMode' ? 'has a plan' : 'needs approval'}`
               : 'approvals waiting'}
         </button>
       )}
@@ -61,7 +61,12 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
             const { agent, permission } = snap
             const request = permission!
             const question = request.toolName === 'AskUserQuestion'
-            const line = question ? (questionsOf(request)[0]?.question ?? null) : preview(request)
+            const plan = request.toolName === 'ExitPlanMode'
+            const line = question
+              ? (questionsOf(request)[0]?.question ?? null)
+              : plan
+                ? String(request.input.plan ?? '')
+                : preview(request)
             const said = describe(request.toolName, request.input, agent.workdir)
             return (
               <li key={request.id} className="inbox-item">
@@ -79,7 +84,11 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                     >
                       {request.agentName}
                     </button>{' '}
-                    {question ? 'has a question for you' : `wants to ${said.ask}`}
+                    {question
+                      ? 'has a question for you'
+                      : plan
+                        ? 'has a plan for you'
+                        : `wants to ${said.ask}`}
                   </div>
                   {line && (
                     <div className="inbox-preview mono" title={line}>
@@ -97,6 +106,15 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                           title="They'll pick the most sensible option themselves"
                         >
                           Skip
+                        </button>
+                      </>
+                    ) : plan ? (
+                      <>
+                        <button className="primary" onClick={() => onOpen(agent.id)}>
+                          Read the plan
+                        </button>
+                        <button onClick={() => respond(agent.id, request.id, 'allow')}>
+                          Approve
                         </button>
                       </>
                     ) : (

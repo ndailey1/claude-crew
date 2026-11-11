@@ -114,6 +114,8 @@ export type LogEntry =
       from?: string
       // Handed out by the CEO on the Owner's behalf.
       delegated?: boolean
+      // Plan first: nothing changes until the Owner approves the plan.
+      plan?: boolean
     }
   | { kind: 'text'; ts: number; text: string }
   | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }

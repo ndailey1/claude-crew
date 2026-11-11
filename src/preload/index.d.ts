@@ -34,8 +34,12 @@ interface CrewApi {
     effort?: Effort,
     handoff?: HandoffSpec | null,
     /** A model for this task only; the agent's own setting otherwise. */
-    model?: string
+    model?: string,
+    /** Plan first: the teammate only reads and plans until its plan is approved. */
+    plan?: boolean
   ): Promise<number>
+  /** Sends a teammate's plan back with what should change; it presents a new one. */
+  revisePlan(id: string, requestId: string, note: string): Promise<void>
   /** Answers a teammate's multiple-choice question (question text → chosen label(s)). */
   answer(id: string, requestId: string, answers: Record<string, string>): Promise<void>
   startBriefing(): Promise<void>

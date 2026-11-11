@@ -23,8 +23,11 @@ const api = {
     prompt: string,
     effort?: Effort,
     handoff?: HandoffSpec | null,
-    model?: string
-  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model),
+    model?: string,
+    plan?: boolean
+  ) => ipcRenderer.invoke('crew:run', id, prompt, effort, handoff ?? undefined, model, plan),
+  revisePlan: (id: string, requestId: string, note: string) =>
+    ipcRenderer.invoke('crew:revisePlan', id, requestId, note),
   answer: (id: string, requestId: string, answers: Record<string, string>) =>
     ipcRenderer.invoke('crew:answer', id, requestId, answers),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
