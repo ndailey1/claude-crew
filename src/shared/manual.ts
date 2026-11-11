@@ -201,7 +201,7 @@ export const MANUAL: ManualSection[] = [
       'a Lobby (where Guide sits at the front desk), a Briefing room and a hangout. Teammates ' +
       'walk to their desks when they work. When they need your OK they ask from where they ' +
       'are, with a "!" over them, and only walk over to find you if it waits more than a ' +
-      'minute or so (and then not again for ten minutes). A ' +
+      '45 seconds (and then not again for ten minutes). A ' +
       'teammate working through a checklist has a small bar over their head showing how far ' +
       'along they are; a finished task shows a check mark over them and a failed one a puff of ' +
       'smoke. The map is always in daylight, and it has weather that follows your Claude ' +
