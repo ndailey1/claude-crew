@@ -48,7 +48,8 @@ const CARD: Record<keyof AgentSettings, string> = {
   blockedTools: 'Access',
   blockedConnectors: 'Connectors & skills',
   blockedSkills: 'Connectors & skills',
-  repo: 'Advanced'
+  repo: 'Advanced',
+  extraDirs: 'Advanced'
 }
 // What the teammate can be kept from doing, in plain words.
 const GROUP_LABEL: Record<string, string> = {
@@ -700,6 +701,46 @@ export function ConfigPanel({
                     Remove the working copy
                   </button>
                 )}
+              </div>
+              <div className="config-label">Also works in</div>
+              {(draft.extraDirs ?? []).length === 0 ? (
+                <p className="hint">
+                  Only its own folder. Add another folder (another repo, say) it may also read and
+                  change; changes there ask you as usual.
+                </p>
+              ) : (
+                <ul className="extra-dirs">
+                  {(draft.extraDirs ?? []).map((dir) => (
+                    <li key={dir}>
+                      <span className="mono">{dir}</span>
+                      <button
+                        type="button"
+                        aria-label={`Stop working in ${dir}`}
+                        onClick={() =>
+                          set(
+                            'extraDirs',
+                            (draft.extraDirs ?? []).filter((d) => d !== dir)
+                          )
+                        }
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="row-actions">
+                <button
+                  type="button"
+                  disabled={(draft.extraDirs ?? []).length >= 5}
+                  onClick={() =>
+                    void window.api.pickDir().then((dir) => {
+                      if (dir) set('extraDirs', [...(draft.extraDirs ?? []), dir])
+                    })
+                  }
+                >
+                  Add a folder…
+                </button>
               </div>
               <p className="hint">
                 Connected to a code folder, the teammate gets a working copy of it (in git terms: a

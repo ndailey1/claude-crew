@@ -170,7 +170,9 @@ export const MANUAL: ManualSection[] = [
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay), Project notes (the CLAUDE.md in their ' +
       'folder, which Claude reads at the start of every task there: how to build and test, ' +
-      'conventions; edit and Save) and Advanced (the folder or project they work in). The CEO has a Config too, with fewer cards.'
+      'conventions; edit and Save) and Advanced (the folder or project they work in, and Also ' +
+      'works in: up to five other folders, another repo say, they may also read and change; ' +
+      'changes there ask you as usual). The CEO has a Config too, with fewer cards.'
   },
   {
     title: 'What the $ figures mean',
@@ -257,7 +259,10 @@ export const MANUAL: ManualSection[] = [
       "Run button under it: click it and the command runs in that teammate's folder, with " +
       'its output right there; Stop ends it, Run again repeats it. You never type into a ' +
       'terminal. A risky command (deleting, pushing, sudo and the like) asks you first. ' +
-      "Everything run this way also shows in the teammate's Terminal (a button in their Comms)."
+      "Everything run this way also shows in the teammate's Terminal (a button in their Comms). " +
+      'When a command starts a local web server (it prints an address like localhost:5173), a ' +
+      'Preview button appears next to its output; links to such an address in a reply get one ' +
+      'too. Preview opens the page in a window of its own, and Cmd+R reloads it there.'
   },
   {
     title: 'Slash commands, saved prompts and @mentions',
@@ -305,7 +310,12 @@ export const MANUAL: ManualSection[] = [
       'they changed: each green line is something new. Save a checkpoint keeps this version as ' +
       'a snapshot you can always go back to (a git commit; a note is written for you). Catch ' +
       'up with main brings in the latest from the main project. Publish for review… opens a ' +
-      'pull request for others to look at; Claude Crew never uploads anything for you. Cleanup ' +
+      'pull request for others to look at. Claude Crew never uploads anything by itself: ' +
+      'Publish shows the upload command (git push) with a Run button, so it is one click. Once ' +
+      'the pull request exists, Review shows it: its checks (failing, running, passing), the ' +
+      'review (approved or changes requested) and the comments, including those on lines of ' +
+      'the code. "Ask … to address it" sends the comments and failing checks to the teammate ' +
+      'as a task; Merge merges it on GitHub (it asks first, and warns if checks fail). Cleanup ' +
       'lists old working copies no teammate uses any more.'
   },
   {

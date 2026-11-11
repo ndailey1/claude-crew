@@ -1,3 +1,5 @@
+import { PullRequestBox } from './PullRequestBox'
+import { RunnableCode } from './RunnableCode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CommandOutput, OrphanItem, ReviewInfo } from '../../../shared/types'
@@ -123,9 +125,12 @@ function ReviewTab({
   const [pr, setPr] = useState<{ title: string; body: string } | null>(null)
   const [working, setWorking] = useState(false)
   const [raw, setRaw] = useState(false)
+  // Bumped on every reload, so the pull request box looks again.
+  const [version, setVersion] = useState(0)
 
   const refresh = useCallback(async (): Promise<void> => {
     onRefresh?.()
+    setVersion((v) => v + 1)
     try {
       setInfo(await window.api.review(agentId))
     } catch (err) {
@@ -261,12 +266,25 @@ function ReviewTab({
               Publish
             </button>
             <span className="hint">
-              The checkpoints must already be uploaded to the shared copy online (in git terms: the
-              branch is pushed); Claude Crew never uploads for you.
+              The checkpoints must be uploaded to the shared copy online first (in git terms: the
+              branch is pushed). Claude Crew never does that by itself; click Run below to do it.
             </span>
           </div>
+          {info && (
+            <RunnableCode agentId={agentId}>
+              <code className="language-bash">{`git push -u origin ${info.branch}`}</code>
+            </RunnableCode>
+          )}
         </div>
       )}
+
+      <PullRequestBox
+        agentId={agentId}
+        agentName={agentName}
+        busy={busy}
+        version={version}
+        onOutput={setOut}
+      />
 
       {out && <Output out={out} />}
 

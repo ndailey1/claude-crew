@@ -10,6 +10,7 @@ import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
 import { listPrompts, removePrompt, savePrompt } from './prompts'
 import { listRuns, runCommand, stopAllCommands, stopCommand } from './commands'
+import { openPreview } from './preview'
 import { transcriptMarkdown } from '../shared/transcript'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { isTeam, type Crew } from './crew'
@@ -217,6 +218,10 @@ function registerIpc(): void {
   })
   handle('commands:stop', (_, runId: string) => stopCommand(String(runId)))
   handle('commands:list', () => listRuns())
+  handle('preview:open', (_, url: string) => openPreview(url))
+  handle('crew:prStatus', (_, id: string) => crew().prStatus(String(id)))
+  handle('crew:fixPr', (_, id: string) => crew().fixPr(String(id)))
+  handle('crew:mergePr', (_, id: string) => crew().mergePr(String(id)))
   // The CLAUDE.md in a teammate's folder, read and written only there.
   const claudeMdOf = (id: string): string => {
     const snap = crew()
@@ -364,6 +369,15 @@ function registerIpc(): void {
     const root = await repoRoot(result.filePaths[0])
     if (!root) throw new Error('That folder is not inside a git repository')
     return root
+  })
+  // Picks a folder and only returns it (Config's "Also works in" saves it with the rest).
+  handle('crew:pickDir', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Choose another folder this teammate may work in'
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   handle('crew:layout', (_, layout: OfficeLayout | null) => crew().setLayout(layout))
   handle('crew:remove', (_, id: string) => crew().remove(id))

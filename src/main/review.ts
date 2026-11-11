@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
-import type { CommandOutput, OrphanItem, ReviewFile, ReviewInfo } from '../shared/types'
+import type { CommandOutput, OrphanItem, PrStatus, ReviewFile, ReviewInfo } from '../shared/types'
 import { git, run } from './git'
 
 const MAX_DIFF = 300_000
@@ -142,6 +142,91 @@ export async function openPullRequest(
     ...out,
     output: `${out.output}\n\nClaude Crew never pushes for you. To push the branch yourself:\ngit -C "${path}" push -u origin ${branch}`
   }
+}
+
+// The pull request for the worktree's branch, or null when there is none. Reads only.
+export async function pullRequestStatus(path: string): Promise<PrStatus | null> {
+  const gh = process.env.CREW_GH || 'gh'
+  const view = await command(path, gh, [
+    'pr',
+    'view',
+    '--json',
+    'number,url,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,comments,reviews'
+  ])
+  // No pull request, no GitHub remote, or no gh on this computer: nothing to show. Only a gh
+  // that needs signing in is worth saying.
+  if (!view.ok) {
+    if (/gh auth login|not logged in/i.test(view.output))
+      throw new Error('gh needs signing in to GitHub: run gh auth login in a terminal')
+    return null
+  }
+  type Check = {
+    name?: string
+    context?: string
+    conclusion?: string
+    status?: string
+    state?: string
+    detailsUrl?: string
+    targetUrl?: string
+  }
+  type Said = { author?: { login?: string }; body?: string; state?: string }
+  const pr = JSON.parse(view.output) as {
+    number: number
+    url: string
+    title: string
+    state: PrStatus['state']
+    isDraft: boolean
+    mergeable: string
+    reviewDecision: string
+    statusCheckRollup: Check[]
+    comments: Said[]
+    reviews: Said[]
+  }
+  // Each check run (or commit status) as passed, failed or still going.
+  const checks = (pr.statusCheckRollup ?? []).map((c) => {
+    const result = (c.conclusion || c.state || '').toUpperCase()
+    const state: 'pass' | 'fail' | 'pending' = /SUCCESS|NEUTRAL|SKIPPED/.test(result)
+      ? 'pass'
+      : /FAIL|ERROR|CANCELLED|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE/.test(result)
+        ? 'fail'
+        : 'pending'
+    return { name: c.name || c.context || 'check', state, url: c.detailsUrl || c.targetUrl || '' }
+  })
+  // Comments on lines of the code come from the REST API.
+  const lines = await command(path, gh, [
+    'api',
+    `repos/{owner}/{repo}/pulls/${pr.number}/comments`,
+    '--jq',
+    '[.[] | {author: .user.login, body: .body, where: "\\(.path):\\(.line // .original_line // "")"}]'
+  ])
+  const inline = lines.ok
+    ? (JSON.parse(lines.output || '[]') as { author: string; body: string; where: string }[])
+    : []
+  const said = (s: Said): { author: string; body: string } => ({
+    author: s.author?.login ?? 'someone',
+    body: (s.body ?? '').trim()
+  })
+  return {
+    number: pr.number,
+    url: pr.url,
+    title: pr.title,
+    state: pr.state,
+    draft: pr.isDraft,
+    mergeable: pr.mergeable,
+    reviewDecision: pr.reviewDecision ?? '',
+    checks,
+    feedback: [
+      ...(pr.reviews ?? []).map(said),
+      ...(pr.comments ?? []).map(said),
+      ...inline.map((c) => ({ author: c.author, body: c.body.trim(), where: c.where }))
+    ].filter((f) => f.body)
+  }
+}
+
+// Merges the branch's pull request on GitHub (a merge commit; the branch is kept).
+export function mergePullRequest(path: string, number: number): Promise<CommandOutput> {
+  const gh = process.env.CREW_GH || 'gh'
+  return command(path, gh, ['pr', 'merge', String(number), '--merge'])
 }
 
 // ---- Orphans: crew worktrees and branches no agent uses ----

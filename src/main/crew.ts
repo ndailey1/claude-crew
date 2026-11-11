@@ -1,6 +1,7 @@
 import { app } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { claudeBinary, installedClaude } from './claudeBinary'
@@ -46,11 +47,20 @@ import {
   worktreeStatus
 } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
-import { EMPTY_CAPS, cleanCaps, cleanHandoffs, cleanRules, describeRule } from './policy'
+import {
+  EMPTY_CAPS,
+  attachmentProblem,
+  cleanCaps,
+  cleanHandoffs,
+  cleanRules,
+  describeRule
+} from './policy'
 import {
   commitAll,
   findOrphans,
   openPullRequest,
+  mergePullRequest,
+  pullRequestStatus,
   rebaseOntoBase,
   removeOrphan,
   reviewInfo
@@ -82,6 +92,7 @@ import {
   type OrphanItem,
   type PastConversation,
   type PastSummary,
+  type PrStatus,
   type ConversationHit,
   CURRENT_CONVERSATION,
   type ReviewInfo,
@@ -370,6 +381,27 @@ function withLooks(agents: StoredAgent[]): StoredAgent[] {
   return agents
 }
 
+// The other folders a teammate may also work in: real folders, at most five, never the whole
+// disk or home folder, nothing that looks like secrets, and not its own folder again.
+function cleanExtraDirs(raw: unknown, workdir: string): string[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new Error('Folders must be a list')
+  const out: string[] = []
+  for (const item of raw) {
+    const dir = resolve(String(item ?? '').trim())
+    if (!isAbsolute(String(item ?? '').trim()))
+      throw new Error('Pick each folder with Add a folder…')
+    if (dir === '/' || dir === homedir())
+      throw new Error('Pick a project folder, not the whole disk or home folder')
+    if (attachmentProblem(basename(dir), `${dir}/`))
+      throw new Error(`${dir} looks like a folder of secrets`)
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`${dir} isn't a folder`)
+    if (dir !== resolve(workdir) && !out.includes(dir)) out.push(dir)
+  }
+  if (out.length > 5) throw new Error('Five other folders at most')
+  return out
+}
+
 function settingsOf(a: StoredAgent): AgentSettings {
   return {
     name: a.name,
@@ -378,6 +410,7 @@ function settingsOf(a: StoredAgent): AgentSettings {
     accent: a.accent,
     look: a.look,
     skin: a.skin ?? 0,
+    extraDirs: a.extraDirs ?? [],
     purpose: a.purpose,
     instructions: a.instructions,
     model: a.model,
@@ -477,6 +510,8 @@ function persona(a: StoredAgent): string {
       '```bash block: the dashboard gives it a Run button that runs it in your folder, so they ' +
       'never have to type it.',
     a.purpose && `Your purpose: ${a.purpose}`,
+    (a.extraDirs?.length ?? 0) > 0 &&
+      `Besides your own folder you can also read and change files in: ${a.extraDirs!.join(', ')}.`,
     a.staff.length > 0 &&
       `You manage ${a.staff.length} subordinate(s) you can delegate to with the Agent tool: ` +
         a.staff.map((m) => `${m.key} (${m.name}, ${m.role})`).join('; ') +
@@ -755,6 +790,7 @@ export class Crew {
         'team',
         'look',
         'skin',
+        'extraDirs',
         'staff',
         'access',
         'blockedTools'
@@ -774,6 +810,7 @@ export class Crew {
       !(Number.isInteger(next.skin) && next.skin >= 0 && next.skin < SKIN_TONES.length)
     )
       throw new Error('Unknown skin tone')
+    next.extraDirs = cleanExtraDirs(next.extraDirs, next.workdir)
     if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
     if (!PERSONALITIES.some((p) => p.id === next.personality))
       throw new Error('Unknown personality')
@@ -2180,6 +2217,42 @@ export class Crew {
     return openPullRequest(a.repo, a.workdir, String(title ?? ''), String(body ?? ''))
   }
 
+  prStatus(id: string): Promise<PrStatus | null> {
+    return pullRequestStatus(this.repoAgent(id).workdir)
+  }
+
+  // "Ask them to address it": the review feedback and failing checks go to the teammate as a task.
+  async fixPr(id: string): Promise<number> {
+    const a = this.repoAgent(id)
+    const pr = await pullRequestStatus(a.workdir)
+    if (!pr) throw new Error('There is no pull request for this branch yet')
+    const failing = pr.checks.filter((c) => c.state === 'fail')
+    if (!pr.feedback.length && !failing.length)
+      throw new Error('There is no feedback or failing check to address')
+    const notes = [
+      ...pr.feedback.map(
+        (f) => `- ${f.author}${f.where ? ` on ${f.where}` : ''}: ${clip(f.body, 1500)}`
+      ),
+      ...failing.map((c) => `- The check "${c.name}" fails${c.url ? ` (${c.url})` : ''}`)
+    ].join('\n')
+    return this.session(a.id).enqueue({
+      prompt:
+        `Address the feedback on your pull request #${pr.number} ("${pr.title}", ${pr.url}):\n\n` +
+        `${clip(notes, 12000)}\n\n` +
+        'Make the changes in your folder and save a checkpoint (git commit). Do not push: the ' +
+        'Owner uploads it. Then summarise what you changed for each point.',
+      source: 'owner',
+      display: `Address the feedback on pull request #${pr.number}`
+    })
+  }
+
+  async mergePr(id: string): Promise<CommandOutput> {
+    const a = this.repoAgent(id)
+    const pr = await pullRequestStatus(a.workdir)
+    if (!pr || pr.state !== 'OPEN') throw new Error('There is no open pull request to merge')
+    return mergePullRequest(a.workdir, pr.number)
+  }
+
   // Other saved crews' worktrees and branches are in use too.
   orphans(): Promise<OrphanItem[]> {
     const all = [...this.agents, ...this.restingAgents()]
@@ -2591,6 +2664,7 @@ export class Crew {
       accent: a.accent,
       look: a.look,
       skin: a.skin ?? 0,
+      extraDirs: isCeo(a) ? [] : (a.extraDirs ?? []),
       workdir: a.workdir,
       model: a.model,
       // A fresh conversation per task (Follow up continues the last); the CEO keeps one per

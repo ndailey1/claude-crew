@@ -2,6 +2,7 @@ import { Children, isValidElement, useState, type ReactNode } from 'react'
 import { riskOf } from '../../../shared/risk'
 import { commandOf, SHELL_LANGUAGES, useCommandRuns } from '../commandRuns'
 import { errorText } from './fmt'
+import { PreviewLinks } from './PreviewLinks'
 
 // A code block in a reply. A shell block gets a Run button: the command runs in the teammate's
 // folder, its output appears under it (and in the Terminal view), and Stop ends it. Nothing has
@@ -76,6 +77,7 @@ export function RunnableCode({
           </span>
         )}
         {error && <span className="composer-error">{error}</span>}
+        {run && <PreviewLinks text={run.output} />}
       </div>
       {run && (run.output || running) && (
         <pre className="code-run-output mono">{run.output.slice(-6000) || ' '}</pre>

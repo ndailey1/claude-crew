@@ -19,6 +19,7 @@ import type {
   PastConversation,
   ConversationHit,
   CommandRun,
+  PrStatus,
   SavedPrompt,
   PastSummary,
   ReviewInfo,
@@ -53,6 +54,14 @@ interface CrewApi {
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
   /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  /** The pull request for a teammate's branch, or null when there is none. */
+  prStatus(id: string): Promise<PrStatus | null>
+  /** Sends the review feedback and failing checks to the teammate as a task. */
+  fixPr(id: string): Promise<number>
+  /** Merges the open pull request for the teammate's branch. */
+  mergePr(id: string): Promise<CommandOutput>
+  /** Opens a web page (a teammate's dev server, say) in the preview window. */
+  preview(url: string): Promise<void>
   /** Run buttons: a suggested command run in a teammate's folder, streamed, stoppable. */
   commands: {
     run(id: string, command: string): Promise<CommandRun>
@@ -140,6 +149,8 @@ interface CrewApi {
   /** The files in the agent's folder (relative paths) that the composer's @ picker may name. */
   files(id: string): Promise<string[]>
   dropWorktree(id: string): Promise<void>
+  /** Picks a folder and returns it, or null; nothing is saved. */
+  pickDir(): Promise<string | null>
   pickRepo(): Promise<string | null>
   analyzeRepo(repo: string): Promise<OrgProposal>
   cancelAnalysis(): Promise<void>

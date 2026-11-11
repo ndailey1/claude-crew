@@ -3859,3 +3859,97 @@ textarea:focus {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.preview-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preview-links button {
+  font-size: 12px;
+  padding: 2px 10px;
+}
+.terminal-entry .preview-links {
+  margin-top: 4px;
+}
+.preview-inline {
+  margin-left: 6px;
+  font-size: 12px;
+}
+
+/* The pull request box in Review. */
+.pr-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-2);
+}
+.pr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.pr-state {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+}
+.pr-state-open {
+  color: var(--ok);
+}
+.pr-state-merged {
+  color: var(--accent);
+}
+.pr-state-closed {
+  color: var(--muted);
+}
+.pr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pr-facts .ok {
+  color: var(--ok);
+}
+.pr-facts .warn {
+  color: var(--warn);
+}
+.pr-facts .bad {
+  color: var(--bad);
+}
+.pr-feedback {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.pr-error {
+  margin: 8px 0;
+}
+
+.extra-dirs {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.extra-dirs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.extra-dirs button {
+  font-size: 12px;
+  padding: 0 6px;
+}
