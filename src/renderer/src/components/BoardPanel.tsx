@@ -20,6 +20,8 @@ interface Props {
   crew: AgentSnapshot[]
   palette: Palette
   tabs: React.ReactNode
+  // Opens the Mission log (every task across the crew).
+  onMissions: () => void
 }
 
 const label = (r: string): string =>
@@ -37,7 +39,8 @@ export function BoardPanel({
   todos,
   crew,
   palette,
-  tabs
+  tabs,
+  onMissions
 }: Props): React.JSX.Element {
   const waiting = todos.filter((t) => t.status !== 'done').length
   const conflicts = board.conflicts.slice(0, 10)
@@ -52,6 +55,12 @@ export function BoardPanel({
             recent conflict{conflicts.length === 1 ? '' : 's'}
           </div>
         </div>
+        <button
+          onClick={onMissions}
+          title="Every task across the crew: queued, working, waiting for you, done"
+        >
+          Mission log
+        </button>
       </div>
       <div className="feed">
         <section className="board-todo" aria-label="To-do list">

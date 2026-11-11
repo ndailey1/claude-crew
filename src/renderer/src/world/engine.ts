@@ -302,6 +302,8 @@ export class WorldEngine {
   }
   // Steps done and in all, for the teammates with a checklist to follow (see setProgress).
   private bars = new Map<string, [number, number]>()
+  // Standing hand-offs (who passes finished work to whom), drawn on the map view.
+  private pipes: { from: string; to: string }[] = []
   private roomDim = new Map<RoomId, number>()
   private dimAt = 0
   // Guided tour: the CEO walks to this room instead of its desk when it has nothing to do
@@ -414,6 +416,13 @@ export class WorldEngine {
       const rx = ((x % w) + w) % w
       v.fillRect(Math.round(rx), Math.round(y % h), this.dpr, len)
     }
+  }
+
+  // Standing hand-offs between teammates: a dotted line from one's room to the other's on the
+  // map view, marching while the one passing work on is busy.
+  setPipelines(pipes: { from: string; to: string }[]): void {
+    this.pipes = pipes
+    this.wake()
   }
 
   // How far each teammate is through its checklist: a small bar over its head.
@@ -1555,7 +1564,10 @@ export class WorldEngine {
     ctx.drawImage(this.floor.canvas, 0, 0)
     ctx.setTransform(1, 0, 0, 1, pad, pad)
     this.office.draw(ctx, pal, now, active, 'live')
-    if (this.mode.mode === 'map') this.dimEmptyRooms(now)
+    if (this.mode.mode === 'map') {
+      this.dimEmptyRooms(now)
+      this.drawPipelines(now)
+    }
 
     const sorted = [...this.chars.values()].sort(
       (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
@@ -1624,6 +1636,49 @@ export class WorldEngine {
 
   // Map view: empty rooms fade back a little so the ones with people in them stand out.
   // Halls are only for passing through, so they always stay slightly faded.
+  // Each standing hand-off as a line of dots from the middle of one room toward the other's,
+  // in the passer's colour, with an arrowhead; the dots march while the passer works.
+  private drawPipelines(now: number): void {
+    const ctx = this.world
+    const pal = this.palette
+    const centre = (id: string): [number, number] | null => {
+      const c = this.chars.get(id)
+      const room = c && this.office.room(this.workRoom(c.info))?.spec
+      return room ? [(room.x + room.w / 2) * TILE, (room.y + room.h / 2) * TILE] : null
+    }
+    for (const { from, to } of this.pipes) {
+      const a = centre(from)
+      const b = centre(to)
+      const passer = this.chars.get(from)
+      if (!a || !b || !passer || (a[0] === b[0] && a[1] === b[1])) continue
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+      const len = Math.hypot(dx, dy)
+      const [ux, uy] = [dx / len, dy / len]
+      const colour = this.colorOf(passer)
+      const busy = passer.info.running
+      const shift = busy ? (now / 90) % 8 : 0
+      const dot = (x: number, y: number, size: number): void => {
+        ctx.fillStyle = pal.shades[3]
+        ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, size + 2, size + 2)
+        ctx.fillStyle = colour
+        ctx.fillRect(Math.round(x), Math.round(y), size, size)
+      }
+      // Stop short of the rooms' middles, so the labels and the people there stay clear.
+      for (let t = 24 + shift; t < len - 34; t += 8) dot(a[0] + ux * t, a[1] + uy * t, 3)
+      // The arrowhead: a chevron of dots pointing at the receiver's room.
+      const tip = len - 24
+      const [px, py] = [-uy, ux]
+      for (const [back, side] of [
+        [0, 0],
+        [3, 3],
+        [3, -3],
+        [6, 6],
+        [6, -6]
+      ])
+        dot(a[0] + ux * (tip - back) + px * side, a[1] + uy * (tip - back) + py * side, 3)
+    }
+  }
+
   private dimEmptyRooms(now: number): void {
     const step = (EMPTY_ROOM_DIM * Math.min(now - this.dimAt, 100)) / 300
     this.dimAt = now
