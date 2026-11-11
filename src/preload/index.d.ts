@@ -15,6 +15,8 @@ import type {
   PermissionDecision,
   HandoffSpec,
   OrphanItem,
+  PastConversation,
+  PastSummary,
   ReviewInfo,
   RuleSuggestion,
   AccountCheck,
@@ -37,6 +39,14 @@ interface CrewApi {
   startBriefing(): Promise<void>
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
+  /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  history: {
+    list(id: string, query?: string): Promise<PastSummary[]>
+    get(id: string, pastId: string): Promise<PastConversation>
+    /** Picks it up again; the current conversation takes its place in History. */
+    resume(id: string, pastId: string): Promise<void>
+    remove(id: string, pastId: string): Promise<void>
+  }
   respond(
     id: string,
     requestId: string,

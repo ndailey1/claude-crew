@@ -154,6 +154,18 @@ function registerIpc(): void {
   })
   handle('crew:stop', (_, id: string) => crew().stop(id))
   handle('crew:reset', (_, id: string) => crew().reset(id))
+  handle('history:list', (_, id: string, query?: string) =>
+    crew().history(String(id), String(query ?? '').slice(0, 200))
+  )
+  handle('history:get', (_, id: string, pastId: string) =>
+    crew().pastConversation(String(id), String(pastId))
+  )
+  handle('history:resume', (_, id: string, pastId: string) =>
+    crew().resumeConversation(String(id), String(pastId))
+  )
+  handle('history:remove', (_, id: string, pastId: string) =>
+    crew().removeConversation(String(id), String(pastId))
+  )
   handle(
     'crew:respond',
     (_, id: string, requestId: string, decision: PermissionDecision, rule?: RuleSuggestion) =>

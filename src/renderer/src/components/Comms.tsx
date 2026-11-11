@@ -22,6 +22,7 @@ import { STATUS_LABEL } from './status'
 import { Feed } from './Feed'
 import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
+import { HistoryDialog } from './HistoryDialog'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
@@ -69,6 +70,7 @@ export function Comms({
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
+  const [history, setHistory] = useState(false)
   // Files to send along with the next request, as paths on this computer, per agent.
   const [attached, setAttached] = useState<Record<string, string[]>>({})
   const files = attached[agent.id] ?? []
@@ -264,15 +266,21 @@ export function Comms({
             onClick={() => {
               if (
                 !confirm(
-                  `Start fresh with ${agent.name}? They forget this conversation; their files stay as they are.`
+                  `Start fresh with ${agent.name}? They start a new conversation; this one is kept in History, where you can read it or pick it up again. Their files stay as they are.`
                 )
               )
                 return
               void attempt(() => window.api.reset(agent.id))
             }}
-            title="Forgets the conversation so far and starts a new one"
+            title="Starts a new conversation; this one is kept in History"
           >
             Start fresh
+          </button>
+          <button
+            onClick={() => setHistory(true)}
+            title="Past conversations: search them, read them, pick one up again"
+          >
+            History
           </button>
           {!ceo && !guide && (
             <button className="danger" disabled={busy} onClick={remove}>
@@ -296,6 +304,15 @@ export function Comms({
         </div>
       </div>
 
+      {history && (
+        <HistoryDialog
+          agentId={agent.id}
+          name={agent.name}
+          workdir={agent.workdir}
+          busy={busy}
+          onClose={() => setHistory(false)}
+        />
+      )}
       <QueueNotice agent={agent} />
       {above}
       <Feed
