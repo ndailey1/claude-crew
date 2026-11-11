@@ -1,4 +1,4 @@
-appId: com.electron.app
+appId: com.claudecrew.app
 productName: Claude Crew
 directories:
   buildResources: build
@@ -50,12 +50,9 @@ linux:
     - AppImage
     - snap
     - deb
-  maintainer: electronjs.org
+  maintainer: Nate Czapiga
   category: Utility
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
 afterPack: build/afterPack.cjs
-publish:
-  provider: generic
-  url: https://example.com/auto-updates

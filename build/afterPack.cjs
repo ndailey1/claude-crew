@@ -9,12 +9,19 @@ exports.default = async function afterPack(context) {
   const keep = `claude-agent-sdk-${platform}-${Arch[context.arch]}`
   const resources =
     platform === 'darwin'
-      ? join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+      ? join(
+          context.appOutDir,
+          `${context.packager.appInfo.productFilename}.app`,
+          'Contents',
+          'Resources'
+        )
       : join(context.appOutDir, 'resources')
   const dir = join(resources, 'app.asar.unpacked', 'node_modules', '@anthropic-ai')
   if (!existsSync(dir)) return
   for (const name of readdirSync(dir)) {
-    if (name.startsWith('claude-agent-sdk-') && name !== keep) rmSync(join(dir, name), { recursive: true, force: true })
+    if (name.startsWith('claude-agent-sdk-') && name !== keep)
+      rmSync(join(dir, name), { recursive: true, force: true })
   }
-  if (!existsSync(join(dir, keep))) throw new Error(`afterPack: ${keep} is missing; install it before building`)
+  if (!existsSync(join(dir, keep)))
+    throw new Error(`afterPack: ${keep} is missing; install it before building`)
 }

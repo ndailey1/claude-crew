@@ -37,8 +37,8 @@ const page = await app.firstWindow()
 await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.cam-canvas')
 await page.click('.head-actions button:has-text("Import")')
-await page.click('.import-modal button:has-text("Choose repo")')
-await page.click('.import-modal button:has-text("Analyze repo")')
+await page.click('.import-modal button:has-text("Choose folder")')
+await page.click('.import-modal button:has-text("Read the folder")')
 const activity = new Set<string>()
 const deadline = Date.now() + 360_000
 while (Date.now() < deadline && !(await page.locator('.import-card').count())) {
@@ -47,14 +47,14 @@ while (Date.now() < deadline && !(await page.locator('.import-card').count())) {
     .innerText()
     .catch(() => '')
   if (line) activity.add(line)
-  if (await page.locator('.import-modal .composer-error').count()) break
+  if (await page.locator('.import-modal .import-error').count()) break
   await page.waitForTimeout(1000)
 }
 console.log('[i1] progress samples:', [...activity].slice(0, 6).join(' | '))
 console.log(
   '[i1] error:',
   await page
-    .locator('.import-modal .composer-error')
+    .locator('.import-modal .import-error')
     .innerText()
     .catch(() => 'none')
 )
@@ -68,7 +68,7 @@ const managers = await page.locator('.import-card').evaluateAll((cards) =>
 console.log('[i2] project:', await page.locator('.import-project').inputValue())
 console.log('[i2] managers:\n  ' + managers.join('\n  '))
 
-await page.check('.import-mode label:has-text("Replace") input')
+await page.check('.import-mode label:has-text("Start a new crew") input')
 await page.click('.import-modal button:has-text("Hire")')
 await page.waitForSelector('.import-modal', { state: 'detached', timeout: 120_000 })
 await page.waitForTimeout(3000)
