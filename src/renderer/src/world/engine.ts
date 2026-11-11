@@ -7,6 +7,7 @@ import {
   type VisitReason
 } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
+import { darkness, type Weather } from './ambience'
 import { drawText, textWidth } from './font'
 import { bake, EMOTES, FIGURES, lookOf, SPRITES, type Emote } from './sprites'
 import {
@@ -261,6 +262,11 @@ export class WorldEngine {
   private settled = false
   private wakeUntil = 0
   private particles: Particle[] = []
+  private ambience: { hour: number; weather: Weather; on: boolean } = {
+    hour: 12,
+    weather: 'clear',
+    on: true
+  }
   // Steps done and in all, for the teammates with a checklist to follow (see setProgress).
   private bars = new Map<string, [number, number]>()
   private roomDim = new Map<RoomId, number>()
@@ -333,6 +339,60 @@ export class WorldEngine {
       return false
     for (const c of this.chars.values()) if (this.moving(c) || c.path.length) return false
     return true
+  }
+
+  // The hour of the day and the weather to draw over the office (see ambience.ts); `on` false
+  // leaves the map as it is at noon on a clear day.
+  setAmbience(hour: number, weather: Weather, on = true): void {
+    this.ambience = { hour, weather, on }
+    this.wake()
+  }
+
+  // Night as a blue wash and dusk or dawn as a warm one; clouds as slow shadows and rain as
+  // streaks, both over a grey cast. Drawn over the office and under its labels. Building the
+  // office is done in plain daylight.
+  private drawAmbience(now: number): void {
+    const { hour, weather, on } = this.ambience
+    if (!on || this.mode.mode === 'build') return
+    const v = this.view
+    const w = v.canvas.width
+    const h = v.canvas.height
+    const dark = darkness(hour)
+    if (dark > 0) {
+      v.fillStyle = `rgba(14, 20, 62, ${0.36 * dark})`
+      v.fillRect(0, 0, w, h)
+      // Strongest halfway between day and night.
+      const glow = 1 - Math.abs(2 * dark - 1)
+      if (dark < 1 && glow > 0) {
+        v.fillStyle = `rgba(255, 138, 60, ${0.1 * glow})`
+        v.fillRect(0, 0, w, h)
+      }
+    }
+    if (weather === 'clear') return
+    v.fillStyle = `rgba(52, 62, 84, ${weather === 'rain' ? 0.2 : 0.12})`
+    v.fillRect(0, 0, w, h)
+    // Still for anyone who asked their computer for less motion.
+    const t = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : now / 1000
+    if (weather === 'cloudy') {
+      v.fillStyle = 'rgba(18, 24, 48, 0.1)'
+      for (let i = 0; i < 4; i++) {
+        const r = (0.16 + (i % 2) * 0.07) * w
+        const x = ((t * 9 * this.dpr * (1 + i * 0.25) + (i * w) / 3) % (w + 2 * r)) - r
+        v.beginPath()
+        v.ellipse(x, ((i * 0.27 + 0.14) % 1) * h, r, r * 0.42, 0, 0, Math.PI * 2)
+        v.fill()
+      }
+      return
+    }
+    v.fillStyle = 'rgba(196, 214, 255, 0.5)'
+    const len = 9 * this.dpr
+    for (let i = 0; i < 110; i++) {
+      // The same scatter every frame, sliding down and a little to the left.
+      const x = (((i * 7919) % 1000) / 1000) * w - t * 60 * this.dpr
+      const y = (((i * 104729) % 1000) / 1000) * h + t * 420 * this.dpr
+      const rx = ((x % w) + w) % w
+      v.fillRect(Math.round(rx), Math.round(y % h), this.dpr, len)
+    }
   }
 
   // How far each teammate is through its checklist: a small bar over its head.
@@ -1467,6 +1527,7 @@ export class WorldEngine {
     v.setTransform(1, 0, 0, 1, 0, 0)
     v.drawImage(ctx.canvas, sx + pad, sy + pad, sw, sh, 0, 0, v.canvas.width, v.canvas.height)
 
+    this.drawAmbience(now)
     if (this.mode.mode === 'build') this.drawBuildOverlay()
     else if (this.mode.mode === 'map') this.drawRoomLabels(false)
   }

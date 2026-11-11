@@ -202,7 +202,11 @@ export const MANUAL: ManualSection[] = [
       'walk to their desks when they work and come to find you when they need your OK. A ' +
       'teammate working through a checklist has a small bar over their head showing how far ' +
       'along they are; a finished task throws confetti over them and a failed one a puff of ' +
-      'smoke. Buttons ' +
+      'smoke. The map also follows the day: it darkens in the evening and at night by your ' +
+      "computer's clock. And it has weather that follows your Claude plan: clear normally, " +
+      'cloudy when the allowance is nearly used up, and raining when it is used up and the ' +
+      'crew is waiting for it to reset. Settings (the sliders icon) has a Day, night and ' +
+      'weather switch to turn that off. Buttons ' +
       'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +

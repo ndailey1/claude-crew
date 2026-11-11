@@ -22,6 +22,7 @@ import { GuideConfig } from './components/GuideConfig'
 import { GuidePointer } from './components/GuidePointer'
 import { overlayOpen, typingIn } from './world/keys'
 import { World } from './world/World'
+import { weatherFor } from './world/ambience'
 import { Campus } from './world/Campus'
 import { Tour } from './tour/Tour'
 import { TourMenu } from './tour/TourMenu'
@@ -43,6 +44,7 @@ import {
 const PALETTE_KEY = 'crew.palette'
 const VIEW_KEY = 'crew.view'
 const THEME_KEY = 'crew.theme'
+const AMBIENCE_KEY = 'crew.ambience'
 const THEMES = [
   { id: 'midnight', label: 'Midnight', swatch: '#8ea6ff' },
   { id: 'forest', label: 'Forest', swatch: '#7ee0b0' },
@@ -188,6 +190,14 @@ function App(): React.JSX.Element {
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
   const [sound, setSound] = useState(soundOn)
+  // Day, night and weather on the map (on unless switched off in Settings).
+  const [ambience, setAmbience] = useState(() => {
+    try {
+      return localStorage.getItem(AMBIENCE_KEY) !== 'off'
+    } catch {
+      return true
+    }
+  })
   const [tab, setTab] = useState<Tab>('comms')
   const [commanding, setCommanding] = useState(false)
   // The campus (every crew as a building) takes the office's place on screen.
@@ -609,6 +619,25 @@ function App(): React.JSX.Element {
                   />
                   Sound effects
                 </label>
+                <div className="popover-head">Map</div>
+                <label
+                  className="sound-toggle map-toggle"
+                  title="Night falls on the map by your clock; clouds gather as your Claude plan's allowance runs low, and it rains when it is used up"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ambience}
+                    onChange={(e) => {
+                      setAmbience(e.target.checked)
+                      try {
+                        localStorage.setItem(AMBIENCE_KEY, e.target.checked ? 'on' : 'off')
+                      } catch {
+                        // storage unavailable: the choice lasts for this session
+                      }
+                    }}
+                  />
+                  Day, night and weather
+                </label>
                 <TourMenu tour={tour} close={close} />
               </>
             )}
@@ -676,6 +705,8 @@ function App(): React.JSX.Element {
               else setTab(to)
             }}
             onTrophies={() => setTrophies(true)}
+            weather={weatherFor(state.rateLimit?.status)}
+            ambience={ambience}
             view={view}
             onView={setView}
             briefing={state.briefing}
