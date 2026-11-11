@@ -3593,3 +3593,71 @@ textarea:focus {
   padding: 0 10px;
   font-size: 12px;
 }
+
+/* Mission log: every task on one board. */
+.modal.mission {
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, calc(100vw - 48px));
+  height: 80vh;
+}
+.mission-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.mission-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mission-col h3 {
+  margin: 0 0 4px;
+  font: 8px var(--pixel);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.mission-you h3 {
+  color: var(--warn);
+}
+.mission-failed h3 {
+  color: var(--bad);
+}
+.mission-done h3 {
+  color: var(--ok);
+}
+.mission-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: left;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-2);
+  font-size: 12px;
+}
+.mission-card:hover {
+  border-color: var(--border-hi);
+}
+.mission-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.mission-who .hint {
+  margin-left: auto;
+  font-weight: 400;
+}
+.mission-text {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

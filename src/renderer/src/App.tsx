@@ -4,6 +4,7 @@ import { useCrew } from './useCrew'
 import { useProgress } from './useProgress'
 import { Toasts } from './components/Toasts'
 import { TrophyDialog } from './components/TrophyDialog'
+import { MissionLog } from './components/MissionLog'
 import { CrewList } from './components/CrewList'
 import { CrewPicker } from './components/CrewPicker'
 import { SignInBanner } from './components/SignInBanner'
@@ -188,6 +189,7 @@ function App(): React.JSX.Element {
   const [state] = useCrew()
   const progress = useProgress(state)
   const [trophies, setTrophies] = useState(false)
+  const [missions, setMissions] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [needsGit, setNeedsGit] = useState(false)
@@ -508,6 +510,7 @@ function App(): React.JSX.Element {
     { label: 'Open Board', run: openBoard },
     { label: 'Open the to-do list', run: openBoard },
     { label: 'Trophies and levels', run: () => setTrophies(true) },
+    { label: 'Mission log: every task', run: () => setMissions(true) },
     {
       label: 'Start briefing',
       run: () => {
@@ -781,6 +784,7 @@ function App(): React.JSX.Element {
               crew={team}
               palette={palette}
               tabs={tabs}
+              onMissions={() => setMissions(true)}
             />
           ) : tab === 'briefing' ? (
             <BriefingPanel
@@ -838,6 +842,14 @@ function App(): React.JSX.Element {
           earned={progress.earned}
           palette={palette}
           onClose={() => setTrophies(false)}
+        />
+      )}
+      {missions && (
+        <MissionLog
+          crew={team}
+          palette={palette}
+          onOpen={(id) => focus(id, undefined, 'comms')}
+          onClose={() => setMissions(false)}
         />
       )}
       {commanding && <CommandPalette commands={commands} onClose={() => setCommanding(false)} />}

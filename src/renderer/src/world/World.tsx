@@ -447,6 +447,15 @@ export function World({
   }, [agents])
 
   useEffect(() => {
+    // Standing hand-offs, for the map view's pipeline lines.
+    engineRef.current?.setPipelines(
+      crew.flatMap(({ agent, policy }) =>
+        (policy?.handoffs ?? []).map((h) => ({ from: agent.id, to: h.to }))
+      )
+    )
+  }, [crew])
+
+  useEffect(() => {
     // A bar over anyone with a checklist still to follow: unfinished, or finishing up.
     engineRef.current?.setProgress(
       Object.fromEntries(
