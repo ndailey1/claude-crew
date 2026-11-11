@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { attachmentProblem } from '../../../shared/secrets'
+import { attachmentProblem, secretContentProblem } from '../../../shared/secrets'
 import {
   CEO_ID,
   EFFORTS,
@@ -231,7 +231,9 @@ export function Comms({
     for (const file of picked)
       await attempt(async () => {
         const where = window.api.pathForFile(file)
-        const problem = attachmentProblem(file.name, where || undefined)
+        const problem =
+          attachmentProblem(file.name, where || undefined) ??
+          secretContentProblem(file.name, await file.slice(0, 256 * 1024).text())
         if (problem) throw new Error(problem)
         const path =
           where ||

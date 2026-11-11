@@ -658,6 +658,8 @@ export type AwayItem =
       summary: string
       // What the one-shot grant from Approve now must match (the summary in older digests).
       key?: string
+      // The conversation it was denied in, which Approve now continues (absent in older digests).
+      sessionId?: string | null
       approved: boolean
     }
   | { kind: 'budget'; id: string; ts: number; agentId: string; agentName: string; text: string }

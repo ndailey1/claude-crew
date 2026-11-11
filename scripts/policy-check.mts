@@ -1,7 +1,9 @@
 // Standing approval rules: what they allow and, more importantly, what they don't, and what
 // "Always allow" suggests (no suggestion rather than a wide one).
 // Pure logic, no app or API calls: npx tsx scripts/policy-check.mts
+import { homedir } from 'node:os'
 import { matchRule, suggestRule } from '../src/main/policy'
+import { attachmentProblem, secretContentProblem } from '../src/shared/secrets'
 import type { ApprovalRule } from '../src/shared/types'
 
 const wd = '/work/repo'
@@ -153,5 +155,72 @@ sug.forEach((s, i) => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'}  suggest ${got} (want ${want[i]})`)
 })
+
+// "Always allow" on a read saves a rule that covers that read again (and its folder), never the
+// whole disk or home folder.
+for (const [tool, input] of [
+  ['Read', { file_path: '/work/data/a.json' }],
+  ['Read', { file_path: `${wd}/src/a.ts` }],
+  ['Grep', { pattern: 'x', path: '/work/data/sub' }],
+  ['Grep', { pattern: 'x' }],
+  ['Glob', { pattern: '**/*.ts' }],
+  ['LS', { path: '/work/other' }]
+] as [string, Record<string, unknown>][]) {
+  const s = suggestRule(tool, input, wd)
+  const ok = !!s && !!matchRule([{ id: 's', tool: s.tool, match: s.match }], tool, input, wd)
+  if (!ok) failed++
+  console.log(
+    `${ok ? 'PASS' : 'FAIL'}  always-allow ${tool} ${JSON.stringify(input)} -> ${s?.match ?? 'none'} matches again`
+  )
+}
+for (const input of [{ file_path: '/etc' }, { file_path: `${homedir()}/notes.txt` }]) {
+  const s = suggestRule('Read', input, wd)
+  if (s) failed++
+  console.log(`${!s ? 'PASS' : 'FAIL'}  no always-allow for all of / or home (${input.file_path})`)
+}
+
+// Files that look like secrets are refused, by name, folder or contents.
+const secret = (label: string, refused: boolean): void => {
+  if (refused) return void console.log(`PASS  refused  ${label}`)
+  failed++
+  console.log(`FAIL  refused  ${label}`)
+}
+for (const name of [
+  '.env',
+  'prod.env',
+  '.env.local',
+  '.envrc',
+  'secrets.yaml',
+  'secret.json',
+  'service-account.json',
+  'client_secret_123.json',
+  '.git-credentials',
+  'id_ed25519_sk',
+  'id_rsa',
+  'cert.pem',
+  'store.jks',
+  'credentials'
+])
+  secret(name, !!attachmentProblem(name))
+for (const path of [
+  '/Users/x/.kube/config',
+  '/Users/x/.docker/config.json',
+  '/Users/x/.config/gh/hosts.yml',
+  '/Users/x/.ssh/known_hosts'
+])
+  secret(path, !!attachmentProblem('config', path))
+for (const text of [
+  '-----BEGIN OPENSSH PRIVATE KEY-----\nabc',
+  'aws AKIAABCDEFGHIJKLMNOP',
+  'token sk-ant-api03-abcdefghijklmnopqrstuvwx',
+  'ghp_' + 'a'.repeat(36)
+])
+  secret(`contents: ${text.slice(0, 24)}…`, !!secretContentProblem('notes.txt', text))
+for (const name of ['notes.md', 'environment.ts', 'keyboard.png', 'report.pdf', 'monkey.txt']) {
+  const bad = attachmentProblem(name) ?? secretContentProblem(name, 'plain text, nothing secret')
+  if (bad) failed++
+  console.log(`${!bad ? 'PASS' : 'FAIL'}  allowed  ${name}`)
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)

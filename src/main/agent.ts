@@ -106,8 +106,12 @@ export interface QueuedTask {
   grant?: { toolName: string; key: string }
   // Interrupted by an app restart; resumed with a note to continue.
   resumed?: boolean
-  // The Owner's Follow up: continues the last conversation instead of starting a fresh one.
+  // The Owner's Follow up: continues the Owner's last conversation with this teammate instead of
+  // starting a fresh one.
   followUp?: boolean
+  // The conversation this task continues, whatever else ran since: the one it started itself
+  // (set when it starts, so a restart carries on in it), or the one an Approve now was denied in.
+  resumeId?: string
   // Plan first: the teammate may only read and plan until the Owner approves its plan.
   plan?: boolean
   // Names the task while it waits in the queue (see removeQueued and friends).
@@ -119,6 +123,8 @@ export interface StoredSession {
   sessionId: string | null
   // The local day the conversation started (see AgentConfig.conversation).
   sessionDay?: string | null
+  // The conversation of the Owner's own last task, which Follow up continues.
+  ownerSessionId?: string | null
   model?: string | null
   log: LogEntry[]
   queue: QueuedTask[]
@@ -163,7 +169,14 @@ export interface SessionHooks {
   dropped(tasks: QueuedTask[], why: string): void
   // A request denied because the Owner is away.
   // A request denied because the Owner is away; `key` is what its "Approve now" grant must match.
-  denied(toolName: string, summary: string, agentName: string, key: string): void
+  // `sessionId` is the conversation it was denied in, which Approve now continues.
+  denied(
+    toolName: string,
+    summary: string,
+    agentName: string,
+    key: string,
+    sessionId: string | null
+  ): void
   budgetStop(text: string): void
   // The plan's usage limit was reached (status 'rejected') or is fine again.
   rateLimit(info: RateLimit): void
@@ -174,16 +187,21 @@ export interface SessionHooks {
 
 export const PAUSED_RESTART = 'Paused after the app restarted'
 
-// Whether a task continues the last conversation: a task resumed after a restart or sent as a
-// Follow up always does; otherwise as the member's conversation setting says.
-export function continues(
-  task: QueuedTask,
-  config: AgentConfig,
-  sessionDay: string | null,
+// The conversation a task continues, or undefined for a fresh one. A task that names its own
+// (one restarted after it began, or an Approve now) goes back to it; a Follow up continues the
+// Owner's last; otherwise it is as the member's conversation setting says. Other work that ran
+// in between (a DM, a delegated task) doesn't move a Follow up or an Approve now elsewhere.
+export function resumeFor(
+  task: Pick<QueuedTask, 'resumeId' | 'followUp'>,
+  config: Pick<AgentConfig, 'conversation'>,
+  last: { sessionId: string | null; sessionDay: string | null; ownerSessionId: string | null },
   today = dayKey()
-): boolean {
-  if (task.resumed || task.followUp || !config.conversation) return true
-  return config.conversation === 'day' && sessionDay === today
+): string | undefined {
+  if (task.resumeId) return task.resumeId
+  if (task.followUp) return last.ownerSessionId ?? last.sessionId ?? undefined
+  if (!config.conversation) return last.sessionId ?? undefined
+  if (config.conversation === 'day' && last.sessionDay === today) return last.sessionId ?? undefined
+  return undefined
 }
 
 const SLOT_WAIT = 'Waiting for a run slot'
@@ -313,6 +331,7 @@ export class AgentSession {
   private usage: AgentUsage = emptyAgentUsage()
   private totals: SessionTotals | null = null
   private sessionDay: string | null = null
+  private ownerSessionId: string | null = null
   private grants: { toolName: string; key: string }[] = []
   private shuttingDown = false
   // Per run: whether the task got past the plan check and the SDK session started, and how
@@ -366,6 +385,7 @@ export class AgentSession {
       this.usage = rollDay({ ...emptyAgentUsage(), ...restored.usage })
       this.totals = restored.totals ?? null
       this.sessionDay = restored.sessionDay ?? null
+      this.ownerSessionId = restored.ownerSessionId ?? null
       // A task cut off by quitting goes back to the front, marked to carry on. Tasks saved
       // before the CEO became an agent called the Owner's requests 'ceo'.
       this.queue = [
@@ -408,6 +428,7 @@ export class AgentSession {
     return {
       sessionId: this.info.sessionId,
       sessionDay: this.sessionDay,
+      ownerSessionId: this.ownerSessionId,
       model: this.info.model,
       log,
       queue: [...waiting, ...this.queue],
@@ -464,6 +485,7 @@ export class AgentSession {
     if (this.busy) throw new Error('Cannot change workdir while a task is running')
     this.config.workdir = workdir
     this.totals = null
+    this.ownerSessionId = null
     this.update({ workdir, sessionId: null })
     this.hooks?.changed()
   }
@@ -477,6 +499,8 @@ export class AgentSession {
     this.log = past?.log ?? []
     this.queue = []
     this.totals = past?.totals ?? null
+    // A conversation picked up from History is the one Follow up continues.
+    this.ownerSessionId = past?.sessionId ?? null
     this.subs.clear()
     this.emitSubs()
     this.update({
@@ -691,9 +715,11 @@ export class AgentSession {
               this.decide(toolName, input, signal, agentID)
           }
         })
-      const resume = continues(task, this.config, this.sessionDay)
-        ? (this.info.sessionId ?? undefined)
-        : undefined
+      const resume = resumeFor(task, this.config, {
+        sessionId: this.info.sessionId,
+        sessionDay: this.sessionDay,
+        ownerSessionId: this.ownerSessionId
+      })
       this.sawInit = false
       this.steps = 0
       this.listed = false
@@ -704,6 +730,7 @@ export class AgentSession {
         const missing = /No conversation found/i.test(String((err as Error)?.message ?? err))
         if (!resume || this.sawInit || !missing || this.abort?.signal.aborted) throw err
         this.totals = null
+        task.resumeId = undefined
         this.update({ sessionId: null })
         this.notice("Couldn't find the previous conversation, so this task starts a new session.")
         for await (const msg of await start(undefined)) this.handle(msg, dayBound)
@@ -1116,7 +1143,13 @@ export class AgentSession {
     this.push({ kind: 'permission', ts: Date.now(), toolName, decision: 'deny', by: 'Owner away' })
     // A question has no action to "approve now" later: the agent picks an option itself.
     if (toolName !== 'AskUserQuestion')
-      this.hooks?.denied(toolName, summarizeToolInput(input), asker, grantKey(toolName, input))
+      this.hooks?.denied(
+        toolName,
+        summarizeToolInput(input),
+        asker,
+        grantKey(toolName, input),
+        this.info.sessionId
+      )
   }
 
   private requestPermission(
@@ -1278,6 +1311,12 @@ export class AgentSession {
         if (msg.subtype === 'init') {
           this.sawInit = true
           if (msg.session_id !== this.info.sessionId) this.sessionDay = dayKey()
+          // The task now has a conversation of its own to come back to; the Owner's own task
+          // is also the one a Follow up continues.
+          if (this.current) {
+            this.current.resumeId = msg.session_id
+            if (this.current.source === 'owner') this.ownerSessionId = msg.session_id
+          }
           this.update({ model: msg.model, sessionId: msg.session_id })
           this.hooks?.changed()
         } else if (msg.subtype === 'task_started' && msg.tool_use_id) {
