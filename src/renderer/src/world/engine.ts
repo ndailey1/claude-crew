@@ -1554,7 +1554,7 @@ export class WorldEngine {
     const sorted = [...this.chars.values()].sort(
       (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
     )
-    this.drawCrowd(sorted, now)
+    this.drawCrowd(sorted, now, active)
     this.drawParticles()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
 
@@ -1592,6 +1592,19 @@ export class WorldEngine {
       g.fillRect(x, y, 1, 2)
       g.fillRect(x + 2, y - 1, 1, 3)
       g.fillRect(x + 4, y, 1, 2)
+    }
+    // Lighter flecks, so the lawn isn't one flat green.
+    g.fillStyle = pal.groundLight
+    for (const [x, y] of [
+      [9, 2],
+      [17, 11],
+      [28, 14],
+      [2, 16],
+      [22, 29],
+      [14, 26]
+    ]) {
+      g.fillRect(x, y, 1, 1)
+      g.fillRect(x + 1, y + 1, 1, 1)
     }
     const pattern = this.view.createPattern(tile, 'repeat')!
     this.lawnFor = { pal, pattern }
@@ -1730,7 +1743,7 @@ export class WorldEngine {
   // character's always show. The map overview only names people who are doing something;
   // everyone else gets a marker in their team's colour, a diamond for managers and a dot for
   // their staff. Managers' tags are in their own colour, so leads stand out from staff.
-  private drawCrowd(sorted: Character[], now: number): void {
+  private drawCrowd(sorted: Character[], now: number, active: Map<string, number>): void {
     const ctx = this.world
     const pal = this.palette
     const map = this.mode.mode === 'map'
@@ -1777,6 +1790,15 @@ export class WorldEngine {
     }
     for (const c of sorted) {
       this.drawCharacter(c, now)
+      // Furniture in front of the character goes back over them, so they stand behind it.
+      const { px, py } = this.position(c, now)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(px, py, TILE, TILE + 1)
+      ctx.clip()
+      const row = c.y + (c.ny - c.y) * c.progress
+      this.office.draw(ctx, pal, now, active, 'front', { px, py, row })
+      ctx.restore()
       if (c !== this.owner) drawTag(c)
       if (dots.has(c)) {
         const { px, py } = this.spot(c)
@@ -1828,6 +1850,11 @@ export class WorldEngine {
     } else {
       const pose = stepping ? 'leftStep' : 'left'
       sprite = bake(`${look}:${pose}`, poses[pose], pal, accent, c.dir === 'right')
+    }
+    if (pal.shadow) {
+      ctx.fillStyle = pal.shadow
+      ctx.fillRect(px + 3, py + 14, 10, 2)
+      ctx.fillRect(px + 5, py + 16, 6, 1)
     }
     ctx.drawImage(sprite, px, py)
 

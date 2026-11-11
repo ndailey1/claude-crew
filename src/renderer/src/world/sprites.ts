@@ -2,7 +2,8 @@ import { CEO_ID, GUIDE_ID, type AgentInfo, type LookId } from '../../../shared/t
 import type { Palette } from './palette'
 
 // Legend: . transparent, 0-3 palette shades (light→dark), a accent, A darker accent, s skin,
-// h hair, p pants, g leaf, G dark leaf, w wood, W dark wood
+// S shaded skin, h hair, H lit hair, p pants, P shaded pants, g leaf, G dark leaf, w wood,
+// W dark wood
 type Grid = string[]
 
 // A head is 10 rows: what's worn on top, then the face (or the back of the head). Side views
@@ -13,7 +14,7 @@ interface Head {
   side: Grid
 }
 
-const FACE = ['...3hssssssh3...', '...3s3ssss3s3...', '...3ssssssss3...', '....3ssssss3....']
+const FACE = ['...3hssssssh3...', '...3s3ssss3s3...', '...3SssssssS3...', '....3SssssS3....']
 const NAPE = ['...3hhhhhhhh3...', '...3hhhhhhhh3...', '...3hhhhhhhh3...', '....3hhhhhh3....']
 const PROFILE = ['...3sshhhhhh3...', '...3s3shhhhh3...', '...3sssshhhh3...', '....3sssshh3....']
 // Hair in the accent colour.
@@ -585,27 +586,36 @@ export const lookOf = (agent: { id: string; kind: AgentInfo['kind']; look?: Look
 export type Pose =
   'down' | 'downStep' | 'downStep2' | 'up' | 'upStep' | 'upStep2' | 'left' | 'leftStep'
 
-const BODY_FRONT = ['...3aa3333aa3...', '..3saaaaaaaas3..', '..3saaaaaaaas3..']
-const BODY_BACK = ['...3aaaaaaaa3...', '..3saaaaaaaas3..', '..3saaaaaaaas3..']
-const BODY_SIDE = ['.....3aaaa3.....', '.....3asaa3.....', '.....3asaa3.....']
+const BODY_FRONT = ['...3aa3333aa3...', '..3saaaaaaaas3..', '..3SAAAAAAAAS3..']
+const BODY_BACK = ['...3aaaaaaaa3...', '..3saaaaaaaas3..', '..3SAAAAAAAAS3..']
+const BODY_SIDE = ['.....3aaaa3.....', '.....3asaa3.....', '.....3ASAA3.....']
 
-const LEGS_STAND = ['...33pppppp33...', '....3pp..pp3....', '....333..333....']
-const LEGS_STEP = ['...33pppppp33...', '....333..pp3....', '.........333....']
+const LEGS_STAND = ['...33pppppp33...', '....3pP..pP3....', '....333..333....']
+const LEGS_STEP = ['...33pppppp33...', '....333..pP3....', '.........333....']
 // Only the legs swap sides, so a hat worn to one side stays on that side.
 const LEGS_STEP2 = LEGS_STEP.map((row) => [...row].reverse().join(''))
-const LEGS_SIDE_STAND = ['.....3pppp3.....', '.....3pppp3.....', '.....333333.....']
-const LEGS_SIDE_STEP = ['.....3pppp3.....', '....3pp33pp3....', '....333..333....']
+const LEGS_SIDE_STAND = ['.....3pppp3.....', '.....3ppPP3.....', '.....333333.....']
+const LEGS_SIDE_STEP = ['.....3pppp3.....', '....3pP33pP3....', '....333..333....']
 
-const figure = (head: Head): Record<Pose, Grid> => ({
-  down: [...head.front, ...BODY_FRONT, ...LEGS_STAND],
-  downStep: [...head.front, ...BODY_FRONT, ...LEGS_STEP],
-  downStep2: [...head.front, ...BODY_FRONT, ...LEGS_STEP2],
-  up: [...head.back, ...BODY_BACK, ...LEGS_STAND],
-  upStep: [...head.back, ...BODY_BACK, ...LEGS_STEP],
-  upStep2: [...head.back, ...BODY_BACK, ...LEGS_STEP2],
-  left: [...head.side, ...BODY_SIDE, ...LEGS_SIDE_STAND],
-  leftStep: [...head.side, ...BODY_SIDE, ...LEGS_SIDE_STEP]
-})
+// A glint on the topmost stretch of hair.
+const lit = (rows: Grid): Grid => {
+  const at = rows.findIndex((r) => r.includes('hhhh'))
+  return rows.map((r, i) => (i === at ? r.replace('hhhh', 'hHHh') : r))
+}
+
+const figure = (head: Head): Record<Pose, Grid> => {
+  const [front, back, side] = [lit(head.front), lit(head.back), lit(head.side)]
+  return {
+    down: [...front, ...BODY_FRONT, ...LEGS_STAND],
+    downStep: [...front, ...BODY_FRONT, ...LEGS_STEP],
+    downStep2: [...front, ...BODY_FRONT, ...LEGS_STEP2],
+    up: [...back, ...BODY_BACK, ...LEGS_STAND],
+    upStep: [...back, ...BODY_BACK, ...LEGS_STEP],
+    upStep2: [...back, ...BODY_BACK, ...LEGS_STEP2],
+    left: [...side, ...BODY_SIDE, ...LEGS_SIDE_STAND],
+    leftStep: [...side, ...BODY_SIDE, ...LEGS_SIDE_STEP]
+  }
+}
 
 // Every character pose, by look.
 export const FIGURES = Object.fromEntries(
@@ -645,7 +655,7 @@ export const SPRITES = {
     '30000000000003',
     '30000000000003',
     '30000000000003',
-    '30000000000003',
+    '31111111111113',
     '.333330033333.',
     '......303.....',
     '.......3......'
@@ -766,12 +776,31 @@ export type SpriteName = keyof typeof SPRITES
 function darker(accent: string, pal: Palette): string {
   const i = pal.shades.indexOf(accent)
   if (i >= 0) return pal.shades[Math.min(3, i + 1)]
-  const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-  const [a, b] = [rgb(accent), rgb(pal.shades[3])]
-  return `rgb(${a.map((v, i) => Math.round(v * 0.65 + b[i] * 0.35)).join(',')})`
+  return mix(accent, pal.shades[3], 0.35)
 }
 
-function colorFor(ch: string, pal: Palette, accent: string): string | null {
+function mix(from: string, to: string, t: number): string {
+  const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const [a, b] = [rgb(from), rgb(to)]
+  return `rgb(${a.map((v, i) => Math.round(v * (1 - t) + b[i] * t)).join(',')})`
+}
+
+// A steady number from a string, so a character's skin and hair never change.
+function hash(text: string): number {
+  let h = 7
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0
+  return h
+}
+
+function colorFor(
+  ch: string,
+  pal: Palette,
+  accent: string,
+  skin: string,
+  hair: string
+): string | null {
+  // The four-shade palettes have no spare tones for lit hair or shaded trousers.
+  const soft = pal.shadow !== null
   switch (ch) {
     case '.':
       return null
@@ -785,11 +814,17 @@ function colorFor(ch: string, pal: Palette, accent: string): string | null {
     case 'A':
       return darker(accent, pal)
     case 's':
-      return pal.skin
+      return skin
+    case 'S':
+      return darker(skin, pal)
     case 'h':
-      return pal.hair
+      return hair
+    case 'H':
+      return soft ? mix(hair, pal.shades[0], 0.3) : hair
     case 'p':
       return pal.pants
+    case 'P':
+      return soft ? darker(pal.pants, pal) : pal.pants
     case 'g':
       return pal.leaf
     case 'G':
@@ -821,9 +856,16 @@ export function bake(
   canvas.width = w
   canvas.height = grid.length
   const ctx = canvas.getContext('2d')!
+  // Skin and hair follow from the character's colour, so the tones are spread evenly over a
+  // crew and stay the same in every pose. The CEO, the Owner and Guide keep the first of each.
+  const look = key.split(':')[0]
+  const fixed = look === 'ceo' || look === 'owner' || look === 'guide'
+  const tint = fixed ? 0 : Math.max(0, pal.accents.indexOf(accent))
+  const skin = pal.skins[tint % pal.skins.length]
+  const hair = pal.hairs[fixed ? 0 : (tint + hash(look)) % pal.hairs.length]
   grid.forEach((row, y) => {
     for (let x = 0; x < w; x++) {
-      const color = colorFor(row[x], pal, accent)
+      const color = colorFor(row[x], pal, accent, skin, hair)
       if (!color) continue
       ctx.fillStyle = color
       ctx.fillRect(mirror ? w - 1 - x : x, y, 1, 1)

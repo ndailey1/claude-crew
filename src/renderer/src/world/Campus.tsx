@@ -64,19 +64,32 @@ function draw(
   const rand = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   for (let i = 0; i < (p.w * p.h) / 220; i++)
     fill(Math.floor(rand() * p.w), Math.floor(rand() * p.h), 2, 1, pal.groundDark)
+  for (let i = 0; i < (p.w * p.h) / 400; i++)
+    fill(Math.floor(rand() * p.w), Math.floor(rand() * p.h), 1, 1, pal.groundLight)
+  const shade = (x: number, y: number, w: number, h: number): void => {
+    if (pal.shadow) fill(x, y, w, h, pal.shadow)
+  }
   // A street along the front of each row of lots.
   const top = p.lots[0].y
   for (let r = 0; r < p.rows; r++) {
     const y = top + r * LOT_H + 80
     fill(0, y, p.w, 10, pal.path)
-    fill(0, y, p.w, 1, pal.pathDark)
-    fill(0, y + 9, p.w, 1, pal.pathDark)
+    fill(0, y, p.w, 1, pal.pathEdge)
+    fill(0, y + 9, p.w, 1, pal.pathEdge)
+    // Paving stones in two staggered courses.
+    fill(0, y + 5, p.w, 1, pal.pathDark)
+    for (let sx = 0; sx < p.w; sx += 8) {
+      fill(sx, y + 1, 1, 4, pal.pathDark)
+      fill(sx + 4, y + 6, 1, 3, pal.pathDark)
+    }
   }
   const tree = (x: number, y: number): void => {
+    shade(x + 1, y + 13, 11, 2)
     fill(x + 5, y + 9, 2, 5, pal.woodDark)
     fill(x + 2, y + 1, 8, 9, pal.leafDark)
     fill(x + 1, y + 3, 10, 5, pal.leafDark)
-    fill(x + 3, y + 2, 5, 4, pal.leaf)
+    fill(x + 2, y + 2, 6, 5, pal.leaf)
+    fill(x + 3, y + 2, 3, 2, pal.groundLight)
   }
   p.lots.forEach(({ x, y }, i) => {
     tree(x + 2, y + 58 - (i % 3) * 5)
@@ -98,18 +111,28 @@ function draw(
       fill(x + 47, y + 48, 18, 4, pal.pathDark)
       return
     }
-    fill(x + 18, y + 74, 80, 3, pal.groundDark)
+    // The building's shadow, falling to the right and the front.
+    if (pal.shadow) {
+      shade(x + 96, y + 30, 4, 47)
+      shade(x + 20, y + 74, 76, 3)
+    } else fill(x + 18, y + 74, 80, 3, pal.groundDark)
+    // Boarded walls, each board lit along its top, like the office's front.
     fill(x + 16, y + 26, 80, 48, pal.facade)
+    for (let by = 28; by < 72; by += 4) fill(x + 16, y + by, 80, 1, pal.facadeLight)
     fill(x + 16, y + 26, 80, 2, pal.facadeDark)
     fill(x + 16, y + 72, 80, 2, pal.facadeDark)
     // Each crew's roof has its own colour, so a building is known at a glance.
     fill(x + 12, y + 14, 88, 12, pal.wallTop)
+    fill(x + 12, y + 14, 88, 1, pal.wallTopLight)
+    fill(x + 12, y + 25, 88, 1, pal.wallTopDark)
     fill(x + 13, y + 15, 86, 8, pal.accents[i % pal.accents.length])
-    fill(x + 13, y + 15, 86, 1, pal.facade)
+    fill(x + 13, y + 15, 86, 1, pal.shine ?? pal.facadeLight)
+    shade(x + 13, y + 21, 86, 2)
     // Hedges along the front, either side of the door.
     for (const hx of [18, 30, 68, 80]) {
       fill(x + hx, y + 67, 12, 7, pal.leafDark)
       fill(x + hx + 1, y + 67, 9, 3, pal.leaf)
+      fill(x + hx + 2, y + 67, 3, 1, pal.groundLight)
     }
     // A window per manager (the CEO's, in a crew still being planned); the lit ones are at work,
     // and the light moves along so a busy building looks busy.
@@ -120,9 +143,13 @@ function draw(
       const lit = (k + tick) % windows < Math.min(crew.working, windows)
       fill(wx, wy, 12, 9, pal.facadeDark)
       fill(wx + 1, wy + 1, 10, 7, lit ? pal.screenOn : pal.screenOff)
+      fill(wx + 6, wy + 1, 1, 7, pal.facadeDark)
+      fill(wx + 2, wy + 2, 2, 1, pal.shine ?? pal.facadeLight)
+      fill(wx - 1, wy + 9, 14, 1, pal.facadeLight)
     }
     fill(x + 50, y + 57, 12, 17, pal.woodDark)
     fill(x + 52, y + 59, 8, 15, pal.wood)
+    fill(x + 52, y + 59, 8, 1, pal.woodLight)
     fill(x + 58, y + 66, 1, 2, pal.woodDark)
     // An awning over the door.
     fill(x + 47, y + 54, 18, 3, pal.brand)
