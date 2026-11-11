@@ -166,6 +166,20 @@ export function describe(
         resource(str('resource'), workdir),
         true
       )
+    case 'mcp__crew__add_todo': {
+      const item = firstLine(str('summary'), 120)
+      return said(
+        'list',
+        ['add', 'adding', 'added'],
+        item ? `to the to-do list: ${item}` : 'to the to-do list'
+      )
+    }
+    case 'mcp__crew__read_todos':
+      return said('list', ['read', 'reading', 'read'], 'the to-do list', true)
+    case 'mcp__crew__start_todo':
+      return said('list', ['take up', 'taking up', 'took up'], `to-do item ${str('item')}`)
+    case 'mcp__crew__checklist':
+      return said('list', ['update', 'updating', 'updated'], 'their checklist', true)
     case 'mcp__crew__read_board':
       return said('board', ['check', 'checking', 'checked'], 'the crew board', true)
     case 'mcp__crew__post_update': {

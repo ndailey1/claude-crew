@@ -139,6 +139,7 @@ export type AgentEvent =
   // A few more words of the reply (or of the thinking before it) being written right now. The
   // finished message still arrives whole as a 'log' entry, which replaces what was streamed.
   | { type: 'stream'; text: string; thinking: boolean }
+  | { type: 'checklist'; items: ChecklistItem[] }
   | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
   | { type: 'usage'; usage: AgentUsage }
@@ -343,6 +344,13 @@ export interface ModelOption {
   efforts: Effort[]
 }
 
+// One step of the checklist a teammate keeps for the Owner while it works (see the crew's
+// checklist tool in board.ts).
+export interface ChecklistItem {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
 export interface AgentSnapshot {
   settings: AgentSettings
   agent: AgentInfo
@@ -356,6 +364,8 @@ export interface AgentSnapshot {
   policy: AgentPolicy
   // The message being written right now (renderer only; see the 'stream' event).
   live?: { text: string; thinking: boolean }
+  // The steps of the work in hand, as the teammate last reported them.
+  checklist?: ChecklistItem[]
 }
 
 export interface BriefingUpdate {
@@ -435,6 +445,7 @@ export interface CrewSnapshot {
   project: ProjectState | null
   hiring: HiringState
   schedules: Schedule[]
+  todos: Todo[]
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----
@@ -496,6 +507,7 @@ export type CrewEvent =
   | { type: 'project'; project: ProjectState | null }
   | { type: 'hiring'; hiring: HiringState }
   | { type: 'schedules'; schedules: Schedule[] }
+  | { type: 'todos'; todos: Todo[] }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }
@@ -625,6 +637,28 @@ export interface AwayState {
   // Collected while away; becomes the digest when away mode is turned off.
   items: AwayItem[]
   digest: AwayDigest | null
+}
+
+// Something to do later, kept for the Owner and the CEO: an idea the Owner sent to the list, or a
+// fix or improvement a teammate suggested. The crew's queue shows `summary`; the full entry
+// (`details`) is on its manager's own list.
+export interface Todo {
+  // A short number, so the Owner and the CEO can say "item 12".
+  id: string
+  summary: string
+  details: string
+  // The manager whose list it is on; null until the CEO routes it.
+  agentId: string | null
+  // The teammate who suggested it; null when the Owner added it.
+  byId: string | null
+  byName: string
+  // 'waiting' starts by itself once the team is free; 'doing' has gone to the CEO to hand out.
+  status: 'open' | 'waiting' | 'doing' | 'done'
+  createdAt: number
+  doneAt: number | null
+  // The CEO's request that is carrying it out, and how many handed-out tasks of it finished.
+  request?: string
+  finished?: number
 }
 
 // A request the app sends a teammate by itself, again and again (see shared/schedule.ts).

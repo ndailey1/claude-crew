@@ -105,7 +105,8 @@ import {
   type ProjectState,
   type PermissionDecision,
   type RateLimit,
-  type TeamId
+  type TeamId,
+  type Todo
 } from '../shared/types'
 
 // Approval rules, caps and standing hand-offs live next to the settings in crew.json, but are
@@ -119,6 +120,10 @@ type StoredPast = PastConversation &
   }
 const MAX_PAST = 30
 const MAX_SCHEDULES = 20
+const MAX_TODOS = 200
+// A to-do item's line in the crew's queue.
+const TODO_SUMMARY = 90
+const TODO_START_DELAY_MS = 2000
 
 // What a crew needs from the app that runs every crew side by side (see fleet.ts).
 export interface CrewHost {
@@ -146,6 +151,8 @@ interface Runtime {
   hiring: HiringState
   // Requests the app sends by itself, again and again (see runSchedules).
   schedules: Schedule[]
+  // The to-do queue (see addTodo).
+  todos: Todo[]
 }
 
 const emptyRuntime = (): Runtime => ({
@@ -156,7 +163,8 @@ const emptyRuntime = (): Runtime => ({
   autoBriefing: true,
   project: null,
   hiring: emptyHiring(),
-  schedules: []
+  schedules: [],
+  todos: []
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -527,6 +535,11 @@ export class Crew {
       this.emit,
       {
         log: (id, text) => this.sessions.get(id)?.notice(text),
+        checklist: (id, steps) => this.sessions.get(id)?.setChecklist(steps),
+        addTodo: (from, summary, details, manager) =>
+          this.suggestTodo(from, summary, details, manager),
+        todoReport: () => this.todoReport(),
+        startTodo: (from, id) => this.takeTodo(from, id),
         wake: (id, task, queue) => {
           const s = this.sessions.get(id)
           if (!s || (!queue && (s.busy || s.paused))) return false
@@ -859,8 +872,225 @@ export class Crew {
       autoBriefing: this.runtime.autoBriefing,
       project: this.runtime.project,
       hiring: this.runtime.hiring,
-      schedules: this.runtime.schedules
+      schedules: this.runtime.schedules,
+      todos: this.runtime.todos
     }
+  }
+
+  // ---- To-do: things to do later, for the Owner and the CEO to keep track of ----
+  // Each item is on a manager's own list with its full details; the crew's queue shows a one-line
+  // summary of each. The CEO is the top of the chain: an item is carried out by sending it to
+  // the CEO, which hands it to its manager (or picks one for an item nobody has yet).
+
+  // The Owner sends something to the list from a teammate's Comms (what they typed, or
+  // something the teammate said). From a manager's Comms it goes on that manager's list.
+  addOwnerTodo(text: string, agentId: string | null): string {
+    const details = String(text ?? '')
+      .trim()
+      .slice(0, 6000)
+    if (!details) throw new Error('Say what there is to do')
+    const owner = this.managers().find((a) => a.id === agentId)
+    const brief = firstLine(details, TODO_SUMMARY)
+    const id = this.addTodo(brief, details, owner?.id ?? null, null, 'You')
+    // A long entry gets a proper one-line summary from the CEO, in place of its first words.
+    if (details.length > TODO_SUMMARY || details.includes('\n'))
+      void this.ceoSays(
+        'Sum this to-do item up in one plain line of at most 12 words, for a list. Reply with ' +
+          `that line only, no quotes.\n\n${clip(details, 3000)}`
+      )
+        .then((line) => {
+          const summary = firstLine(line ?? '', TODO_SUMMARY)
+          if (summary)
+            this.setTodos(this.runtime.todos.map((t) => (t.id === id ? { ...t, summary } : t)))
+        })
+        .catch(() => undefined)
+    return id
+  }
+
+  private addTodo(
+    summary: string,
+    details: string,
+    agentId: string | null,
+    byId: string | null,
+    byName: string
+  ): string {
+    const id = String(this.runtime.todos.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1)
+    const todo: Todo = {
+      id,
+      summary: firstLine(summary, TODO_SUMMARY) || firstLine(details, TODO_SUMMARY),
+      details,
+      agentId,
+      byId,
+      byName,
+      status: 'open',
+      createdAt: Date.now(),
+      doneAt: null
+    }
+    // Past the limit, the oldest finished items make room.
+    const all = [...this.runtime.todos, todo]
+    const extra = all.length - MAX_TODOS
+    const old = extra > 0 ? all.filter((t) => t.status === 'done').slice(0, extra) : []
+    this.setTodos(all.filter((t) => !old.includes(t)))
+    return id
+  }
+
+  // 'now' sends the item to the CEO at once; 'free' waits until its manager (or, for an item
+  // nobody has yet, the whole crew) has nothing running or queued.
+  startTodo(id: string, when: 'now' | 'free'): void {
+    const todo = this.runtime.todos.find((t) => t.id === id)
+    if (!todo) throw new Error('That item is gone')
+    if (todo.status === 'doing') throw new Error('That item is already under way')
+    if (when === 'free' && !this.freeFor(todo)) return this.patchTodo(id, { status: 'waiting' })
+    this.sendTodo(todo)
+  }
+
+  // Done, or back to open (which also takes a waiting item out of the line).
+  setTodo(id: string, status: 'open' | 'done'): void {
+    if (!this.runtime.todos.some((t) => t.id === id)) throw new Error('That item is gone')
+    this.patchTodo(id, {
+      status,
+      doneAt: status === 'done' ? Date.now() : null,
+      request: undefined,
+      finished: undefined
+    })
+  }
+
+  removeTodo(id: string): void {
+    this.setTodos(this.runtime.todos.filter((t) => t.id !== id))
+  }
+
+  // Waiting items whose manager is free now start, one per manager at a time. Called when a
+  // task ends and with the schedules' minute tick.
+  startWaitingTodos(): void {
+    if (this.frozen) return
+    for (const todo of this.runtime.todos)
+      if (todo.status === 'waiting' && this.freeFor(todo)) this.sendTodo(todo)
+  }
+
+  // Nothing running or queued for the item's manager, and no other item of theirs under way.
+  // An item nobody has yet waits for the whole crew.
+  private freeFor(todo: Todo): boolean {
+    const idle = (a: StoredAgent): boolean => {
+      const s = this.session(a.id).snapshot().agent
+      return !s.running && !s.queued
+    }
+    const busyWith = (agentId: string | null): boolean =>
+      this.runtime.todos.some(
+        (t) =>
+          t.id !== todo.id &&
+          t.status === 'doing' &&
+          (!agentId || !t.agentId || t.agentId === agentId)
+      )
+    const owner = this.managers().find((a) => a.id === todo.agentId)
+    return owner
+      ? idle(owner) && !busyWith(owner.id)
+      : this.managers().every(idle) && !busyWith(null)
+  }
+
+  // To the CEO, as a request of the Owner's: it hands the item to its manager and reports back.
+  private sendTodo(todo: Todo): void {
+    const owner = this.managers().find((a) => a.id === todo.agentId)
+    const request = randomUUID()
+    this.patchTodo(todo.id, { status: 'doing', request, finished: 0, agentId: owner?.id ?? null })
+    this.session(CEO_ID).enqueue({
+      prompt:
+        `Start this item from the to-do list (item ${todo.id}): "${todo.summary}"\n\n` +
+        `${todo.details}\n\n` +
+        (owner
+          ? `It is ${owner.name}'s item: hand it to them with delegate, passing the details on in full.`
+          : 'Nobody has it yet: pick the manager whose role fits it best and hand it to them ' +
+            'with delegate, passing the details on in full.'),
+      effort: 'low',
+      source: 'owner',
+      from: 'To-do',
+      request,
+      display: `To-do item ${todo.id}: ${todo.summary}`
+    })
+  }
+
+  // The work the CEO handed out for an item: a finished task counts towards it, and once every
+  // one is in, the item is done. A failed one puts the item back for the Owner to look at.
+  private todoTaskEnded(request: string | undefined, ok: boolean): void {
+    const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
+    if (!todo || !request) return
+    if (!ok) return this.patchTodo(todo.id, { status: 'open', request: undefined })
+    const finished = (todo.finished ?? 0) + 1
+    if (finished >= this.board.delegated(request).length)
+      this.patchTodo(todo.id, { status: 'done', doneAt: Date.now(), finished })
+    else this.patchTodo(todo.id, { finished })
+  }
+
+  // The crew tools' add_todo: a manager's suggestion goes on its own list; the CEO may name
+  // whose list an item belongs on.
+  private suggestTodo(
+    from: BoardAgent,
+    summary: string,
+    details: string,
+    manager?: string
+  ): string {
+    if (!summary.trim() && !details.trim()) return 'Not added: say what there is to do.'
+    const key = (manager ?? '').trim().toLowerCase().replace(/^the /, '')
+    const named = key
+      ? this.managers().find((a) => a.name.toLowerCase() === key || a.id === key)
+      : undefined
+    if (key && !named)
+      return `Not added: no manager named "${manager}". Managers: ${this.managers()
+        .map((a) => a.name)
+        .join(', ')}.`
+    const owner = from.ceo ? (named?.id ?? null) : from.id
+    const id = this.addTodo(
+      summary,
+      (details.trim() || summary.trim()).slice(0, 6000),
+      owner,
+      from.id,
+      from.name
+    )
+    return (
+      `Added to the to-do list as item ${id}. The Owner decides when it is done; ` +
+      "don't start on it yourself."
+    )
+  }
+
+  // The crew tools' read_todos: the queue as the CEO reads it.
+  private todoReport(): string {
+    const open = this.runtime.todos.filter((t) => t.status !== 'done')
+    if (!open.length) return 'The to-do list is empty.'
+    const name = (id: string | null): string =>
+      this.agents.find((a) => a.id === id)?.name ?? 'nobody yet (you route it)'
+    return open
+      .map(
+        (t) =>
+          `Item ${t.id} [${t.status}] ${t.summary}: for ${name(t.agentId)}, ` +
+          `${t.byId ? `suggested by ${t.byName}` : 'from the Owner'}\n  ${clip(t.details, 400)}`
+      )
+      .join('\n')
+  }
+
+  // The crew tools' start_todo: the CEO takes an item up because the Owner asked it to in chat.
+  private takeTodo(from: BoardAgent, id: string): string {
+    const todo = this.runtime.todos.find((t) => t.id === String(id).replace(/\D/g, ''))
+    if (!todo) return `No item ${id} on the to-do list (see read_todos).`
+    if (todo.status === 'doing') return `Item ${todo.id} is already under way.`
+    const running = this.session(from.id).runningTask
+    if (running && !running.request) running.request = randomUUID()
+    const owner = this.managers().find((a) => a.id === todo.agentId)
+    this.patchTodo(todo.id, { status: 'doing', request: running?.request, finished: 0 })
+    return (
+      `Item ${todo.id} is yours to hand out now: "${todo.summary}"\n${todo.details}\n` +
+      (owner
+        ? `It is ${owner.name}'s item: delegate it to them, passing the details on in full.`
+        : 'Nobody has it yet: delegate it to the manager whose role fits best.')
+    )
+  }
+
+  private patchTodo(id: string, patch: Partial<Todo>): void {
+    this.setTodos(this.runtime.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+  }
+
+  private setTodos(todos: Todo[]): void {
+    this.runtime = { ...this.runtime, todos }
+    this.saveRuntime()
+    this.emit({ type: 'todos', todos })
   }
 
   // ---- Schedules: requests sent by themselves, again and again ----
@@ -915,6 +1145,7 @@ export class Crew {
   async runSchedules(now = Date.now()): Promise<void> {
     if (this.frozen) return
     for (const s of this.runtime.schedules) if (isDue(s, now)) await this.runSchedule(s.id, now)
+    this.startWaitingTodos()
   }
 
   private async runSchedule(id: string, now: number): Promise<void> {
@@ -1155,6 +1386,9 @@ export class Crew {
         "the Owner's. Report to the Owner instead, and let them decide what's next."
       )
     this.board.recordDelegation(request, target.id, task)
+    // An item nobody had yet is now on the list of whoever the CEO gave it to.
+    const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
+    if (todo && !todo.agentId) this.patchTodo(todo.id, { agentId: target.id })
     const prompt = [task, context && `Context from the CEO: ${context}`]
       .filter(Boolean)
       .join('\n\n')
@@ -1438,8 +1672,20 @@ export class Crew {
     const source = this.agents.find((a) => a.id === id)
     // Guide's answers are for the Owner alone: no hand-offs, away digest or CEO report.
     if (!source || isGuide(source)) return
+    // The CEO finished with a to-do item without handing any of it out (it asked the Owner
+    // something, say): the item is open again rather than under way for ever.
+    if (isCeo(source)) {
+      const todo = this.runtime.todos.find(
+        (t) => t.request === task.request && t.status === 'doing'
+      )
+      if (todo && task.request && !this.board.delegated(task.request).length)
+        this.patchTodo(todo.id, { status: 'open', request: undefined })
+    }
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed, dropped)
+    if (task.source === 'delegated') this.todoTaskEnded(task.request, outcome.ok)
+    // Once this task is really over, anything waiting for a free team can start.
+    setTimeout(() => this.startWaitingTodos(), TODO_START_DELAY_MS)
   }
 
   // Queues the hand-offs that follow a finished task (and the away-mode record of it);
@@ -2152,6 +2398,9 @@ export class Crew {
     this.agents = this.agents.filter((a) => a.id !== id)
     if (this.runtime.schedules.some((s) => s.agentId === id))
       this.setSchedules(this.runtime.schedules.filter((s) => s.agentId !== id))
+    // Their to-do items stay, for the CEO to route to someone else.
+    if (this.runtime.todos.some((t) => t.agentId === id))
+      this.setTodos(this.runtime.todos.map((t) => (t.agentId === id ? { ...t, agentId: null } : t)))
     if (markRemoved(this.runtime.hiring, id)) this.saveHiring()
     for (const a of this.agents)
       if (a.handoffs?.some((h) => h.to === id)) {
@@ -2370,7 +2619,8 @@ export class Crew {
         autoBriefing: stored.autoBriefing !== false,
         project: storedProject(stored.project),
         hiring: cleanHiring(stored.hiring),
-        schedules: Array.isArray(stored.schedules) ? stored.schedules : []
+        schedules: Array.isArray(stored.schedules) ? stored.schedules : [],
+        todos: Array.isArray(stored.todos) ? stored.todos : []
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".

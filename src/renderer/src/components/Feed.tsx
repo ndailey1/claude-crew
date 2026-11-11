@@ -96,6 +96,8 @@ interface Props {
   queued?: number
   // The message being written right now.
   live?: AgentSnapshot['live']
+  // Puts something the teammate said on the to-do list (a "+ To-do" on each message).
+  onTodo?: (text: string) => void
 }
 
 export function Feed({
@@ -105,7 +107,8 @@ export function Feed({
   details,
   empty,
   queued = 0,
-  live
+  live,
+  onTodo
 }: Props): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
@@ -129,8 +132,8 @@ export function Feed({
 
   // Kept between the many re-renders of a message being streamed.
   const entries = useMemo(
-    () => renderEntries(log, results, name, workdir, details),
-    [log, results, name, workdir, details]
+    () => renderEntries(log, results, name, workdir, details, onTodo),
+    [log, results, name, workdir, details, onTodo]
   )
 
   if (log.length === 0) {
@@ -177,7 +180,8 @@ function renderEntries(
   results: Map<string, ToolResult>,
   name: string,
   workdir: string,
-  details: boolean
+  details: boolean,
+  onTodo?: (text: string) => void
 ): React.ReactNode {
   return log.map((e, i) => {
     switch (e.kind) {
@@ -197,6 +201,16 @@ function renderEntries(
           <div key={i} className="entry text">
             <div className="entry-meta">
               {name} · {time(e.ts)}
+              {onTodo && (
+                <button
+                  type="button"
+                  className="link entry-todo"
+                  onClick={() => onTodo(e.text)}
+                  title="Keep this for later on the to-do list"
+                >
+                  + To-do
+                </button>
+              )}
             </div>
             <div className="prose">
               <Markdown remarkPlugins={[remarkGfm]}>{e.text}</Markdown>

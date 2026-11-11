@@ -8,6 +8,7 @@ import type {
   BoardClaim,
   BoardConflict,
   BoardState,
+  ChecklistItem,
   CrewEvent,
   HireSpec,
   ProjectPlan
@@ -20,6 +21,8 @@ const MAX_POSTS = 50
 const MAX_CONFLICTS = 30
 // Caps agent-to-agent chatter so two agents can't burn plan usage messaging each other.
 const MAX_DMS_PER_TASK = 3
+// Caps how many to-do items one task can add, so the Owner's list isn't flooded.
+const MAX_TODOS_PER_TASK = 3
 const MAX_DM_CHARS = 1000
 // Notes waiting for an agent (the CEO collects one per direct request); older ones are dropped.
 const MAX_NOTES = 20
@@ -65,6 +68,13 @@ export interface WakeTask {
 export interface BoardHooks {
   // Adds a line to an agent's feed.
   log(agentId: string, text: string): void
+  // A manager's steps for the work in hand, for the Owner to follow.
+  checklist(agentId: string, steps: ChecklistItem[]): void
+  // The to-do list (see Crew): add an item, read the queue, and the CEO taking one up. Each
+  // returns what its tool answers.
+  addTodo(from: BoardAgent, summary: string, details: string, manager?: string): string
+  todoReport(): string
+  startTodo(from: BoardAgent, id: string): string
   // Starts a task if the agent is idle; false if it is busy. With `queue`, a busy agent (or a
   // paused queue) gets the task queued instead, so it is never lost; false only for an agent
   // that is gone.
@@ -167,6 +177,8 @@ export class Board {
   // Per request of the Owner's: "<manager id>\n<task>" for each task the CEO handed out.
   private delegations = new Map<string, string[]>()
   private sent = new Map<string, number>()
+  // To-do items each agent added during its current task (see MAX_TODOS_PER_TASK).
+  private suggested = new Map<string, number>()
   // Agents whose current task was started by a direct message or a report.
   private wokenTask = new Set<string>()
   // Per agent: the files git showed as changed at the last sync, to spot what a command changed.
@@ -234,7 +246,9 @@ export class Board {
                 'delegate hands a task to one of them (they start at once if idle, else it queues); ' +
                 'read_board shows what the crew has posted, claimed and edited; post_update notes ' +
                 `what you set in motion; message_agent sends a short note (at most ${MAX_DMS_PER_TASK} ` +
-                'per task). Managers: ' +
+                'per task). The to-do list holds work for later: read_todos shows it, add_todo notes ' +
+                'something the Owner wants kept for later, and start_todo takes an item up when the ' +
+                'Owner asks you to start it (then delegate it). Managers: ' +
                 `${
                   this.agents()
                     .filter((a) => a.id !== id)
@@ -248,6 +262,11 @@ export class Board {
                 'with the crew tools: claim a resource before you change it (a file path, directory or ' +
                 'glob, "branch:<name>" or "pr:<number>"), release it when you are done, post_update ' +
                 'when you start or finish a piece of work, and read_board for the latest picture. The ' +
+                'Owner follows your progress on a checklist, so unless the task is a single quick ' +
+                'action, begin by calling checklist with your steps, and call it again with the ' +
+                'whole list each time a step starts or is done, ending with every step completed. A ' +
+                'fix or improvement you notice outside the task in hand goes on the to-do list with ' +
+                `add_todo (at most ${MAX_TODOS_PER_TASK} per task) instead of being done unasked. The ` +
                 "app also warns you when your edits overlap someone else's; coordinate before you " +
                 'change anything another agent holds. To ask or tell another agent something directly, ' +
                 `use message_agent (at most ${MAX_DMS_PER_TASK} per task, keep it short). Crew: ` +
@@ -262,6 +281,7 @@ export class Board {
       drainNotes: () => this.drain(id),
       beginTask: (woken) => {
         this.sent.delete(id)
+        this.suggested.delete(id)
         if (woken) this.wokenTask.add(id)
         else this.wokenTask.delete(id)
       },
@@ -331,6 +351,18 @@ export class Board {
         async ({ plan, managers }) => text(this.hooks.proposeTeam({ summary: plan, managers }))
       ),
       tool(
+        'read_todos',
+        "Read the crew's to-do list: every open item with its number, whose list it is on, who suggested it and its details.",
+        {},
+        async () => text(this.hooks.todoReport())
+      ),
+      tool(
+        'start_todo',
+        'Take up a to-do item because the Owner asked you to: it is marked as under way and you get its details and whose it is, to hand out with delegate. The app marks it done when that work is reported back.',
+        { item: z.string().describe('The item number, from read_todos') },
+        async ({ item }) => text(this.hooks.startTodo(me(), item))
+      ),
+      tool(
         'hire',
         "Hire a new manager, or answer a manager's request_hire. Hiring is off unless the Owner turned it on, and the number of hires is limited. Approve only when the work is ongoing or no existing manager (see list_crew) could do it; decline when someone free could. Pass the request id from the note you were given; leave it out to hire on your own, and then give name, role, team and purpose. After approving, hand the new manager a first task with delegate.",
         {
@@ -356,6 +388,24 @@ export class Board {
       )
     ]
     const claimTools = [
+      tool(
+        'checklist',
+        'Show the Owner the steps of the work in hand and how far you are. Pass the whole list every time: all steps when you start, then again whenever a step starts (in_progress) or is done (completed). Use it for any task that is more than a single quick action.',
+        {
+          steps: z
+            .array(
+              z.object({
+                text: z.string().describe('The step, in a few plain words'),
+                status: z.enum(['pending', 'in_progress', 'completed'])
+              })
+            )
+            .describe('Every step, in order')
+        },
+        async ({ steps }) => {
+          this.hooks.checklist(me().id, steps)
+          return text('Shown to the Owner.')
+        }
+      ),
       tool(
         'claim',
         'Claim a resource so other agents know you are changing it: a file path, directory or glob (e.g. "src/main/**"), "branch:<name>" or "pr:<number>". Warns you if someone else holds or recently edited it.',
@@ -405,11 +455,45 @@ export class Board {
         }
       )
     ]
+    const addTodo = tool(
+      'add_todo',
+      me().ceo
+        ? "Put something on the crew's to-do list for later, when the Owner asks you to note it rather than do it now. Name the manager whose list it belongs on, or leave that out to route it when it is started."
+        : `Put a fix or improvement you noticed on the to-do list instead of doing it, when it is outside the task in hand. It goes on your own list with its details, and the Owner and the CEO see the summary. At most ${MAX_TODOS_PER_TASK} per task.`,
+      {
+        summary: z.string().describe('One plain line, 12 words at most'),
+        details: z
+          .string()
+          .describe(
+            'What to do and why, with the files or places involved: enough to act on later'
+          ),
+        ...(me().ceo && {
+          manager: z.string().optional().describe('The manager whose list it goes on, by name')
+        })
+      },
+      async (input) => {
+        const agent = me()
+        const added = this.suggested.get(agent.id) ?? 0
+        if (added >= MAX_TODOS_PER_TASK)
+          return text(
+            `Not added: you already put ${MAX_TODOS_PER_TASK} items on the list this task. Mention anything else in your reply instead.`
+          )
+        const answer = this.hooks.addTodo(
+          agent,
+          input.summary,
+          input.details,
+          (input as { manager?: string }).manager
+        )
+        if (answer.startsWith('Added')) this.suggested.set(agent.id, added + 1)
+        return text(answer)
+      }
+    )
     return createSdkMcpServer({
       name: 'crew',
       alwaysLoad: true,
       tools: [
         ...(me().ceo ? ceoTools : claimTools),
+        addTodo,
         tool(
           'post_update',
           'Post a short status update to the shared crew board: what you are doing or just finished, with the files, branch or PR involved.',
