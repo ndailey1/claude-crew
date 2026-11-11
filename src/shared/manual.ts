@@ -71,7 +71,7 @@ export const MANUAL: ManualSection[] = [
     title: 'Approvals: Allow, Always allow, Deny',
     text:
       'Before a teammate changes a file, runs a command or uses the web, it asks the Owner. ' +
-      'Its character walks over to you on the map, a card appears in its Comms, and the ' +
+      'Its character shows a "!" on the map (and walks over to you if it waits a while), a card appears in its Comms, and the ' +
       'approvals chip at the top counts what is waiting (click the chip to answer everything ' +
       'in one place). The CEO adds a line saying what the request is for. Allow means yes, ' +
       'just this once. Always allow means yes, and do not ask again for the same kind of thing: ' +
@@ -199,14 +199,16 @@ export const MANUAL: ManualSection[] = [
     text:
       'The map shows the office: each manager has a room, the CEO has the CEO office, there is ' +
       'a Lobby (where Guide sits at the front desk), a Briefing room and a hangout. Teammates ' +
-      'walk to their desks when they work and come to find you when they need your OK. A ' +
+      'walk to their desks when they work. When they need your OK they ask from where they ' +
+      'are, with a "!" over them, and only walk over to find you if it waits more than a ' +
+      '45 seconds (and then not again for ten minutes). A ' +
       'teammate working through a checklist has a small bar over their head showing how far ' +
-      'along they are; a finished task throws confetti over them and a failed one a puff of ' +
-      'smoke. The map also follows the day: it darkens in the evening and at night by your ' +
-      "computer's clock. And it has weather that follows your Claude plan: clear normally, " +
+      'along they are; a finished task shows a check mark over them and a failed one a puff of ' +
+      'smoke. The map is always in daylight, and it has weather that follows your Claude ' +
+      'plan: clear normally, ' +
       'cloudy when the allowance is nearly used up, and raining when it is used up and the ' +
-      'crew is waiting for it to reset. Settings (the sliders icon) has a Day, night and ' +
-      'weather switch to turn that off. Buttons ' +
+      'crew is waiting for it to reset. Settings (the sliders icon) has a Weather on the map ' +
+      'switch to turn that off. Buttons ' +
       'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +

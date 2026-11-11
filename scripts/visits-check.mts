@@ -166,7 +166,7 @@ await app.evaluate(
 )
 check('the CEO walks over when the app says so', await talking('ceo', ops.id))
 
-// ---- An approval during a visit wins: YES/NO on the map, the asker heads for the Owner ----
+// ---- An approval during a visit wins: YES/NO on the map, the asker asks with a "!" ----
 console.log('\n# An approval during a visit')
 await until(async () => (await seen('ceo'))?.kind !== 'visit', 20_000)
 await visit(ops.id, 'ceo', 'report')
@@ -197,13 +197,58 @@ await app.evaluate(
 )
 check(
   'the asker drops the visit for the approval',
-  await until(async () => (await seen(ops.id))?.kind === 'approval', 5000)
+  await until(async () => (await seen(ops.id))?.kind === 'ask', 5000)
 )
 check(
   'the request shows YES/NO on the map',
   await until(async () => (await text('.cam-screen .gb-menu')) === 'YESNO', 5000)
 )
 await shot('approval')
+// It only walks over to the Owner once the approval has waited a while (here: made to look
+// 50s old), and then not again for ten minutes.
+const age = (id: string, ms: number): Promise<void> =>
+  page.evaluate(
+    ([id, ms]) => {
+      const w = (
+        window as unknown as { __crewWorld: { chars: Map<string, { statusSince: number }> } }
+      ).__crewWorld
+      w.chars.get(id as string)!.statusSince = performance.now() - (ms as number)
+    },
+    [id, ms] as const
+  )
+check('right away it asks with a "!" where it is', (await seen(ops.id))?.emote === '!')
+await age(ops.id, 50_000)
+check(
+  'an approval left waiting brings it over to the Owner',
+  await until(async () => (await seen(ops.id))?.kind === 'approval', 5000)
+)
+const as = (status: string, tool?: { name: string; summary: string }): Promise<void> =>
+  app.evaluate(
+    ({ BrowserWindow }, [agent, status, tool]) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('crew:event', {
+        type: 'agent',
+        agentId: agent.id,
+        agent: { ...agent, status, tool: tool ?? null }
+      }),
+    [ops, status, tool] as const
+  )
+const write = { name: 'Write', summary: 'notes.md' }
+// Another one straight after: it is still by the Owner, so it stays there.
+await as('thinking')
+await as('waiting_approval', write)
+await page.waitForTimeout(1000)
+check(
+  'a second approval straight after: it stays by the Owner',
+  (await seen(ops.id))?.kind === 'approval'
+)
+// Back at work, then another within ten minutes: it asks from where it is, even when it waits.
+await as('running_tool', { name: 'Bash', summary: 'npm test' })
+await until(async () => (await seen(ops.id))?.kind === 'tool', 5000)
+await as('waiting_approval', write)
+await until(async () => (await seen(ops.id))?.kind === 'ask', 5000)
+await age(ops.id, 50_000)
+await page.waitForTimeout(1500)
+check('one soon after, back at work: it stays put and asks', (await seen(ops.id))?.kind === 'ask')
 await app.evaluate(({ BrowserWindow }, agent) => {
   const wc = BrowserWindow.getAllWindows()[0].webContents
   wc.send('crew:event', { type: 'agent', agentId: agent.id, agent })

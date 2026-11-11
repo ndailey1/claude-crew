@@ -87,7 +87,13 @@ export function BoardPanel({
           return (
             <div key={agent.id} className="briefing-update done">
               <div className="briefing-who">
-                <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={28} />
+                <Avatar
+                  accent={agent.accent}
+                  look={lookOf(agent)}
+                  palette={palette}
+                  skin={agent.skin}
+                  size={28}
+                />
                 <span className="crew-name">{agent.name}</span>
                 {branch && <span className="briefing-status mono">{branch}</span>}
               </div>

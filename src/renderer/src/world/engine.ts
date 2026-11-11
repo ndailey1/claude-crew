@@ -8,7 +8,7 @@ import {
   type VisitReason
 } from '../../../shared/types'
 import { PALETTES, type Palette } from './palette'
-import { darkness, type Weather } from './ambience'
+import type { Weather } from './ambience'
 import { drawText, textWidth } from './font'
 import { bake, EMOTES, FIGURES, lookOf, SPRITES, type Emote } from './sprites'
 import {
@@ -28,6 +28,8 @@ export type ActionKind =
   | 'idle'
   | 'think'
   | 'tool'
+  // Waiting for the Owner's approval: 'ask' where they are, 'approval' walked over to the Owner.
+  | 'ask'
   | 'approval'
   | 'done'
   | 'failed'
@@ -67,7 +69,7 @@ export interface Thing {
   game: GameId | null
 }
 
-// A bit of confetti or smoke over a teammate, in world pixels and pixels per second.
+// A bit of smoke over a teammate, in world pixels and pixels per second.
 interface Particle {
   x: number
   y: number
@@ -134,6 +136,8 @@ interface Character {
   visits: Visit[]
   // Tiles per second for the current trip, picked when the trip starts.
   speed: number
+  // When they last walked over to the Owner for an approval.
+  walkedForApproval: number
   // Offsets the working bob so a room full of people doesn't bob in unison.
   phase: number
 }
@@ -185,11 +189,17 @@ const HALL_DIM = 0.12
 const BOB_MS = 300
 const MIN_LABEL_CSS = 60
 const BUSY_STATUS = ['running_tool', 'thinking', 'waiting_approval']
+// Someone waiting for an approval asks from where they are, with a "!". Only when it has waited
+// this long do they walk over to the Owner, and then not again for a while, so nobody runs
+// back and forth for every approval.
+const APPROVAL_WALK_AFTER_MS = 45_000
+const APPROVAL_WALK_EVERY_MS = 10 * 60_000
 // Frame interval when nothing is moving; the furniture animations still tick at this rate.
 const CALM_FRAME_MS = 50
 const BUILD_PANEL_CSS = 270
 const GAMES: GameId[] = ['pong', 'tetris', 'asteroids', 'pool']
 const URGENT: ActionKind[] = [
+  'ask',
   'approval',
   'done',
   'failed',
@@ -286,8 +296,7 @@ export class WorldEngine {
   private settled = false
   private wakeUntil = 0
   private particles: Particle[] = []
-  private ambience: { hour: number; weather: Weather; on: boolean } = {
-    hour: 12,
+  private ambience: { weather: Weather; on: boolean } = {
     weather: 'clear',
     on: true
   }
@@ -365,33 +374,21 @@ export class WorldEngine {
     return true
   }
 
-  // The hour of the day and the weather to draw over the office (see ambience.ts); `on` false
-  // leaves the map as it is at noon on a clear day.
-  setAmbience(hour: number, weather: Weather, on = true): void {
-    this.ambience = { hour, weather, on }
+  // The weather to draw over the office (see ambience.ts); `on` false leaves the map clear. The
+  // map is always in daylight.
+  setAmbience(weather: Weather, on = true): void {
+    this.ambience = { weather, on }
     this.wake()
   }
 
-  // Night as a blue wash and dusk or dawn as a warm one; clouds as slow shadows and rain as
-  // streaks, both over a grey cast. Drawn over the office and under its labels. Building the
-  // office is done in plain daylight.
+  // Clouds as slow shadows and rain as streaks, both over a grey cast. Drawn over the office and
+  // under its labels. Building the office is done without them.
   private drawAmbience(now: number): void {
-    const { hour, weather, on } = this.ambience
+    const { weather, on } = this.ambience
     if (!on || this.mode.mode === 'build') return
     const v = this.view
     const w = v.canvas.width
     const h = v.canvas.height
-    const dark = darkness(hour)
-    if (dark > 0) {
-      v.fillStyle = `rgba(14, 20, 62, ${0.36 * dark})`
-      v.fillRect(0, 0, w, h)
-      // Strongest halfway between day and night.
-      const glow = 1 - Math.abs(2 * dark - 1)
-      if (dark < 1 && glow > 0) {
-        v.fillStyle = `rgba(255, 138, 60, ${0.1 * glow})`
-        v.fillRect(0, 0, w, h)
-      }
-    }
     if (weather === 'clear') return
     v.fillStyle = `rgba(52, 62, 84, ${weather === 'rain' ? 0.2 : 0.12})`
     v.fillRect(0, 0, w, h)
@@ -425,25 +422,21 @@ export class WorldEngine {
     this.wake()
   }
 
-  // A burst over a teammate: confetti for a task finished, smoke for one that failed. Left out
-  // for anyone who asked their computer for less motion.
-  private burst(c: Character, kind: 'confetti' | 'smoke', now: number): void {
+  // A puff of smoke over a teammate whose task failed. Left out for anyone who asked their
+  // computer for less motion.
+  private smoke(c: Character, now: number): void {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const pal = this.palette
     const { px, py } = this.position(c, now)
-    const colors =
-      kind === 'confetti'
-        ? [...pal.accents, pal.brand, pal.led, pal.screenOn]
-        : [pal.metal, pal.wallDark, pal.facadeDark]
-    const count = kind === 'confetti' ? 32 : 9
-    for (let i = 0; i < count; i++) {
+    const colors = [pal.metal, pal.wallDark, pal.facadeDark]
+    for (let i = 0; i < 9; i++) {
       const side = Math.random() * 2 - 1
       this.particles.push({
         x: px + 8 + side * 3,
-        y: py + (kind === 'confetti' ? 2 : 0),
-        vx: side * (kind === 'confetti' ? 42 : 7),
-        vy: kind === 'confetti' ? -(34 + Math.random() * 44) : -(8 + Math.random() * 12),
-        gravity: kind === 'confetti' ? 130 : 0,
+        y: py,
+        vx: side * 7,
+        vy: -(8 + Math.random() * 12),
+        gravity: 0,
         color: colors[i % colors.length],
         born: now,
         life: 1300 + Math.random() * 600
@@ -757,11 +750,9 @@ export class WorldEngine {
           existing.statusSince = now
           existing.lastChange = now
         }
-        // A task just ended: something to see where they stand.
-        if (existing.info.status !== info.status && info.status === 'done')
-          this.burst(existing, 'confetti', now)
+        // A failed task puffs smoke (a finished one shows its check mark bubble).
         if (existing.info.status !== info.status && info.status === 'failed')
-          this.burst(existing, 'smoke', now)
+          this.smoke(existing, now)
         existing.info = info
         existing.name = info.name
         existing.accent = info.accent
@@ -814,6 +805,7 @@ export class WorldEngine {
       funUntil: 0,
       blockedSince: 0,
       retargetAt: 0,
+      walkedForApproval: -Infinity,
       leaving: false,
       invite: null,
       inviteUntil: 0,
@@ -1011,8 +1003,18 @@ export class WorldEngine {
     if (!info.running && info.paused)
       return { kind: info.paused === PAUSED_BUDGET ? 'budget' : 'paused' }
     switch (info.status) {
-      case 'waiting_approval':
-        return { kind: 'approval', tool: info.tool?.name, summary: info.tool?.summary }
+      case 'waiting_approval': {
+        const now = performance.now()
+        const walk =
+          c.action.kind === 'approval' ||
+          (now - c.statusSince >= APPROVAL_WALK_AFTER_MS &&
+            now - c.walkedForApproval >= APPROVAL_WALK_EVERY_MS)
+        return {
+          kind: walk ? 'approval' : 'ask',
+          tool: info.tool?.name,
+          summary: info.tool?.summary
+        }
+      }
       case 'running_tool':
         return { kind: 'tool', tool: info.tool?.name ?? 'Tool', summary: info.tool?.summary }
       case 'thinking':
@@ -1028,7 +1030,7 @@ export class WorldEngine {
 
   private commit(c: Character, action: WorldAction, now: number): void {
     c.action = { ...action, key: keyOf(action) }
-    c.emote = action.kind === 'approval' ? '!' : null
+    c.emote = action.kind === 'approval' || action.kind === 'ask' ? '!' : null
     c.emoteUntil = 0
     c.dwellUntil = now + 600
     const o = this.office
@@ -1039,6 +1041,9 @@ export class WorldEngine {
     if (c.info.id === GUIDE_ID) {
       // Guide never leaves the front desk; it only answers questions there.
       slot = this.pickSlot(c, o.slots('lobby', 'home'))
+    } else if (action.kind === 'ask') {
+      // Asks from where they are (or where they were heading), with the "!" over them.
+      slot = c.slot ?? (ceo ? this.ceoSpot(c) : this.deskSlot(c))
     } else if (action.kind === 'visit') {
       const visit = c.visits[0]
       const target = this.chars.get(visit.to)!
@@ -1061,7 +1066,7 @@ export class WorldEngine {
       // between tasks instead of hanging out.
       slot = this.ceoSpot(c)
       if (action.kind === 'done' || action.kind === 'failed') {
-        c.emote = action.kind === 'done' ? '♪' : '?'
+        c.emote = action.kind === 'done' ? '✓' : '?'
         c.emoteUntil = now + 2500
       }
     } else if (action.kind === 'tool') {
@@ -1070,6 +1075,7 @@ export class WorldEngine {
       slot = this.pickSlot(c, o.slots(room, 'think'))
     } else if (action.kind === 'approval') {
       // Approvals are the Owner's: find them wherever they are, else wait by their desk.
+      c.walkedForApproval = now
       slot = this.besideOwner(c) ?? this.pickSlot(c, o.slots('ceo', 'approval'))
     } else if (action.kind === 'meeting') {
       slot = this.pickSlot(c, o.slots('briefing', 'meeting'))
@@ -1085,7 +1091,7 @@ export class WorldEngine {
       c.arrived = true
       c.funUntil = now
       if (action.kind === 'done' || action.kind === 'failed') {
-        c.emote = action.kind === 'done' ? '♪' : '?'
+        c.emote = action.kind === 'done' ? '✓' : '?'
         c.emoteUntil = now + 2500
         c.funUntil = now + 2500
       }
@@ -1842,14 +1848,15 @@ export class WorldEngine {
     const accent = isCeo ? pal.ceo : isOwner ? pal.owner : this.colorOf(c)
     const look = isOwner ? 'owner' : lookOf(c.info)
     const poses = FIGURES[look]
+    const tone = isOwner ? 0 : (c.info.skin ?? 0)
 
     let sprite: HTMLCanvasElement
     if (c.dir === 'down' || c.dir === 'up') {
       const pose = stepping ? (`${c.dir}Step${c.step === 1 ? '2' : ''}` as const) : c.dir
-      sprite = bake(`${look}:${pose}`, poses[pose], pal, accent)
+      sprite = bake(`${look}:${pose}`, poses[pose], pal, accent, false, tone)
     } else {
       const pose = stepping ? 'leftStep' : 'left'
-      sprite = bake(`${look}:${pose}`, poses[pose], pal, accent, c.dir === 'right')
+      sprite = bake(`${look}:${pose}`, poses[pose], pal, accent, c.dir === 'right', tone)
     }
     if (pal.shadow) {
       ctx.fillStyle = pal.shadow
@@ -1881,9 +1888,10 @@ export class WorldEngine {
       const bx = px + 1
       const by = py - 14 - lift
       ctx.drawImage(bake('bubble', SPRITES.bubble, pal), bx, by)
-      // The failed "?" is drawn in red; nothing else on the map uses that red.
-      const red = emote === 'fail' ? '#e5484d' : undefined
-      ctx.drawImage(bake(`emote${emote}`, EMOTES[emote], pal, red), bx + 3, by + 1)
+      // The failed "?" is drawn in red (nothing else on the map uses that red), the finished
+      // check mark in the LED green.
+      const ink = emote === 'fail' ? '#e5484d' : emote === '✓' ? pal.led : undefined
+      ctx.drawImage(bake(`emote${emote}`, EMOTES[emote], pal, ink), bx + 3, by + 1)
     }
 
     // How far through its checklist: a bar over the head (over the bubble, when there is one).

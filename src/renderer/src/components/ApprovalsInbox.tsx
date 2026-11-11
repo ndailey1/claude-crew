@@ -70,7 +70,13 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
             const said = describe(request.toolName, request.input, agent.workdir)
             return (
               <li key={request.id} className="inbox-item">
-                <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={28} />
+                <Avatar
+                  accent={agent.accent}
+                  look={lookOf(agent)}
+                  palette={palette}
+                  skin={agent.skin}
+                  size={28}
+                />
                 <div className="inbox-main">
                   <div className="inbox-ceo" title="What your CEO knows about this request">
                     <Avatar accent={0} look="ceo" palette={palette} size={18} />

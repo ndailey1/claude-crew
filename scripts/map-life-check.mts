@@ -1,6 +1,6 @@
 // Work shown on the map, without any Claude calls (states are faked in the dashboard and read
 // back through the map's debug hook): a teammate with a checklist to follow gets a progress
-// bar over its head, a finished task throws confetti and a failed one smoke, both clear away
+// bar over its head, a finished task shows a check mark and a failed one smoke, both clear away
 // by themselves, and neither shows for someone who asked their computer for less motion.
 // Usage: MAPLIFE_TMP=<scratch dir> npx tsx scripts/map-life-check.mts (after a build)
 import { _electron as electron } from 'playwright'
@@ -46,6 +46,7 @@ await page.waitForTimeout(800)
 type Engine = {
   bars: Map<string, [number, number]>
   particles: { gravity: number; vy: number }[]
+  stateOf(id: string): { action: string; emote: string | null } | null
 }
 const world = <T,>(read: (engine: Engine) => T): Promise<T> =>
   page.evaluate(
@@ -93,24 +94,29 @@ check(
   JSON.stringify(await world((e) => e.bars.get('engineer'))) === '[3,3]'
 )
 
-// ---- Confetti on a finished task ----
-check('no confetti yet', (await particles()) === 0)
+// ---- A check mark on a finished task ----
+const emote = (): Promise<string | null> => world((e) => e.stateOf('engineer')?.emote ?? null)
+check('no check mark yet', (await emote()) !== '✓')
 await status({ running: false, status: 'done' })
 await page.waitForFunction(
-  () => (window as unknown as { __crewWorld: Engine }).__crewWorld.particles.length > 0
-)
-check(
-  'a finished task throws confetti, which falls',
-  await world((e) => e.particles.length >= 10 && e.particles.every((p) => p.gravity > 0))
-)
-await page.screenshot({ path: join(shots, 'confetti.png') })
-check('and the finished checklist takes the bar away', (await world((e) => e.bars.size)) === 0)
-await page.waitForFunction(
-  () => (window as unknown as { __crewWorld: Engine }).__crewWorld.particles.length === 0,
+  () =>
+    (window as unknown as { __crewWorld: Engine }).__crewWorld.stateOf('engineer')?.emote === '✓',
   undefined,
   { timeout: 5000 }
 )
-check('the confetti clears away by itself', true)
+check(
+  'a finished task shows a check mark over them, and nothing flies about',
+  (await particles()) === 0
+)
+await page.screenshot({ path: join(shots, 'check.png') })
+check('and the finished checklist takes the bar away', (await world((e) => e.bars.size)) === 0)
+await page.waitForFunction(
+  () =>
+    (window as unknown as { __crewWorld: Engine }).__crewWorld.stateOf('engineer')?.emote !== '✓',
+  undefined,
+  { timeout: 6000 }
+)
+check('the check mark goes by itself', true)
 
 // ---- Smoke on a failed one ----
 await status({ running: true, status: 'thinking' })

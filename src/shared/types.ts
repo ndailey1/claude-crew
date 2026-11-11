@@ -83,6 +83,8 @@ export interface AgentInfo {
   accent: number
   // Managers only; staff and contractors share a plain look.
   look?: LookId
+  // Skin tone, an index into SKIN_TONES; absent is the first.
+  skin?: number
   queued: number
   kind: 'manager' | 'staff' | 'contractor'
   // Why the queue is on hold (after a restart, or a budget stop); null or absent when it runs.
@@ -203,6 +205,9 @@ export type LookId =
   | 'bow'
   | 'viking'
 
+// The skin tones a manager can have on the map, lightest first (the default).
+export const SKIN_TONES = ['Light', 'Medium', 'Tan', 'Dark']
+
 export const LOOKS: { id: LookId; name: string }[] = [
   { id: 'cap', name: 'Cap' },
   { id: 'beanie', name: 'Beanie' },
@@ -319,6 +324,8 @@ export interface AgentSettings {
   team: TeamId
   accent: number
   look: LookId
+  // Skin tone, an index into SKIN_TONES; absent is the first (managers only).
+  skin?: number
   purpose: string
   instructions: string
   model: string | null
@@ -398,6 +405,7 @@ export interface BriefingUpdate {
   accent: number
   // Absent in briefings saved before looks existed.
   look?: LookId
+  skin?: number
   status: 'waiting' | 'speaking' | 'done'
   text: string
 }

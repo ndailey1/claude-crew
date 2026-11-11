@@ -62,6 +62,7 @@ export interface AgentConfig {
   team: TeamId
   accent: number
   look: LookId
+  skin: number
   model: string | null
   // Which conversation a task continues: 'task' starts each one fresh (Follow up continues the
   // last), 'day' keeps one for the local day; absent, every task continues the last one.
@@ -354,6 +355,7 @@ export class AgentSession {
       parentId: null,
       accent: config.accent,
       look: config.look,
+      skin: config.skin,
       queued: 0,
       kind: 'manager',
       paused: null
@@ -453,7 +455,8 @@ export class AgentSession {
       role: config.role,
       team: config.team,
       accent: config.accent,
-      look: config.look
+      look: config.look,
+      skin: config.skin
     })
   }
 

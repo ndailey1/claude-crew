@@ -46,7 +46,13 @@ function Row({
       onDoubleClick={onDoubleClick}
       title={`${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
     >
-      <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={sub ? 24 : 32} />
+      <Avatar
+        accent={agent.accent}
+        look={lookOf(agent)}
+        palette={palette}
+        skin={agent.skin}
+        size={sub ? 24 : 32}
+      />
       <span className="crew-meta">
         <span className="crew-name">{agent.name}</span>
         <span className="crew-status">

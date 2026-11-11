@@ -1,13 +1,12 @@
-// Day, night and weather on the map, without any Claude calls. First the rules
-// (src/renderer/src/world/ambience.ts): how dark each hour is and which weather goes with the
-// plan's allowance. Then the app, read through the map's debug hook: the map is darker at
-// night than at noon, the weather follows what Claude reports about the plan, and the switch
-// in Settings turns it all off and is remembered.
+// Weather on the map, without any Claude calls. First the rule (src/renderer/src/world/
+// ambience.ts): which weather goes with the plan's allowance. Then the app, read through the
+// map's debug hook: the map stays in daylight at any hour, the weather follows what Claude
+// reports about the plan, and the switch in Settings turns it off and is remembered.
 // Usage: AMBIENCE_TMP=<scratch dir> npx tsx scripts/ambience-check.mts (after a build)
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { darkness, weatherFor } from '../src/renderer/src/world/ambience'
+import { weatherFor } from '../src/renderer/src/world/ambience'
 
 let failed = 0
 const check = (name: string, ok: boolean, detail?: unknown): void => {
@@ -17,20 +16,7 @@ const check = (name: string, ok: boolean, detail?: unknown): void => {
   )
 }
 
-// ---- 1. The rules ----
-check(
-  'daylight from 7 to 17',
-  [7, 12, 17].every((h) => darkness(h) === 0)
-)
-check(
-  'night from 21 to 5',
-  [21, 23.5, 0, 3, 5].every((h) => darkness(h) === 1)
-)
-check('dusk and dawn ease between', darkness(19) === 0.5 && darkness(6) === 0.5)
-check(
-  'it gets darker through the evening',
-  darkness(18) < darkness(19) && darkness(19) < darkness(20)
-)
+// ---- 1. The rule ----
 check(
   'weather follows the plan: clear, cloudy when nearly used up, rain when used up',
   [undefined, 'allowed', 'allowed_warning', 'rejected'].map(weatherFor).join() ===
@@ -65,20 +51,20 @@ await page.evaluate(() => {
 await page.waitForFunction(() => '__crewWorld' in window)
 await page.waitForTimeout(1200)
 type Engine = {
-  ambience: { hour: number; weather: string; on: boolean }
-  setAmbience(hour: number, weather: string, on?: boolean): void
+  ambience: { weather: string; on: boolean }
+  setAmbience(weather: string, on?: boolean): void
 }
 const ambience = (): Promise<Engine['ambience']> =>
   page.evaluate(() => (window as unknown as { __crewWorld: Engine }).__crewWorld.ambience)
-// Sets the hour and the weather, lets a frame be drawn, and reads how bright the map is.
-const brightness = async (hour: number, weather: string): Promise<number> => {
+// Sets the weather, lets a frame be drawn, and reads how bright the map is.
+const brightness = async (weather: string, on = true): Promise<number> => {
   await page.evaluate(
-    ([h, w]) =>
+    ([w, o]) =>
       (window as unknown as { __crewWorld: Engine }).__crewWorld.setAmbience(
-        h as number,
-        w as string
+        w as string,
+        o as boolean
       ),
-    [hour, weather]
+    [weather, on] as const
   )
   await page.waitForTimeout(250)
   return page.evaluate(() => {
@@ -95,30 +81,15 @@ const send = (event: unknown): Promise<void> =>
   }, event)
 
 const real = await ambience()
-const now = new Date()
-check(
-  "the map takes the hour from this computer's clock",
-  Math.abs(real.hour - (now.getHours() + now.getMinutes() / 60)) < 0.1 && real.on,
-  real
-)
 check(
   'the weather is clear before Claude has said anything about the plan',
-  real.weather === 'clear'
+  real.weather === 'clear' && real.on,
+  real
 )
-
-const noon = await brightness(12, 'clear')
-await page.screenshot({ path: join(shots, 'noon.png') })
-const dusk = await brightness(19, 'clear')
-const night = await brightness(0, 'clear')
-await page.screenshot({ path: join(shots, 'night.png') })
-check('dusk is darker than noon, and night darker still', dusk < noon && night < dusk, {
-  noon: Math.round(noon),
-  dusk: Math.round(dusk),
-  night: Math.round(night)
-})
-check('night keeps the map readable (no more than 40% darker)', night > noon * 0.6, night / noon)
-const cloudy = await brightness(12, 'cloudy')
-const rain = await brightness(12, 'rain')
+const noon = await brightness('clear')
+await page.screenshot({ path: join(shots, 'clear.png') })
+const cloudy = await brightness('cloudy')
+const rain = await brightness('rain')
 await page.screenshot({ path: join(shots, 'rain.png') })
 check('clouds dim the day a little, rain a little more', cloudy < noon && rain < cloudy, {
   noon: Math.round(noon),
@@ -147,34 +118,18 @@ check('fine again: clear', true)
 
 // The switch in Settings.
 await page.getByRole('button', { name: 'Settings' }).click()
-const toggle = page.locator('label', { hasText: 'Day, night and weather' }).locator('input')
+const toggle = page.locator('label', { hasText: 'Weather on the map' }).locator('input')
 check('the switch starts on', await toggle.isChecked())
 await toggle.uncheck()
 await page.waitForFunction(
   () => !(window as unknown as { __crewWorld: Engine }).__crewWorld.ambience.on
 )
 await page.keyboard.press('Escape')
-await page.evaluate(() =>
-  (window as unknown as { __crewWorld: Engine }).__crewWorld.setAmbience(0, 'rain', false)
-)
-await page.waitForTimeout(250)
-const off = await brightness(12, 'clear')
-await page.evaluate(() =>
-  (window as unknown as { __crewWorld: Engine }).__crewWorld.setAmbience(0, 'rain', false)
-)
-await page.waitForTimeout(250)
-const offAtNight = await page.evaluate(() => {
-  const canvas = document.querySelector('.cam-canvas') as HTMLCanvasElement
-  const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
-  let sum = 0
-  for (let i = 0; i < data.length; i += 16) sum += data[i] + data[i + 1] + data[i + 2]
-  return sum / (data.length / 16)
+const offRain = await brightness('rain', false)
+check('switched off, rain looks like a clear day', Math.abs(offRain - noon) / noon < 0.01, {
+  noon: Math.round(noon),
+  offRain: Math.round(offRain)
 })
-check(
-  'switched off, a rainy night looks like a clear noon',
-  Math.abs(offAtNight - off) / off < 0.01,
-  { off: Math.round(off), offAtNight: Math.round(offAtNight) }
-)
 await page.reload()
 await page.waitForFunction(() => '__crewWorld' in window)
 await page.waitForTimeout(1200)

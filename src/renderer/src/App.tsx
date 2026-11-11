@@ -202,7 +202,7 @@ function App(): React.JSX.Element {
   const [view, setView] = useState<View>(loadView)
   const [theme, setTheme] = useState<ThemeId>(loadTheme)
   const [sound, setSound] = useState(soundOn)
-  // Day, night and weather on the map (on unless switched off in Settings).
+  // Weather on the map (on unless switched off in Settings).
   const [ambience, setAmbience] = useState(() => {
     try {
       return localStorage.getItem(AMBIENCE_KEY) !== 'off'
@@ -661,7 +661,7 @@ function App(): React.JSX.Element {
                 <div className="popover-head">Map</div>
                 <label
                   className="sound-toggle map-toggle"
-                  title="Night falls on the map by your clock; clouds gather as your Claude plan's allowance runs low, and it rains when it is used up"
+                  title="Clouds gather on the map as your Claude plan's allowance runs low, and it rains when it is used up"
                 >
                   <input
                     type="checkbox"
@@ -675,7 +675,7 @@ function App(): React.JSX.Element {
                       }
                     }}
                   />
-                  Day, night and weather
+                  Weather on the map
                 </label>
                 <TourMenu tour={tour} close={close} />
               </>

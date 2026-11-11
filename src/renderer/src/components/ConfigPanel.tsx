@@ -4,6 +4,7 @@ import {
   CEO_ID,
   GUIDE_ID,
   LOOKS,
+  SKIN_TONES,
   MAX_STAFF,
   PERSONALITIES,
   TEAMS,
@@ -36,6 +37,7 @@ const CARD: Record<keyof AgentSettings, string> = {
   team: 'Identity & look',
   accent: 'Identity & look',
   look: 'Identity & look',
+  skin: 'Identity & look',
   staff: 'Staff',
   purpose: 'Purpose',
   instructions: 'Instructions',
@@ -292,7 +294,13 @@ export function ConfigPanel({
     <aside className="panel comms-panel">
       <header className="panel-head">{tabs}</header>
       <div className="comms-agent">
-        <Avatar accent={draft.accent} look={ceo ? 'ceo' : draft.look} palette={palette} size={40} />
+        <Avatar
+          accent={draft.accent}
+          look={ceo ? 'ceo' : draft.look}
+          skin={draft.skin}
+          palette={palette}
+          size={40}
+        />
         <div className="comms-id">
           <div className="comms-name">{draft.name || '—'}</div>
           <div className="comms-role">
@@ -352,7 +360,13 @@ export function ConfigPanel({
                       onClick={() => set('accent', i)}
                       title={`Colour ${i + 1}`}
                     >
-                      <Avatar accent={i} look={draft.look} palette={palette} size={32} />
+                      <Avatar
+                        accent={i}
+                        look={draft.look}
+                        skin={draft.skin}
+                        palette={palette}
+                        size={32}
+                      />
                     </button>
                   ))}
                 </div>
@@ -371,10 +385,36 @@ export function ConfigPanel({
                         onClick={() => set('look', l.id)}
                         title={wearer ? `${l.name} (${wearer} wears this)` : l.name}
                       >
-                        <Avatar accent={draft.accent} look={l.id} palette={palette} size={32} />
+                        <Avatar
+                          accent={draft.accent}
+                          look={l.id}
+                          skin={draft.skin}
+                          palette={palette}
+                          size={32}
+                        />
                       </button>
                     )
                   })}
+                </div>
+                <div className="config-label">Skin tone</div>
+                <div className="swatches">
+                  {SKIN_TONES.map((name, i) => (
+                    <button
+                      type="button"
+                      key={name}
+                      className={`swatch ${(draft.skin ?? 0) === i ? 'on' : ''}`}
+                      onClick={() => set('skin', i)}
+                      title={name}
+                    >
+                      <Avatar
+                        accent={draft.accent}
+                        look={draft.look}
+                        skin={i}
+                        palette={palette}
+                        size={32}
+                      />
+                    </button>
+                  ))}
                 </div>
               </>
             )}

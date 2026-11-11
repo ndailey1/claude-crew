@@ -22,7 +22,7 @@ import { questionsOf } from '../components/questions'
 import { paginate } from './text'
 import type { Palette } from './palette'
 import { arrowReachesMap, mapHasKeys, typingIn } from './keys'
-import { clockHour, type Weather } from './ambience'
+import type { Weather } from './ambience'
 import { play } from '../sfx'
 
 const TEXTBOX_SPACE = 80
@@ -75,7 +75,8 @@ function askLine(name: string, tool: string, ask: string): string {
 // The little sounds that go with what happens on the map. Background staff finishing their
 // part makes no sound; their manager's own finish does.
 function sound(agent: AgentInfo, action: WorldAction): void {
-  if (action.kind === 'approval') play('alert')
+  // The alert goes once, when they first ask; walking over later is quiet.
+  if (action.kind === 'ask') play('alert')
   else if (action.kind === 'visit') play('talk')
   else if (agent.parentId) return
   else if (action.kind === 'done') play('done')
@@ -93,6 +94,7 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
       const d = said(agent, action)
       return d.housekeeping ? '' : `${name} is ${firstLine(d.doing, 80)}`
     }
+    case 'ask':
     case 'approval':
       return askLine(name, action.tool ?? '', said(agent, action).ask)
     case 'done':
@@ -335,7 +337,7 @@ interface Props {
   onOpen: (tab: 'comms' | 'config' | 'briefing' | 'board', agentId?: string) => void
   // The awards on the CEO's wall open the trophy shelf.
   onTrophies?: () => void
-  // The weather over the office (see ambience.ts), and whether day, night and weather show.
+  // The weather over the office (see ambience.ts), and whether it shows.
   weather?: Weather
   ambience?: boolean
   view: View
@@ -457,15 +459,9 @@ export function World({
     )
   }, [crew])
 
-  // Day and night by this computer's clock, looked at again every minute.
-  const [hour, setHour] = useState(clockHour)
   useEffect(() => {
-    const timer = setInterval(() => setHour(clockHour()), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-  useEffect(() => {
-    engine?.setAmbience(hour, weather, ambience)
-  }, [engine, hour, weather, ambience])
+    engine?.setAmbience(weather, ambience)
+  }, [engine, weather, ambience])
 
   // Agents who hand over work, report back or message each other walk over to talk.
   useEffect(

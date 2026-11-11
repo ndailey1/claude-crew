@@ -361,7 +361,13 @@ export function Comms({
       </header>
 
       <div className={`comms-agent status-${agent.status}`}>
-        <Avatar accent={agent.accent} look={lookOf(agent)} palette={palette} size={40} />
+        <Avatar
+          accent={agent.accent}
+          look={lookOf(agent)}
+          palette={palette}
+          skin={agent.skin}
+          size={40}
+        />
         <div className="comms-id">
           <div className="comms-name">{agent.name}</div>
           <div className="comms-role">

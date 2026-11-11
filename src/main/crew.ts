@@ -61,6 +61,7 @@ import {
   GUIDE_ID,
   LOOKS,
   PERSONALITIES,
+  SKIN_TONES,
   TEAMS,
   EFFORTS,
   MAX_STAFF,
@@ -374,6 +375,7 @@ function settingsOf(a: StoredAgent): AgentSettings {
     team: a.team,
     accent: a.accent,
     look: a.look,
+    skin: a.skin ?? 0,
     purpose: a.purpose,
     instructions: a.instructions,
     model: a.model,
@@ -742,7 +744,15 @@ export class Crew {
     for (const key of POLICY_KEYS) delete settings[key]
     // The CEO has no workspace, team room, look, staff or access mode of its own to change.
     if (isCeo(agent))
-      for (const key of ['repo', 'team', 'look', 'staff', 'access', 'blockedTools'] as const)
+      for (const key of [
+        'repo',
+        'team',
+        'look',
+        'skin',
+        'staff',
+        'access',
+        'blockedTools'
+      ] as const)
         delete settings[key]
     const next: StoredAgent = { ...agent, ...settings, id, workdir: agent.workdir }
     next.staff = cleanStaff(next.staff)
@@ -753,6 +763,11 @@ export class Crew {
     this.assertUniqueName(next.name, id)
     if (!TEAMS.some((t) => t.id === next.team)) throw new Error('Unknown team')
     if (!isLook(next.look)) throw new Error('Unknown look')
+    if (
+      next.skin !== undefined &&
+      !(Number.isInteger(next.skin) && next.skin >= 0 && next.skin < SKIN_TONES.length)
+    )
+      throw new Error('Unknown skin tone')
     if (!ACCESS_MODES.some((m) => m.id === next.access)) throw new Error('Unknown access mode')
     if (!PERSONALITIES.some((p) => p.id === next.personality))
       throw new Error('Unknown personality')
@@ -2157,6 +2172,7 @@ export class Crew {
       name: a.name,
       accent: a.accent,
       look: a.look,
+      skin: a.skin ?? 0,
       status: 'waiting',
       text: ''
     })
@@ -2494,6 +2510,7 @@ export class Crew {
       team: a.team,
       accent: a.accent,
       look: a.look,
+      skin: a.skin ?? 0,
       workdir: a.workdir,
       model: a.model,
       // A fresh conversation per task (Follow up continues the last); the CEO keeps one per
