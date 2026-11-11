@@ -60,6 +60,18 @@ export interface Thing {
   game: GameId | null
 }
 
+// A bit of confetti or smoke over a teammate, in world pixels and pixels per second.
+interface Particle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  gravity: number
+  color: string
+  born: number
+  life: number
+}
+
 export interface BuildOverlay {
   rooms: RoomSpec[]
   selected: string | null
@@ -248,6 +260,9 @@ export class WorldEngine {
   private catchUp = true
   private settled = false
   private wakeUntil = 0
+  private particles: Particle[] = []
+  // Steps done and in all, for the teammates with a checklist to follow (see setProgress).
+  private bars = new Map<string, [number, number]>()
   private roomDim = new Map<RoomId, number>()
   private dimAt = 0
   // Guided tour: the CEO walks to this room instead of its desk when it has nothing to do
@@ -314,9 +329,60 @@ export class WorldEngine {
   }
 
   private calm(now: number): boolean {
-    if (!this.settled || this.held.length || now < this.wakeUntil) return false
+    if (!this.settled || this.held.length || now < this.wakeUntil || this.particles.length)
+      return false
     for (const c of this.chars.values()) if (this.moving(c) || c.path.length) return false
     return true
+  }
+
+  // How far each teammate is through its checklist: a small bar over its head.
+  setProgress(bars: Record<string, [number, number]>): void {
+    this.bars = new Map(Object.entries(bars))
+    this.wake()
+  }
+
+  // A burst over a teammate: confetti for a task finished, smoke for one that failed. Left out
+  // for anyone who asked their computer for less motion.
+  private burst(c: Character, kind: 'confetti' | 'smoke', now: number): void {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const pal = this.palette
+    const { px, py } = this.position(c, now)
+    const colors =
+      kind === 'confetti'
+        ? [...pal.accents, pal.brand, pal.led, pal.screenOn]
+        : [pal.metal, pal.wallDark, pal.facadeDark]
+    const count = kind === 'confetti' ? 32 : 9
+    for (let i = 0; i < count; i++) {
+      const side = Math.random() * 2 - 1
+      this.particles.push({
+        x: px + 8 + side * 3,
+        y: py + (kind === 'confetti' ? 2 : 0),
+        vx: side * (kind === 'confetti' ? 42 : 7),
+        vy: kind === 'confetti' ? -(34 + Math.random() * 44) : -(8 + Math.random() * 12),
+        gravity: kind === 'confetti' ? 130 : 0,
+        color: colors[i % colors.length],
+        born: now,
+        life: 1300 + Math.random() * 600
+      })
+    }
+  }
+
+  private updateParticles(dt: number, now: number): void {
+    if (!this.particles.length) return
+    this.particles = this.particles.filter((p) => now - p.born < p.life)
+    for (const p of this.particles) {
+      p.vy += p.gravity * dt
+      p.x += p.vx * dt
+      p.y += p.vy * dt
+    }
+  }
+
+  private drawParticles(): void {
+    const ctx = this.world
+    for (const p of this.particles) {
+      ctx.fillStyle = p.color
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2)
+    }
   }
 
   // Full frame rate for a moment after any input, so hover, zoom and pan feel immediate.
@@ -601,6 +667,11 @@ export class WorldEngine {
           existing.statusSince = now
           existing.lastChange = now
         }
+        // A task just ended: something to see where they stand.
+        if (existing.info.status !== info.status && info.status === 'done')
+          this.burst(existing, 'confetti', now)
+        if (existing.info.status !== info.status && info.status === 'failed')
+          this.burst(existing, 'smoke', now)
         existing.info = info
         existing.name = info.name
         existing.accent = info.accent
@@ -953,6 +1024,7 @@ export class WorldEngine {
   }
 
   private update(dt: number, now: number): void {
+    this.updateParticles(dt, now)
     this.updateOwner(dt, now)
     this.maybeInvite(now)
     for (const c of [...this.chars.values()]) {
@@ -1382,6 +1454,7 @@ export class WorldEngine {
       (a, b) => a.y + (a.ny - a.y) * a.progress - (b.y + (b.ny - b.y) * b.progress)
     )
     this.drawCrowd(sorted, now)
+    this.drawParticles()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
 
     const v = this.view
@@ -1671,6 +1744,18 @@ export class WorldEngine {
       const by = py - 14 - lift
       ctx.drawImage(bake('bubble', SPRITES.bubble, pal), bx, by)
       ctx.drawImage(bake(`emote${emote}`, EMOTES[emote], pal), bx + 3, by + 1)
+    }
+
+    // How far through its checklist: a bar over the head (over the bubble, when there is one).
+    const bar = this.bars.get(c.id)
+    if (bar && bar[1] > 0) {
+      const by = py - (emote ? 19 : 5)
+      ctx.fillStyle = pal.wallTop
+      ctx.fillRect(px, by, 16, 4)
+      ctx.fillStyle = pal.screenOff
+      ctx.fillRect(px + 1, by + 1, 14, 2)
+      ctx.fillStyle = pal.led
+      ctx.fillRect(px + 1, by + 1, Math.round((14 * bar[0]) / bar[1]), 2)
     }
   }
 }

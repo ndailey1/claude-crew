@@ -432,6 +432,19 @@ export function World({
     engineRef.current?.sync(agents)
   }, [agents])
 
+  useEffect(() => {
+    // A bar over anyone with a checklist still to follow: unfinished, or finishing up.
+    engineRef.current?.setProgress(
+      Object.fromEntries(
+        crew.flatMap(({ agent, checklist }): [string, [number, number]][] => {
+          const done = (checklist ?? []).filter((i) => i.status === 'completed').length
+          const total = checklist?.length ?? 0
+          return total && (agent.running || done < total) ? [[agent.id, [done, total]]] : []
+        })
+      )
+    )
+  }, [crew])
+
   // Agents who hand over work, report back or message each other walk over to talk.
   useEffect(
     () =>

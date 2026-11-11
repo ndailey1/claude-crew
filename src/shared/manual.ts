@@ -199,7 +199,10 @@ export const MANUAL: ManualSection[] = [
     text:
       'The map shows the office: each manager has a room, the CEO has the CEO office, there is ' +
       'a Lobby (where Guide sits at the front desk), a Briefing room and a hangout. Teammates ' +
-      'walk to their desks when they work and come to find you when they need your OK. Buttons ' +
+      'walk to their desks when they work and come to find you when they need your OK. A ' +
+      'teammate working through a checklist has a small bar over their head showing how far ' +
+      'along they are; a finished task throws confetti over them and a failed one a puff of ' +
+      'smoke. Buttons ' +
       'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +
