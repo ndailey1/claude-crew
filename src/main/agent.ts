@@ -25,6 +25,7 @@ import type {
   LookId,
   PermissionDecision,
   PermissionRequest,
+  QueuedItem,
   RateLimit,
   StaffMember,
   TaskResult,
@@ -94,6 +95,8 @@ export interface QueuedTask {
   resumed?: boolean
   // Plan first: the teammate may only read and plan until the Owner approves its plan.
   plan?: boolean
+  // Names the task while it waits in the queue (see removeQueued and friends).
+  qid?: string
 }
 
 // What survives an app restart.
@@ -263,6 +266,8 @@ export class AgentSession {
   // the task ended.
   private started = false
   private sawInit = false
+  // The running task is being stopped for a new instruction, not by Stop (see redirect).
+  private redirecting = false
   private checklist: ChecklistItem[] = []
   // This task: tool calls so far, and whether it has reported a checklist.
   private steps = 0
@@ -332,7 +337,8 @@ export class AgentSession {
       permission: this.oldestPending()?.request ?? null,
       permissions: this.pendingRequests(),
       usage: this.usage,
-      checklist: this.checklist
+      checklist: this.checklist,
+      queue: this.queueItems()
     }
   }
 
@@ -629,7 +635,12 @@ export class AgentSession {
       if (this.interim && !this.outcome) this.complete(this.interim.result)
     } catch (err) {
       if (this.abort?.signal.aborted) {
-        if (!this.shuttingDown) this.push({ kind: 'error', ts: Date.now(), text: 'Task stopped' })
+        if (!this.shuttingDown)
+          this.push({
+            kind: 'error',
+            ts: Date.now(),
+            text: this.redirecting ? 'Interrupted: you sent a new instruction' : 'Task stopped'
+          })
         this.setStatus('idle', 'Stopped')
       } else if (!this.outcome) {
         // Error results (limits, failures) were already reported by handle(); the SDK then throws.
@@ -657,9 +668,11 @@ export class AgentSession {
             : this.info.status === 'failed'
               ? 'Task failed'
               : this.info.activity
-        // Stop drops the queue too; the crew tells the CEO about delegated work in it.
-        const dropped = aborted ? this.queue : []
-        if (aborted) this.queue = []
+        // Stop drops the queue too; the crew tells the CEO about delegated work in it. An
+        // interruption (see redirect) keeps it: the new instruction is at its front.
+        const dropped = aborted && !this.redirecting ? this.queue : []
+        if (dropped.length) this.queue = []
+        this.redirecting = false
         this.update({ running: false, activity: finished, queued: this.queue.length })
         const outcome = this.outcome ?? {
           ok: false,
@@ -699,6 +712,37 @@ export class AgentSession {
       this.update({ queued: this.queue.length })
       void this.run(next)
     }, 0)
+  }
+
+  // Send now: a busy teammate drops what it is doing for this, and the rest of its queue
+  // stays. An idle one simply starts on it.
+  redirect(task: QueuedTask): void {
+    if (!this.busy) return void this.enqueue(task)
+    this.queue.unshift(task)
+    this.redirecting = true
+    // A queue on hold would keep the new instruction waiting too.
+    this.update({ queued: this.queue.length, paused: null })
+    this.stop()
+  }
+
+  // ---- One request in the queue: take it out, move it to the front, or take it back ----
+
+  // Out of the queue; returns it, so the crew can tell the CEO about delegated work.
+  removeQueued(qid: string): QueuedTask | null {
+    const at = this.queue.findIndex((t) => t.qid === qid)
+    if (at < 0) return null
+    const [task] = this.queue.splice(at, 1)
+    this.update({ queued: this.queue.length, ...(!this.queue.length && { paused: null }) })
+    this.hooks?.changed()
+    return task
+  }
+
+  moveQueuedFirst(qid: string): void {
+    const at = this.queue.findIndex((t) => t.qid === qid)
+    if (at <= 0) return
+    this.queue.unshift(...this.queue.splice(at, 1))
+    this.update({ queued: this.queue.length })
+    this.hooks?.changed()
   }
 
   // Runs now if idle, otherwise queues; returns the position in the queue (0 = started now).
@@ -1526,5 +1570,16 @@ export class AgentSession {
   private update(patch: Partial<AgentInfo>): void {
     this.info = { ...this.info, ...patch }
     this.emit({ type: 'agent', agent: this.info })
+    // Every change to the queue comes with its new length.
+    if ('queued' in patch) this.emit({ type: 'queue', items: this.queueItems() })
+  }
+
+  private queueItems(): QueuedItem[] {
+    return this.queue.map((t) => ({
+      id: (t.qid ??= randomUUID()),
+      text: (t.display ?? t.prompt).slice(0, 600),
+      ...(t.from ? { from: t.from } : t.source === 'delegated' ? { from: 'CEO' } : {}),
+      own: t.source === 'owner' && !t.from && !t.display
+    }))
   }
 }

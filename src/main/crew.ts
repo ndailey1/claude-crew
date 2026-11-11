@@ -1632,6 +1632,47 @@ export class Crew {
     this.session(id).clearQueue()
   }
 
+  // One request out of a teammate's queue. Work the CEO handed out is reported to it as
+  // cancelled. Returns what it asked for, for the Owner to change and send again.
+  removeQueued(id: string, qid: string): string {
+    const task = this.session(id).removeQueued(String(qid))
+    if (!task) throw new Error('That request already started, or is gone')
+    this.droppedTasks(id, [task], 'the Owner took it out of the queue')
+    return task.display ?? task.prompt
+  }
+
+  moveQueuedFirst(id: string, qid: string): void {
+    this.session(id).moveQueuedFirst(String(qid))
+  }
+
+  // Send now: the teammate stops what it is doing and takes this up; the rest of its queue
+  // stays as it is. The CEO hears about it, as with any request made to a manager directly.
+  async redirect(id: string, text: string): Promise<void> {
+    const prompt = String(text ?? '').trim()
+    if (!prompt) throw new Error('Empty request')
+    if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent || isGuide(agent)) throw new Error(`Unknown agent: ${id}`)
+    const session = this.session(id)
+    const interrupting = session.busy
+    session.redirect({
+      prompt: interrupting
+        ? 'The Owner interrupted the task you were on with this message. Follow it: it may ' +
+          `change or replace what you were doing.\n\n${prompt}`
+        : prompt,
+      // Shown as the Owner typed it.
+      ...(interrupting && { display: prompt }),
+      source: 'owner',
+      ...(isCeo(agent) && { effort: 'low' as const, request: randomUUID() })
+    })
+    if (!isCeo(agent) && this.sessions.has(CEO_ID))
+      this.board.deliver(
+        CEO_ID,
+        `The Owner ${interrupting ? 'interrupted' : 'asked'} ${agent.name} directly: ` +
+          `"${clip(prompt, 300)}".`
+      )
+  }
+
   // ---- Policy: budget caps, standing approval rules, standing hand-offs ----
 
   setPolicy(id: string, patch: Partial<AgentPolicy>): void {

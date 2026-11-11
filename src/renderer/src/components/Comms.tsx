@@ -25,6 +25,7 @@ import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { HistoryDialog } from './HistoryDialog'
 import { TodoDialog } from './TodoDialog'
+import { QueueList } from './QueueList'
 import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
@@ -188,6 +189,21 @@ export function Comms({
     [agent.id, setDrafts]
   )
   const onTodo = useCallback((text: string) => void addTodo(text), [addTodo])
+
+  // Interrupts a busy teammate with what was typed (with the attached files named).
+  const sendNow = async (): Promise<void> => {
+    const prompt = withFiles(draft.trim(), files)
+    if (!prompt || sending) return
+    setSending(true)
+    try {
+      if (await attempt(() => window.api.redirect(agent.id, prompt))) {
+        setDrafts((d) => ({ ...d, [agent.id]: '' }))
+        setAttached((m) => ({ ...m, [agent.id]: [] }))
+      }
+    } finally {
+      setSending(false)
+    }
+  }
 
   const submit = async (text?: string): Promise<void> => {
     // A starter question (text) goes as it is; what was typed takes the attached files along.
@@ -403,6 +419,13 @@ export function Comms({
               : undefined
         }
       />
+      <QueueList
+        agentId={agent.id}
+        items={snapshot.queue}
+        onEdit={(text) =>
+          setDrafts((d) => ({ ...d, [agent.id]: [d[agent.id], text].filter(Boolean).join('\n') }))
+        }
+      />
       {permission && (
         <ApprovalPanel
           request={permission}
@@ -579,6 +602,16 @@ export function Comms({
               onClick={() => void attempt(() => window.api.stop(agent.id))}
             >
               Stop
+            </button>
+          )}
+          {busy && !guide && (
+            <button
+              type="button"
+              disabled={!draft.trim() || sending}
+              onClick={() => void sendNow()}
+              title={`${agent.name} stops what they are doing and takes this up instead; the rest of their queue stays`}
+            >
+              Send now
             </button>
           )}
           {!guide && (

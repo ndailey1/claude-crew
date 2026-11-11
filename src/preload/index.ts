@@ -49,6 +49,12 @@ const api = {
     ipcRenderer.invoke('crew:policy', id, patch),
   resumeQueue: (id: string) => ipcRenderer.invoke('crew:resumeQueue', id),
   clearQueue: (id: string) => ipcRenderer.invoke('crew:clearQueue', id),
+  queue: {
+    remove: (id: string, qid: string): Promise<string> =>
+      ipcRenderer.invoke('queue:remove', id, qid),
+    first: (id: string, qid: string) => ipcRenderer.invoke('queue:first', id, qid)
+  },
+  redirect: (id: string, prompt: string) => ipcRenderer.invoke('crew:redirect', id, prompt),
   setAway: (on: boolean) => ipcRenderer.invoke('crew:away', on),
   setAutoBriefing: (on: boolean) => ipcRenderer.invoke('crew:autoBriefing', on),
   dismissDigest: () => ipcRenderer.invoke('crew:dismissDigest'),
