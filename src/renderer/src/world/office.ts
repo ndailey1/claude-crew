@@ -1018,8 +1018,7 @@ export class Office {
             r(X + bx, Y + by, 2, 2, color)
           const cue = on('pool') ? 12 + Math.round(Math.abs(Math.sin(now / 400)) * 8) : 12
           r(X + cue, Y + 13, 2, 2, c0)
-          if (on('pool'))
-            r(X + cue - 14 < X + 6 ? X + 6 : X + cue - 14, Y + 14, 8, 1, pal.woodLight)
+          if (on('pool')) r(X + cue - 14, Y + 14, 12, 1, pal.woodLight)
           return
         }
         case 'vending':
@@ -1058,7 +1057,6 @@ export class Office {
         case 'reception':
           drop(X + 3, Y + 16, 60, 2)
           r(X + 8, Y - 5, 10, 7, c3)
-          r(X + 12, Y + 1, 2, 1, pal.metal)
           r(X + 1, Y + 1, 62, 15, c3)
           r(X + 2, Y + 2, 60, 4, pal.board)
           sh(X + 2, Y + 5, 60, 1)
@@ -1105,7 +1103,7 @@ export class Office {
           r(X + 2, Y + 3, 60, 10, pal.woodDark)
           r(X + 3, Y + 4, 58, 8, pal.sky)
           for (let i = 0; i < 6; i++) {
-            const h = 3 + ((i * 5) % 5)
+            const h = 3 + ((i * 5) % 6)
             r(X + 4 + i * 9, Y + 12 - h, 6, h, pal.wallDark)
             sh(X + 8 + i * 9, Y + 12 - h, 2, h)
             for (let wy = Y + 13 - h; wy < Y + 11; wy += 2) r(X + 5 + i * 9, wy, 1, 1, pal.board)

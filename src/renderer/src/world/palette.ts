@@ -8,8 +8,6 @@ export interface RoomTheme {
 export interface Palette {
   name: string
   shades: [string, string, string, string]
-  skin: string
-  hair: string
   // Skin tones and hair colours the crew is drawn in; each character keeps its own.
   skins: string[]
   hairs: string[]
@@ -73,8 +71,6 @@ function fourShade(name: string, s: [string, string, string, string]): Palette {
   return {
     name,
     shades: s,
-    skin: s[0],
-    hair: s[2],
     skins: [s[0]],
     hairs: [s[2]],
     pants: s[2],
@@ -132,8 +128,6 @@ export const PALETTES: Palette[] = [
   {
     name: 'Color',
     shades: ['#fbf6e9', '#e5c48f', '#8a5a3b', '#2a2236'],
-    skin: '#f5d0b0',
-    hair: '#5a3a28',
     skins: ['#f5d0b0', '#e2b08a', '#b97a52', '#8d5a3b'],
     hairs: ['#5a3a28', '#3a2a24', '#8a5a2b', '#2a3350', '#6b3b2a', '#2f2a3a'],
     pants: '#3b4a7a',
