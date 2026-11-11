@@ -81,6 +81,23 @@ export const MANUAL: ManualSection[] = [
       'rule you saved does. On the map, YES and NO answer the oldest request.'
   },
   {
+    title: 'The to-do list',
+    text:
+      'The to-do list keeps things for later: ideas of yours, and fixes or improvements ' +
+      'teammates suggest while they work (each can add up to three per task instead of doing ' +
+      'them unasked). To add one, type it in any message box and click Add to to-do instead of ' +
+      'Send, or hover something a teammate said and click + To-do. You can also just tell the ' +
+      'CEO to put something on the list. The whole list is at the top of the Board tab, one ' +
+      'line per item (click an item to read its details); a long entry of yours gets a ' +
+      "one-line summary from the CEO. Each manager's own items, in full, are behind the To-do " +
+      "button in their Comms. An item added in the CEO's Comms belongs to nobody yet: the CEO " +
+      'picks who does it. To carry one out, click Start now (the CEO hands it to its manager ' +
+      'right away; if they are busy it joins their queue) or When free (it starts by itself ' +
+      'once that manager has nothing running or queued). It is marked done when the work is ' +
+      'reported back; Done, Reopen and Remove are there too. You can also ask the CEO to start ' +
+      'an item by its number.'
+  },
+  {
     title: 'Steps (the checklist)',
     text:
       'When a manager works on something with several steps, a Steps box appears at the top ' +

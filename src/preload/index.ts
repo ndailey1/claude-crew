@@ -65,6 +65,12 @@ const api = {
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
+  todos: {
+    add: (text: string, agentId: string | null) => ipcRenderer.invoke('todo:add', text, agentId),
+    start: (id: string, when: 'now' | 'free') => ipcRenderer.invoke('todo:start', id, when),
+    set: (id: string, status: 'open' | 'done') => ipcRenderer.invoke('todo:set', id, status),
+    remove: (id: string) => ipcRenderer.invoke('todo:remove', id)
+  },
   schedules: {
     save: (input: ScheduleInput) => ipcRenderer.invoke('schedule:save', input),
     remove: (id: string) => ipcRenderer.invoke('schedule:remove', id),

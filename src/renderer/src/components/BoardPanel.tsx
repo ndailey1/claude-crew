@@ -1,14 +1,22 @@
-import type { AgentSnapshot, BoardState, HandoffEvent, HiringState } from '../../../shared/types'
+import type {
+  AgentSnapshot,
+  BoardState,
+  HandoffEvent,
+  HiringState,
+  Todo
+} from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { HandoffList } from './HandoffList'
 import { HiresList } from './HiresList'
+import { TodoList } from './TodoList'
 
 interface Props {
   board: BoardState
   handoffs: HandoffEvent[]
   hiring: HiringState
+  todos: Todo[]
   crew: AgentSnapshot[]
   palette: Palette
   tabs: React.ReactNode
@@ -26,10 +34,12 @@ export function BoardPanel({
   board,
   handoffs,
   hiring,
+  todos,
   crew,
   palette,
   tabs
 }: Props): React.JSX.Element {
+  const waiting = todos.filter((t) => t.status !== 'done').length
   const conflicts = board.conflicts.slice(0, 10)
   return (
     <aside className="panel comms-panel">
@@ -44,6 +54,19 @@ export function BoardPanel({
         </div>
       </div>
       <div className="feed">
+        <section className="board-todo" aria-label="To-do list">
+          <div className="briefing-who">
+            <span className="crew-name">To-do</span>
+            <span className="briefing-status">
+              {waiting} to do · the CEO hands each one out when you start it
+            </span>
+          </div>
+          <TodoList
+            todos={todos}
+            crew={crew}
+            empty="Nothing to do later yet. Send an idea here with Add to to-do under any message box, or use + To-do on something a teammate said; teammates add fixes and improvements they notice."
+          />
+        </section>
         <HiresList hiring={hiring} crew={crew} />
         <HandoffList handoffs={handoffs} crew={crew} />
         {conflicts.map((c) => (

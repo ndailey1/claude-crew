@@ -468,6 +468,7 @@ function App(): React.JSX.Element {
     { label: 'Open Config', run: () => setTab('config') },
     { label: 'Open Briefing', run: () => setTab('briefing') },
     { label: 'Open Board', run: openBoard },
+    { label: 'Open the to-do list', run: openBoard },
     {
       label: 'Start briefing',
       run: () => {
@@ -685,6 +686,7 @@ function App(): React.JSX.Element {
             board={state.board}
             handoffs={state.handoffs}
             hiring={state.hiring}
+            todos={state.todos}
             crew={team}
             palette={palette}
             tabs={tabs}
@@ -712,6 +714,8 @@ function App(): React.JSX.Element {
         ) : current ? (
           <Comms
             snapshot={current}
+            todos={state.todos}
+            crew={team}
             palette={palette}
             tabs={tabs}
             onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}

@@ -77,6 +77,15 @@ interface CrewApi {
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
+  /** The to-do list: things to do later, for the Owner and the CEO to keep track of. */
+  todos: {
+    /** From a manager's Comms it goes on that manager's list; otherwise the CEO routes it. */
+    add(text: string, agentId: string | null): Promise<string>
+    /** 'now' sends it to the CEO at once; 'free' waits until its manager has nothing on. */
+    start(id: string, when: 'now' | 'free'): Promise<void>
+    set(id: string, status: 'open' | 'done'): Promise<void>
+    remove(id: string): Promise<void>
+  }
   /** Requests the app sends a teammate by itself, again and again. */
   schedules: {
     /** Adds one, or changes the one with `id` (which starts its wait again). */

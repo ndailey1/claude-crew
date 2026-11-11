@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CEO_ID,
   EFFORTS,
@@ -9,7 +9,8 @@ import {
   type HandoffSpec,
   type ModelOption,
   type PermissionDecision,
-  type RuleSuggestion
+  type RuleSuggestion,
+  type Todo
 } from '../../../shared/types'
 import { GUIDE_STARTERS } from '../../../shared/guide'
 import { loadModels } from '../models'
@@ -23,9 +24,19 @@ import { Feed } from './Feed'
 import { SHOW_IN_FOLDER, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { HistoryDialog } from './HistoryDialog'
+import { TodoDialog } from './TodoDialog'
 import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
+
+// What was typed, with the attached files named under it.
+const withFiles = (text: string, files: string[]): string =>
+  [
+    text || (files.length ? 'See the attached files.' : ''),
+    files.length ? `Attached files:\n${files.map((f) => `- ${f}`).join('\n')}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 
 interface Props {
   snapshot: AgentSnapshot
@@ -44,6 +55,9 @@ interface Props {
   onAnswer: (answers: Record<string, string>) => void
   // Shown above the feed (the CEO's plan for a new project).
   above?: React.ReactNode
+  // The crew's to-do list, and the crew (to name whose list an item is on).
+  todos: Todo[]
+  crew: AgentSnapshot[]
 }
 
 export function Comms({
@@ -58,7 +72,9 @@ export function Comms({
   taskModels,
   setTaskModels,
   onAnswer,
-  above
+  above,
+  todos,
+  crew
 }: Props): React.JSX.Element {
   const { agent, log, permission } = snapshot
   // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
@@ -72,6 +88,10 @@ export function Comms({
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
   const [history, setHistory] = useState(false)
+  const [listing, setListing] = useState(false)
+  // "Added to the to-do list", shown for a moment where it was added.
+  const [added, setAdded] = useState<{ id: string; text: string } | null>(null)
+  const mine = todos.filter((t) => t.agentId === agent.id && t.status !== 'done').length
   // Plan first, for the next request to each agent.
   const [planning, setPlanning] = useState<Record<string, boolean>>({})
   const planFirst = planning[agent.id] ?? false
@@ -148,15 +168,31 @@ export function Comms({
       })
   }
 
+  // Keeps something for later instead of doing it now: what was typed (which then clears), or
+  // something the teammate said. From a manager's Comms it goes on that manager's list.
+  const addTodo = useCallback(
+    async (text: string, fromDraft = false): Promise<void> => {
+      const id = agent.id
+      setFailure(null)
+      try {
+        const item = await window.api.todos.add(text, id === CEO_ID || id === GUIDE_ID ? null : id)
+        setAdded({ id, text: `Added to the to-do list as item ${item}. It is on the Board tab.` })
+        setTimeout(() => setAdded((a) => (a?.id === id ? null : a)), 5000)
+        if (!fromDraft) return
+        setDrafts((d) => ({ ...d, [id]: '' }))
+        setAttached((m) => ({ ...m, [id]: [] }))
+      } catch (err) {
+        setFailure({ id, text: errorText(err) })
+      }
+    },
+    [agent.id, setDrafts]
+  )
+  const onTodo = useCallback((text: string) => void addTodo(text), [addTodo])
+
   const submit = async (text?: string): Promise<void> => {
     // A starter question (text) goes as it is; what was typed takes the attached files along.
     const sent = text === undefined ? files : []
-    const prompt = [
-      (text ?? draft).trim() || (sent.length ? 'See the attached files.' : ''),
-      sent.length ? `Attached files:\n${sent.map((f) => `- ${f}`).join('\n')}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n\n')
+    const prompt = withFiles((text ?? draft).trim(), sent)
     if (!prompt || sending) return
     setSending(true)
     try {
@@ -295,6 +331,14 @@ export function Comms({
             History
           </button>
           {!ceo && !guide && (
+            <button
+              onClick={() => setListing(true)}
+              title="Their to-do list: what you sent here for later and what they suggested, in full"
+            >
+              To-do{mine ? ` (${mine})` : ''}
+            </button>
+          )}
+          {!ceo && !guide && (
             <button className="danger" disabled={busy} onClick={remove}>
               Remove
             </button>
@@ -325,6 +369,20 @@ export function Comms({
           onClose={() => setHistory(false)}
         />
       )}
+      {listing && (
+        <TodoDialog
+          agentId={agent.id}
+          name={agent.name}
+          todos={todos}
+          crew={crew}
+          onClose={() => setListing(false)}
+        />
+      )}
+      {added?.id === agent.id && (
+        <div className="todo-added" role="status">
+          {added.text}
+        </div>
+      )}
       <QueueNotice agent={agent} />
       <Checklist items={snapshot.checklist} running={busy} />
       {above}
@@ -336,6 +394,7 @@ export function Comms({
         details={details}
         queued={agent.running ? agent.queued : 0}
         live={snapshot.live}
+        onTodo={guide ? undefined : onTodo}
         empty={
           ceo
             ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here. Lost? Ask Guide (the ? at the top right)."
@@ -520,6 +579,20 @@ export function Comms({
               onClick={() => void attempt(() => window.api.stop(agent.id))}
             >
               Stop
+            </button>
+          )}
+          {!guide && (
+            <button
+              type="button"
+              disabled={!draft.trim() || sending}
+              onClick={() => void addTodo(withFiles(draft.trim(), files), true)}
+              title={
+                ceo
+                  ? 'Keep it for later: it goes on the to-do list, and the CEO picks who does it when you start it'
+                  : `Keep it for later: it goes on ${agent.name}'s to-do list instead of being done now`
+              }
+            >
+              Add to to-do
             </button>
           )}
           <button

@@ -445,6 +445,7 @@ export interface CrewSnapshot {
   project: ProjectState | null
   hiring: HiringState
   schedules: Schedule[]
+  todos: Todo[]
 }
 
 // ---- Hiring on request: managers ask the CEO for a new manager, the CEO approves or declines ----
@@ -506,6 +507,7 @@ export type CrewEvent =
   | { type: 'project'; project: ProjectState | null }
   | { type: 'hiring'; hiring: HiringState }
   | { type: 'schedules'; schedules: Schedule[] }
+  | { type: 'todos'; todos: Todo[] }
   // One agent went to talk to another (a hand-off of work, a report back, a message): the map
   // walks the visitor over.
   | { type: 'visit'; from: string; to: string; why: VisitReason }
@@ -635,6 +637,28 @@ export interface AwayState {
   // Collected while away; becomes the digest when away mode is turned off.
   items: AwayItem[]
   digest: AwayDigest | null
+}
+
+// Something to do later, kept for the Owner and the CEO: an idea the Owner sent to the list, or a
+// fix or improvement a teammate suggested. The crew's queue shows `summary`; the full entry
+// (`details`) is on its manager's own list.
+export interface Todo {
+  // A short number, so the Owner and the CEO can say "item 12".
+  id: string
+  summary: string
+  details: string
+  // The manager whose list it is on; null until the CEO routes it.
+  agentId: string | null
+  // The teammate who suggested it; null when the Owner added it.
+  byId: string | null
+  byName: string
+  // 'waiting' starts by itself once the team is free; 'doing' has gone to the CEO to hand out.
+  status: 'open' | 'waiting' | 'doing' | 'done'
+  createdAt: number
+  doneAt: number | null
+  // The CEO's request that is carrying it out, and how many handed-out tasks of it finished.
+  request?: string
+  finished?: number
 }
 
 // A request the app sends a teammate by itself, again and again (see shared/schedule.ts).

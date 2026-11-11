@@ -212,6 +212,16 @@ function registerIpc(): void {
   })
   handle('crew:update', (_, id: string, patch: Partial<AgentSettings>) => crew().update(id, patch))
   handle('crew:models', () => crew().models())
+  handle('todo:add', (_, text: string, agentId: string | null) =>
+    crew().addOwnerTodo(text, typeof agentId === 'string' ? agentId : null)
+  )
+  handle('todo:start', (_, id: string, when: string) =>
+    crew().startTodo(String(id), when === 'free' ? 'free' : 'now')
+  )
+  handle('todo:set', (_, id: string, status: string) =>
+    crew().setTodo(String(id), status === 'done' ? 'done' : 'open')
+  )
+  handle('todo:remove', (_, id: string) => crew().removeTodo(String(id)))
   handle('schedule:save', (_, input: ScheduleInput) => crew().saveSchedule(input))
   handle('schedule:remove', (_, id: string) => crew().removeSchedule(String(id)))
   handle('schedule:run', (_, id: string) => crew().runScheduleNow(String(id)))
