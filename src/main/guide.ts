@@ -23,6 +23,8 @@ export const GUIDE_AGENT: AgentSettings & { id: string } & AgentPolicy = {
   model: 'haiku',
   access: 'default',
   blockedTools: [],
+  blockedConnectors: [],
+  blockedSkills: [],
   personality: 'friendly',
   repo: null,
   staff: [],

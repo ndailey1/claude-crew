@@ -18,6 +18,7 @@ import { loadModels } from '../models'
 import { ApprovalRules } from './ApprovalRules'
 import { Avatar } from './Avatar'
 import { changedKeys, useFlash, type ConfigEdits, type SaveStatus } from './configDraft'
+import { ConnectorsSkills } from './ConnectorsSkills'
 import { errorText } from './fmt'
 import { PolicySections } from './PolicySections'
 import { ReviewPanel } from './ReviewPanel'
@@ -40,6 +41,8 @@ const CARD: Record<keyof AgentSettings, string> = {
   model: 'Model',
   access: 'Access',
   blockedTools: 'Access',
+  blockedConnectors: 'Connectors & skills',
+  blockedSkills: 'Connectors & skills',
   repo: 'Advanced'
 }
 // What the teammate can be kept from doing, in plain words.
@@ -264,6 +267,7 @@ export function ConfigPanel({
     }
     set('blockedTools', [...next])
   }
+  const switchedOff = draft.blockedConnectors.length + (ceo ? 0 : draft.blockedSkills.length)
   const blockedGroups = TOOL_GROUPS.filter((g) => g.tools.every((t) => blocked.has(t)))
   const access = ACCESS_MODES.find((m) => m.id === draft.access)!
   const modelLabel = draft.model
@@ -557,6 +561,24 @@ export function ConfigPanel({
               </div>
             </Section>
           )}
+          <Section
+            title="Connectors & skills"
+            summary={
+              switchedOff
+                ? `${switchedOff} switched off for ${draft.name || 'this teammate'}`
+                : 'Everything from your Claude setup is on'
+            }
+            status={status['Connectors & skills']}
+          >
+            <ConnectorsSkills
+              agentId={id}
+              ceo={ceo}
+              blockedConnectors={draft.blockedConnectors}
+              blockedSkills={ceo ? [] : draft.blockedSkills}
+              onConnectors={(v) => set('blockedConnectors', v)}
+              onSkills={(v) => set('blockedSkills', v)}
+            />
+          </Section>
           <PolicySections snapshot={snapshot} Section={Section} ceo={ceo} />
 
           {!ceo && (

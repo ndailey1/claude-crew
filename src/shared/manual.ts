@@ -98,7 +98,10 @@ export const MANUAL: ManualSection[] = [
       '(what they always follow), Personality, Model, Access (what they may do without ' +
       'asking: Ask first; Auto-approve edits, where file changes go through and commands still ' +
       'ask; Auto, where a checker approves safe actions; Plan only, which never changes ' +
-      'anything; you can also block shell commands, file changes, the web or helpers), Budget, ' +
+      'anything; you can also block shell commands, file changes, the web or helpers), ' +
+      'Connectors & skills (the connectors and skills this computer has set up in Claude, such ' +
+      'as claude.ai connectors and plugin skills; every teammate gets them all unless you ' +
+      'untick one here, and connectors are added or signed in from Claude itself), Budget, ' +
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay) and Advanced (the folder or project they ' +
       'work in). The CEO has a Config too, with fewer cards.'

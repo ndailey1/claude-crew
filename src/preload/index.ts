@@ -61,6 +61,7 @@ const api = {
   updateAgent: (id: string, patch: Partial<AgentSettings>) =>
     ipcRenderer.invoke('crew:update', id, patch),
   models: () => ipcRenderer.invoke('crew:models'),
+  capabilities: (id: string) => ipcRenderer.invoke('crew:capabilities', id),
   gitStatus: (id: string) => ipcRenderer.invoke('crew:git', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
   pickRepo: () => ipcRenderer.invoke('crew:pickRepo'),

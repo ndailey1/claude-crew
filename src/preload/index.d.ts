@@ -1,6 +1,7 @@
 import type {
   AgentPolicy,
   AgentSettings,
+  Capabilities,
   CommandOutput,
   CrewEvent,
   CrewSnapshot,
@@ -71,6 +72,8 @@ interface CrewApi {
   addAgent(input: NewAgentInput): Promise<string>
   updateAgent(id: string, patch: Partial<AgentSettings>): Promise<void>
   models(): Promise<ModelOption[]>
+  /** The connectors and skills a teammate gets from this computer's Claude setup. */
+  capabilities(id: string): Promise<Capabilities>
   gitStatus(id: string): Promise<GitStatus | null>
   dropWorktree(id: string): Promise<void>
   pickRepo(): Promise<string | null>

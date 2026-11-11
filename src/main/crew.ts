@@ -71,6 +71,7 @@ import {
   type AwayState,
   type BriefingUpdate,
   type BudgetCaps,
+  type Capabilities,
   type CommandOutput,
   type HandoffEvent,
   type HandoffSpec,
@@ -206,7 +207,9 @@ const SETTING_DEFAULTS = {
   blockedTools: [],
   personality: 'balanced',
   repo: null,
-  staff: []
+  staff: [],
+  blockedConnectors: [],
+  blockedSkills: []
 } satisfies Partial<AgentSettings>
 
 const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>[] = [
@@ -281,6 +284,8 @@ const CEO_AGENT = {
   model: 'sonnet',
   access: 'default',
   blockedTools: [],
+  blockedConnectors: [],
+  blockedSkills: [],
   personality: 'balanced',
   repo: null,
   staff: [],
@@ -355,9 +360,22 @@ function settingsOf(a: StoredAgent): AgentSettings {
     blockedTools: a.blockedTools,
     personality: a.personality,
     repo: a.repo,
-    staff: a.staff
+    staff: a.staff,
+    blockedConnectors: a.blockedConnectors ?? [],
+    blockedSkills: a.blockedSkills ?? []
   }
 }
+
+// A connector's name as it appears in its tools' names (mcp__<this>__<tool>).
+const connectorToolName = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_')
+const cleanNames = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? [...new Set(value.filter((v) => typeof v === 'string' && v.trim()).map(String))]
+        .map((v) => v.slice(0, 200))
+        .slice(0, 500)
+    : []
+// How long connectors get to finish connecting before they are listed as they are.
+const CONNECT_WAIT_MS = 8000
 
 const slug = (name: string): string =>
   name
@@ -702,6 +720,8 @@ export class Crew {
         delete settings[key]
     const next: StoredAgent = { ...agent, ...settings, id, workdir: agent.workdir }
     next.staff = cleanStaff(next.staff)
+    next.blockedConnectors = cleanNames(next.blockedConnectors)
+    next.blockedSkills = cleanNames(next.blockedSkills)
     next.name = next.name.trim().slice(0, 12)
     if (!next.name) throw new Error('Agent needs a name')
     this.assertUniqueName(next.name, id)
@@ -773,6 +793,51 @@ export class Crew {
     })
     this.modelList = loading
     return loading
+  }
+
+  // The connectors and skills a teammate would get in its folder, asked of Claude without
+  // sending it anything (like models()). The crew's own tools aren't a connector to switch off.
+  async capabilities(id: string): Promise<Capabilities> {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent || isGuide(agent)) return { connectors: [], skills: [] }
+    const { query } = await import('@anthropic-ai/claude-agent-sdk')
+    const abort = new AbortController()
+    const silent = {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          new Promise<IteratorResult<never>>((resolve) =>
+            abort.signal.addEventListener('abort', () => resolve({ done: true, value: undefined }))
+          )
+      })
+    }
+    mkdirSync(agent.workdir, { recursive: true })
+    const q = query({
+      prompt: silent,
+      options: { abortController: abort, cwd: agent.workdir, ...claudeBinary() }
+    })
+    try {
+      const commands = await q.supportedCommands()
+      const until = Date.now() + CONNECT_WAIT_MS
+      let servers = await q.mcpServerStatus()
+      while (servers.some((s) => s.status === 'pending') && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 400))
+        servers = await q.mcpServerStatus()
+      }
+      return {
+        connectors: servers
+          .filter((s) => s.source !== 'sdk')
+          .map((s) => ({ name: s.name, status: s.status, from: s.source ?? s.scope ?? '' })),
+        // The CEO works through the crew tools alone: it has no Skill tool to use one with.
+        skills: isCeo(agent)
+          ? []
+          : commands
+              .filter((c) => !c.builtin)
+              .map((c) => ({ name: c.name, description: clip(c.description ?? '', 200) }))
+              .sort((x, y) => x.name.localeCompare(y.name))
+      }
+    } finally {
+      abort.abort()
+    }
   }
 
   snapshot(): CrewSnapshot {
@@ -2021,7 +2086,13 @@ export class Crew {
       workdir: a.workdir,
       model: a.model,
       access: isCeo(a) ? 'default' : a.access,
-      blockedTools: isCeo(a) ? [] : a.blockedTools,
+      // Switched-off connectors and skills are deny rules like any blocked tool: a call to
+      // one is refused, whatever the access mode or approval rules say.
+      blockedTools: [
+        ...(isCeo(a) ? [] : a.blockedTools),
+        ...(a.blockedConnectors ?? []).map((n) => `mcp__${connectorToolName(n)}`),
+        ...(isCeo(a) ? [] : (a.blockedSkills ?? [])).map((n) => `Skill(${n})`)
+      ],
       // The CEO works through the crew tools alone, plus questions to the Owner.
       tools: isCeo(a) ? ['AskUserQuestion'] : undefined,
       staff: isCeo(a) ? [] : a.staff,
