@@ -329,6 +329,8 @@ export interface AgentSettings {
   look: LookId
   // Skin tone, an index into SKIN_TONES; absent is the first (managers only).
   skin?: number
+  // Other folders (another repo, say) they may also read and change, besides their own.
+  extraDirs?: string[]
   purpose: string
   instructions: string
   model: string | null

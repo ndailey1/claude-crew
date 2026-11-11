@@ -63,6 +63,8 @@ export interface AgentConfig {
   accent: number
   look: LookId
   skin: number
+  // Other folders it may also read and change (see AgentSettings.extraDirs).
+  extraDirs: string[]
   model: string | null
   // Which conversation a task continues: 'task' starts each one fresh (Follow up continues the
   // last), 'day' keeps one for the local day; absent, every task continues the last one.
@@ -656,7 +658,7 @@ export class AgentSession {
             ...claudeBinary(),
             cwd: this.config.workdir,
             // Files the Owner pasted into a request are theirs to read without asking.
-            additionalDirectories: [attachmentsDir()],
+            additionalDirectories: [attachmentsDir(), ...this.config.extraDirs],
             resume,
             abortController: this.abort!,
             permissionMode: task.plan ? 'plan' : this.config.access,

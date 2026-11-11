@@ -170,7 +170,9 @@ export const MANUAL: ManualSection[] = [
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay), Project notes (the CLAUDE.md in their ' +
       'folder, which Claude reads at the start of every task there: how to build and test, ' +
-      'conventions; edit and Save) and Advanced (the folder or project they work in). The CEO has a Config too, with fewer cards.'
+      'conventions; edit and Save) and Advanced (the folder or project they work in, and Also ' +
+      'works in: up to five other folders, another repo say, they may also read and change; ' +
+      'changes there ask you as usual). The CEO has a Config too, with fewer cards.'
   },
   {
     title: 'What the $ figures mean',

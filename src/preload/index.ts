@@ -117,6 +117,7 @@ const api = {
   files: (id: string) => ipcRenderer.invoke('crew:files', id),
   dropWorktree: (id: string) => ipcRenderer.invoke('crew:dropWorktree', id),
   pickRepo: () => ipcRenderer.invoke('crew:pickRepo'),
+  pickDir: () => ipcRenderer.invoke('crew:pickDir'),
   analyzeRepo: (repo: string) => ipcRenderer.invoke('crew:analyze', repo),
   cancelAnalysis: () => ipcRenderer.invoke('crew:cancelAnalysis'),
   importOrg: (proposal: OrgProposal, repo: string, mode: ImportMode) =>

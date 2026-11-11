@@ -3936,3 +3936,20 @@ textarea:focus {
 .pr-error {
   margin: 8px 0;
 }
+
+.extra-dirs {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.extra-dirs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.extra-dirs button {
+  font-size: 12px;
+  padding: 0 6px;
+}

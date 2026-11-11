@@ -370,6 +370,15 @@ function registerIpc(): void {
     if (!root) throw new Error('That folder is not inside a git repository')
     return root
   })
+  // Picks a folder and only returns it (Config's "Also works in" saves it with the rest).
+  handle('crew:pickDir', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Choose another folder this teammate may work in'
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
   handle('crew:layout', (_, layout: OfficeLayout | null) => crew().setLayout(layout))
   handle('crew:remove', (_, id: string) => crew().remove(id))
   handle('crew:pickWorkdir', async (_, id: string) => {

@@ -149,6 +149,8 @@ interface CrewApi {
   /** The files in the agent's folder (relative paths) that the composer's @ picker may name. */
   files(id: string): Promise<string[]>
   dropWorktree(id: string): Promise<void>
+  /** Picks a folder and returns it, or null; nothing is saved. */
+  pickDir(): Promise<string | null>
   pickRepo(): Promise<string | null>
   analyzeRepo(repo: string): Promise<OrgProposal>
   cancelAnalysis(): Promise<void>
