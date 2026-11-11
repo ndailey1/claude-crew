@@ -18,6 +18,7 @@ import type {
   OrphanItem,
   PastConversation,
   ConversationHit,
+  SavedPrompt,
   PastSummary,
   ReviewInfo,
   RuleSuggestion,
@@ -51,6 +52,12 @@ interface CrewApi {
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
   /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  /** Prompts saved with /save, for every crew. */
+  prompts: {
+    list(): Promise<SavedPrompt[]>
+    save(text: string): Promise<SavedPrompt>
+    remove(name: string): Promise<SavedPrompt[]>
+  }
   history: {
     list(id: string, query?: string): Promise<PastSummary[]>
     /** Every teammate's conversations (current and past) that contain the query. */

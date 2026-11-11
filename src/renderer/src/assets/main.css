@@ -3555,3 +3555,41 @@ textarea:focus {
   width: auto;
   margin: 0;
 }
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.preset-row .chip.preset {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.preset-row .chip.preset.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.saved-prompts {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.saved-prompts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.saved-prompts button {
+  font-size: 12px;
+  padding: 0 6px;
+}
+.saved-prompts-empty {
+  padding: 0 10px;
+  font-size: 12px;
+}

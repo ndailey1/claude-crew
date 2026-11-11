@@ -562,7 +562,8 @@ export class Crew {
         delegate: (from, manager, task, context) => this.delegate(from, manager, task, context),
         proposeTeam: (plan) => this.proposeTeam(plan),
         requestHire: (from, spec, why) => this.requestHire(from, spec, why),
-        hire: (from, d) => this.hire(from, d)
+        hire: (from, d) => this.hire(from, d),
+        removeTeammate: (from, name, reason) => this.removeTeammate(from, name, reason)
       }
     )
     this.loadRuntime()
@@ -1629,6 +1630,34 @@ export class Crew {
     if (out.ok) this.saveHiring()
     if (out.notify) this.board.deliver(out.notify.agentId, out.notify.text)
     return out.message
+  }
+
+  // remove_teammate, after the Owner confirmed it on the approval card: a manager (stopped first
+  // if working) or a staff member.
+  private async removeTeammate(from: BoardAgent, raw: string, reason: string): Promise<string> {
+    if (!from.ceo) return 'Only the CEO removes teammates.'
+    const key = (s: string): string => s.trim().toLowerCase().replace(/^the /, '')
+    const [boss, member] = String(raw ?? '')
+      .split('/')
+      .map(key)
+    const manager = this.managers().find((a) => key(a.name) === boss || a.id === boss)
+    if (!manager)
+      return `No manager named "${raw}". Managers: ${this.managers()
+        .map((a) => a.name)
+        .join(', ')}.`
+    if (member) {
+      const staff = manager.staff.filter((s) => key(s.name) !== member)
+      if (staff.length === manager.staff.length)
+        return `${manager.name} has no staff member named "${raw.split('/')[1]?.trim()}".`
+      await this.update(manager.id, { staff })
+      return `Removed ${raw.split('/')[1]?.trim()} from ${manager.name}'s staff (${reason}).`
+    }
+    const session = this.session(manager.id)
+    session.clearQueue('the manager is being removed')
+    session.stop()
+    for (let i = 0; i < 20 && session.busy; i++) await new Promise((r) => setTimeout(r, 250))
+    this.remove(manager.id)
+    return `Removed ${manager.name} from the crew (${reason}). Their folder stays; their to-do items are yours to route.`
   }
 
   setHiring(patch: { enabled?: boolean; cap?: number }): void {

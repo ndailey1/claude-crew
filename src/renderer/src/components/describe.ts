@@ -196,6 +196,15 @@ export function describe(
       const text = firstLine(str('text'), 300)
       return said('message', ['message', 'messaging', 'messaged'], text ? `${to}: ${text}` : to)
     }
+    case 'mcp__crew__remove_teammate': {
+      const who = str('name') || 'a teammate'
+      const why = firstLine(str('reason'), 160)
+      return said(
+        'crew',
+        ['remove', 'removing', 'removed'],
+        `${who} from the crew${why ? `: ${why}` : ''}`
+      )
+    }
     case 'mcp__crew__list_crew':
       return said('crew', ['check', 'checking', 'checked'], "who's free on the crew")
     case 'mcp__crew__delegate': {

@@ -233,16 +233,32 @@ export const MANUAL: ManualSection[] = [
   {
     title: 'Attaching files and watching replies',
     text:
-      'To send a file or picture with a request, click Attach under the message box, drop the ' +
+      'To send a file or picture with a request, click + under the message box, drop the ' +
       'file on the box, or paste it (a screenshot, say). Each one shows as a small tag you can ' +
       'remove with ×; the teammate is told where the file is and reads it. Guide does not take ' +
       'files. Replies appear word by word as they are written (marked "writing…", or "thinking…" ' +
       'in grey while the teammate is still reasoning).'
   },
   {
+    title: 'Slash commands, saved prompts and @mentions',
+    text:
+      'Typing / at the start of the message box lists commands: /follow-up (continue the last ' +
+      'conversation with the text after it), /stop, /clear, /review, and /save. /save followed ' +
+      'by a prompt keeps it, named after its first words; typing /its-name later (it is in the ' +
+      'same list) puts it back in the box to send or change. Saved prompts work in every crew; ' +
+      'Settings (the sliders icon) lists them, with × to delete one. Typing @ lists the other ' +
+      "managers and the teammate's files. In a manager's Comms, @mentioning other managers (or " +
+      "@everyone) sends them the same request too; in the CEO's Comms the CEO decides who " +
+      'does what, as usual.'
+  },
+  {
     title: 'Hiring, Import and several crews',
     text:
-      '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team. ' +
+      '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team, or ' +
+      'click one of the ready-made roles (Frontend engineer, QA engineer, Technical writer and ' +
+      'so on) to fill the form in. The CEO can also remove a manager, or a staff member, when ' +
+      'you ask it to or when it suggests it: either way you are asked to confirm first, and ' +
+      "it is never automatic (not even while you're away). " +
       'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
       'a whole crew for it, which you can add to this crew or start as a new crew. + New ' +
       'project (top bar, next to the crew name) starts from nothing: name your idea, and the ' +

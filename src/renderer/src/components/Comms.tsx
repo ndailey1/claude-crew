@@ -11,6 +11,7 @@ import {
   type ModelOption,
   type PermissionDecision,
   type RuleSuggestion,
+  type SavedPrompt,
   type Todo
 } from '../../../shared/types'
 import { GUIDE_STARTERS } from '../../../shared/guide'
@@ -37,7 +38,12 @@ const SLASH = [
   { name: 'follow-up', hint: 'Continue the last conversation with the text after it', text: true },
   { name: 'stop', hint: 'Stop the current task' },
   { name: 'clear', hint: 'Clear the draft and attached files' },
-  { name: 'review', hint: 'See what changed; checkpoint, catch up, publish' }
+  { name: 'review', hint: 'See what changed; checkpoint, catch up, publish' },
+  {
+    name: 'save',
+    hint: 'Save the text after it as a prompt; bring it back with /its-name',
+    text: true
+  }
 ] as const
 type SlashName = (typeof SLASH)[number]['name']
 interface MenuItem {
@@ -45,6 +51,17 @@ interface MenuItem {
   label: string
   hint?: string
 }
+
+// A teammate's name as it is @mentioned: no spaces.
+const mention = (name: string): string => name.replace(/\s+/g, '')
+// The managers a message @mentions; @everyone is all of them.
+function mentioned<T extends { name: string }>(text: string, mates: T[]): T[] {
+  const tags = new Set([...text.matchAll(/(^|\s)@([\w.-]+)/g)].map((m) => m[2].toLowerCase()))
+  if (tags.has('everyone')) return mates
+  return mates.filter((a) => tags.has(mention(a.name).toLowerCase()))
+}
+const firstWords = (text: string): string =>
+  text.length > 60 ? `${text.slice(0, 60).trim()}…` : text
 
 // What was typed, with the attached files named under it.
 const withFiles = (text: string, files: string[]): string =>
@@ -174,7 +191,8 @@ export function Comms({
     'follow-up': !ceo && !guide,
     stop: busy,
     clear: true,
-    review: canReview
+    review: canReview,
+    save: !guide
   }
   const slashQuery = /^\/(\S*)$/.exec(draft)?.[1]
   const mentionQuery = guide ? undefined : /(^|\s)@([^\s@]*)$/.exec(draft)?.[2]
@@ -194,22 +212,61 @@ export function Comms({
       alive = false
     }
   }, [wantPaths, agent.id])
+  // Saved prompts, read again whenever the "/" menu opens (one may have been saved elsewhere).
+  const [prompts, setPrompts] = useState<SavedPrompt[]>([])
+  const wantPrompts = slashQuery !== undefined || /^\/\S+$/.test(draft)
+  useEffect(() => {
+    if (!wantPrompts) return
+    let alive = true
+    window.api.prompts
+      .list()
+      .then((list) => alive && setPrompts(list))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [wantPrompts])
+  // The other managers, who can be @mentioned (from a manager's Comms, they get a copy).
+  const mates = crew
+    .map((s) => s.agent)
+    .filter(
+      (a) => a.kind === 'manager' && a.id !== CEO_ID && a.id !== GUIDE_ID && a.id !== agent.id
+    )
   let items: MenuItem[] = []
   if (draft === hidden) items = []
   else if (slashQuery !== undefined)
-    items = SLASH.filter((c) => offered[c.name] && c.name.startsWith(slashQuery)).map((c) => ({
-      key: c.name,
-      label: `/${c.name}`,
-      hint: c.hint
-    }))
-  else if (mentionQuery !== undefined && paths.id === agent.id) {
+    items = [
+      ...SLASH.filter((c) => offered[c.name] && c.name.startsWith(slashQuery)).map((c) => ({
+        key: c.name,
+        label: `/${c.name}`,
+        hint: c.hint
+      })),
+      ...(guide ? [] : prompts)
+        .filter((p) => p.name.startsWith(slashQuery))
+        .map((p) => ({ key: `prompt:${p.name}`, label: `/${p.name}`, hint: firstWords(p.text) }))
+    ].slice(0, 10)
+  else if (mentionQuery !== undefined) {
     const q = mentionQuery.toLowerCase()
+    const people = [
+      ...mates.map((a) => ({
+        key: `mate:${mention(a.name)}`,
+        label: `@${mention(a.name)}`,
+        hint: a.role
+      })),
+      ...(ceo
+        ? []
+        : [{ key: 'mate:everyone', label: '@everyone', hint: 'Every other manager gets a copy' }])
+    ].filter((m) => m.label.slice(1).toLowerCase().startsWith(q))
     const starts = (p: string): number => Number(p.split('/').pop()!.toLowerCase().startsWith(q))
-    items = paths.list
-      .filter((p) => p.toLowerCase().includes(q))
-      .sort((a, b) => starts(b) - starts(a))
-      .slice(0, 8)
-      .map((p) => ({ key: p, label: p }))
+    const found =
+      paths.id === agent.id
+        ? paths.list
+            .filter((p) => p.toLowerCase().includes(q))
+            .sort((a, b) => starts(b) - starts(a))
+            .slice(0, 8)
+            .map((p) => ({ key: p, label: p }))
+        : []
+    items = [...people, ...found].slice(0, 10)
   }
   const row = Math.min(active, items.length - 1)
 
@@ -291,6 +348,23 @@ export function Comms({
       return
     }
     if (cmd && !('text' in cmd)) return runSlash(cmd.name)
+    if (typed && cmd && cmd.name === 'save') {
+      const id = agent.id
+      const body = typed[2]
+      await attempt(async () => {
+        const saved = await window.api.prompts.save(body)
+        setDraft('')
+        setAdded({ id, text: `Saved. Type /${saved.name} to bring it back.` })
+        setTimeout(() => setAdded((a) => (a?.id === id ? null : a)), 5000)
+      })
+      return
+    }
+    // "/name" of a saved prompt on its own puts the prompt in the box, to read before sending.
+    const saved = typed && !cmd && !typed[2].trim() && prompts.find((p) => p.name === typed[1])
+    if (saved) {
+      setDraft(saved.text)
+      return
+    }
     if (cmd) {
       if (!agent.sessionId) {
         setFailure({ id: agent.id, text: 'Nothing to follow up yet: send a task first' })
@@ -323,6 +397,21 @@ export function Comms({
         }
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
         setPlanning((m) => ({ ...m, [agent.id]: false }))
+        // From a manager's Comms, @mentioned managers (or @everyone) get the same request.
+        const copies = ceo || guide || text !== undefined ? [] : mentioned(typedText, mates)
+        if (copies.length) {
+          const id = agent.id
+          const sent = await Promise.allSettled(copies.map((a) => window.api.run(a.id, prompt)))
+          const ok = copies.filter((_, i) => sent[i].status === 'fulfilled').map((a) => a.name)
+          const failed = copies.filter((_, i) => sent[i].status === 'rejected').map((a) => a.name)
+          setAdded({
+            id,
+            text:
+              (ok.length ? `Also sent to ${ok.join(', ')}.` : '') +
+              (failed.length ? ` Couldn't send to ${failed.join(', ')}.` : '')
+          })
+          setTimeout(() => setAdded((a) => (a?.id === id ? null : a)), 6000)
+        }
       }
     } finally {
       setSending(false)
@@ -338,11 +427,17 @@ export function Comms({
     else setReviewOpen(true)
   }
   const pick = (item: MenuItem): void => {
-    if (slashQuery !== undefined) {
+    if (item.key.startsWith('prompt:')) {
+      const saved = prompts.find((p) => `prompt:${p.name}` === item.key)
+      if (saved) setDraft(saved.text)
+    } else if (slashQuery !== undefined) {
       const cmd = SLASH.find((c) => c.name === item.key)!
       if ('text' in cmd) setDraft(`/${cmd.name} `)
       else runSlash(cmd.name)
-    } else setDraft(draft.replace(/@[^\s@]*$/, `@${item.key} `))
+    } else {
+      const token = item.key.startsWith('mate:') ? item.key.slice(5) : item.key
+      setDraft(draft.replace(/@[^\s@]*$/, `@${token} `))
+    }
   }
 
   const remove = (): void => {

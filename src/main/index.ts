@@ -8,6 +8,7 @@ import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
 import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
+import { listPrompts, removePrompt, savePrompt } from './prompts'
 import { isTeam, type Crew } from './crew'
 import { Fleet } from './fleet'
 import { repoRoot } from './git'
@@ -201,6 +202,9 @@ function registerIpc(): void {
   handle('history:list', (_, id: string, query?: string) =>
     crew().history(String(id), String(query ?? '').slice(0, 200))
   )
+  handle('prompts:list', () => listPrompts())
+  handle('prompts:save', (_, text: string) => savePrompt(text))
+  handle('prompts:remove', (_, name: string) => removePrompt(String(name)))
   handle('history:search', (_, query: string) =>
     crew().searchConversations(String(query ?? '').slice(0, 200))
   )

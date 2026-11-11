@@ -251,6 +251,8 @@ const SUBAGENT_TEAMS: Record<string, TeamId> = { Explore: 'research', Plan: 'pro
 const SUBAGENT_NAMES: Record<string, string> = { Explore: 'Explorer', Plan: 'Planner' }
 const SUB_LINGER_MS = 2500
 const CREW_TOOLS = 'mcp__crew'
+// The CEO removing a teammate: the one crew tool that always waits for the Owner's OK.
+export const REMOVE_TOOL = 'mcp__crew__remove_teammate'
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite']
 
 function staffAccent(key: string): number {
@@ -1097,7 +1099,8 @@ export class AgentSession {
           ? allow
           : { behavior: 'deny', message: 'Guide has no tools: answer in words.' }
       )
-    if (toolName.startsWith(`${CREW_TOOLS}__`)) return Promise.resolve(allow)
+    if (toolName.startsWith(`${CREW_TOOLS}__`) && toolName !== REMOVE_TOOL)
+      return Promise.resolve(allow)
     // A question for the Owner: no rule can answer it; while they're away, the agent decides.
     if (toolName === 'AskUserQuestion') {
       if (this.hooks?.away()) {
@@ -1120,7 +1123,11 @@ export class AgentSession {
       })
       return Promise.resolve(allow)
     }
-    const rule = matchRule(this.config.rules, toolName, input, this.config.workdir)
+    // No standing rule ever covers removing a teammate.
+    const rule =
+      toolName === REMOVE_TOOL
+        ? null
+        : matchRule(this.config.rules, toolName, input, this.config.workdir)
     if (rule) {
       this.push({
         kind: 'permission',
@@ -1167,11 +1174,12 @@ export class AgentSession {
         input,
         // "Always allow" can always save a standing rule, even without SDK suggestions.
         // A question or a plan is answered each time: there is nothing to always allow.
-        canAlwaysAllow: toolName !== 'AskUserQuestion' && toolName !== PLAN_TOOL,
+        canAlwaysAllow:
+          toolName !== 'AskUserQuestion' && toolName !== PLAN_TOOL && toolName !== REMOVE_TOOL,
         agentId: asker?.id ?? this.info.id,
         agentName: asker?.name ?? this.info.name,
         suggestedRule:
-          toolName === 'AskUserQuestion' || toolName === PLAN_TOOL
+          toolName === 'AskUserQuestion' || toolName === PLAN_TOOL || toolName === REMOVE_TOOL
             ? null
             : suggestRule(toolName, input, this.config.workdir)
       }
