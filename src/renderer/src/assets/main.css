@@ -1019,6 +1019,122 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* Levels, trophies and their toasts (useProgress.ts) */
+.crew-level {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--panel-2);
+  font: 600 10px var(--mono);
+  color: var(--warn);
+}
+.trophy-button {
+  color: var(--warn);
+  font-weight: 600;
+}
+.trophy-list,
+.level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trophy {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+}
+.trophy.earned {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 9%, var(--panel));
+}
+.trophy-name {
+  font: 600 13px var(--ui);
+  color: var(--muted);
+}
+.trophy.earned .trophy-name {
+  color: var(--text);
+}
+.trophy-cup {
+  color: var(--muted);
+}
+.trophy.earned .trophy-cup {
+  color: var(--warn);
+}
+.level-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.level-who {
+  flex: 1;
+  font: 500 13px var(--ui);
+  color: var(--text);
+}
+/* Over the top of the map, clear of the buttons along the bottom and the panels at the sides. */
+.toasts {
+  position: fixed;
+  left: 50%;
+  top: 70px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  padding: 10px 12px;
+  border: 2px solid var(--warn);
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  text-align: left;
+  animation: toast-in 0.25s ease-out;
+}
+.toast-level {
+  border-color: var(--accent);
+}
+.toast-mark {
+  font-size: 18px;
+  color: var(--warn);
+}
+.toast-level .toast-mark {
+  color: var(--accent);
+}
+.toast-title {
+  display: block;
+  font: 8px/1.6 var(--pixel);
+  text-transform: uppercase;
+  color: var(--text);
+}
+.toast-text {
+  display: block;
+  margin-top: 3px;
+  font: 12px var(--ui);
+  color: var(--muted);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
 /* The requests waiting in a teammate's queue (components/QueueList.tsx) */
 .queue-list {
   flex-shrink: 0;

@@ -53,6 +53,28 @@ const SOUNDS = {
     wave: 'pulse25',
     volume: 0.6
   },
+  // A teammate reached a new level; the crew earned a trophy.
+  levelup: {
+    notes: [
+      [784, 70],
+      [988, 70],
+      [1175, 70],
+      [1568, 180]
+    ],
+    wave: 'pulse25',
+    volume: 0.6
+  },
+  trophy: {
+    notes: [
+      [1047, 90],
+      [1047, 60],
+      [1319, 90],
+      [1568, 90],
+      [2093, 260]
+    ],
+    wave: 'pulse12',
+    volume: 0.6
+  },
   failed: {
     notes: [
       [523, 110],
