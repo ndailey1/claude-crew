@@ -37,6 +37,7 @@ const api = {
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   history: {
     list: (id: string, query?: string) => ipcRenderer.invoke('history:list', id, query),
+    search: (query: string) => ipcRenderer.invoke('history:search', query),
     get: (id: string, pastId: string) => ipcRenderer.invoke('history:get', id, pastId),
     resume: (id: string, pastId: string) => ipcRenderer.invoke('history:resume', id, pastId),
     remove: (id: string, pastId: string) => ipcRenderer.invoke('history:remove', id, pastId)

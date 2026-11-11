@@ -742,6 +742,14 @@ export interface PastSummary {
   snippet?: string
 }
 
+// A match from searching every teammate's conversations: a past one, or the one they are in now
+// (id CURRENT_CONVERSATION).
+export interface ConversationHit extends PastSummary {
+  agentId: string
+  agentName: string
+}
+export const CURRENT_CONVERSATION = 'current'
+
 export interface PastConversation extends PastSummary {
   log: LogEntry[]
 }

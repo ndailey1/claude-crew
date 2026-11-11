@@ -201,6 +201,9 @@ function registerIpc(): void {
   handle('history:list', (_, id: string, query?: string) =>
     crew().history(String(id), String(query ?? '').slice(0, 200))
   )
+  handle('history:search', (_, query: string) =>
+    crew().searchConversations(String(query ?? '').slice(0, 200))
+  )
   handle('history:get', (_, id: string, pastId: string) =>
     crew().pastConversation(String(id), String(pastId))
   )

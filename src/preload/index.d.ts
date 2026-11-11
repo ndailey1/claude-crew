@@ -17,6 +17,7 @@ import type {
   HandoffSpec,
   OrphanItem,
   PastConversation,
+  ConversationHit,
   PastSummary,
   ReviewInfo,
   RuleSuggestion,
@@ -52,6 +53,8 @@ interface CrewApi {
   /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
   history: {
     list(id: string, query?: string): Promise<PastSummary[]>
+    /** Every teammate's conversations (current and past) that contain the query. */
+    search(query: string): Promise<ConversationHit[]>
     get(id: string, pastId: string): Promise<PastConversation>
     /** Picks it up again; the current conversation takes its place in History. */
     resume(id: string, pastId: string): Promise<void>
