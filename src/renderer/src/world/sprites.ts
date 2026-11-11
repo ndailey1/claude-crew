@@ -663,7 +663,7 @@ export const SPRITES = {
 } satisfies Record<string, Grid>
 
 // 'fail' is the failed manager's "?", drawn red (its 'a' pixels take the red).
-export type Emote = '!' | '?' | '♪' | '…' | 'z' | '♥' | '‖' | '$' | '⌛' | 'fail'
+export type Emote = '!' | '?' | '♪' | '✓' | '…' | 'z' | '♥' | '‖' | '$' | '⌛' | 'fail'
 
 export const EMOTES: Record<Emote, Grid> = {
   '!': [
@@ -685,6 +685,17 @@ export const EMOTES: Record<Emote, Grid> = {
     '........',
     '...33...',
     '...33...'
+  ],
+  // A finished task, in the accent (the palette's LED green).
+  '✓': [
+    '.....333',
+    '....3aa3',
+    '3..3aa3.',
+    '33.3a3..',
+    '3a3aa3..',
+    '.3aa3...',
+    '..33....',
+    '........'
   ],
   '♪': [
     '....333.',
@@ -845,9 +856,11 @@ export function bake(
   grid: Grid,
   pal: Palette,
   accent = pal.accents[0],
-  mirror = false
+  mirror = false,
+  // The character's skin tone (an index into SKIN_TONES), for figures.
+  tone = 0
 ): HTMLCanvasElement {
-  const cacheKey = `${key}|${pal.name}|${accent}|${mirror}`
+  const cacheKey = `${key}|${pal.name}|${accent}|${mirror}|${tone}`
   const hit = cache.get(cacheKey)
   if (hit) return hit
   const w = grid[0].length
@@ -856,12 +869,13 @@ export function bake(
   canvas.width = w
   canvas.height = grid.length
   const ctx = canvas.getContext('2d')!
-  // Skin and hair follow from the character's colour, so the tones are spread evenly over a
-  // crew and stay the same in every pose. The CEO, the Owner and Guide keep the first of each.
+  // The skin tone is the character's own choice. Hair follows from the look and colour, so it
+  // varies over a crew and stays the same in every pose; the CEO, the Owner and Guide keep the
+  // first.
   const look = key.split(':')[0]
   const fixed = look === 'ceo' || look === 'owner' || look === 'guide'
   const tint = fixed ? 0 : Math.max(0, pal.accents.indexOf(accent))
-  const skin = pal.skins[tint % pal.skins.length]
+  const skin = pal.skins[tone % pal.skins.length]
   const hair = pal.hairs[fixed ? 0 : (tint + hash(look)) % pal.hairs.length]
   grid.forEach((row, y) => {
     for (let x = 0; x < w; x++) {

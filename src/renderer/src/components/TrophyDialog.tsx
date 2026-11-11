@@ -55,6 +55,7 @@ export function TrophyDialog({ crew, earned, palette, onClose }: Props): React.J
                 <Avatar
                   accent={a.agent.accent}
                   look={lookOf(a.agent)}
+                  skin={a.agent.skin}
                   palette={palette}
                   size={24}
                 />
