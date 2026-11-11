@@ -743,54 +743,68 @@ export class Office {
       }
     }
 
+    // A shadow cast on the floor. Only the resting layer paints these: a wash painted again by
+    // the live layer would darken with every frame.
+    const drop = (x: number, y: number, w: number, h: number): void => {
+      if (layer === 'static') sh(x, y, w, h)
+    }
+
     const drawItem = (room: BuiltRoom, it: Item, X: number, Y: number): void => {
       const id = room.spec.id
       const W = it.w * TILE
       switch (it.type) {
         case 'bookshelf': {
           const reading = on(`${id}:read`)
-          r(X, Y, 32, 32, c3)
-          r(X + 1, Y + 1, 30, 31, pal.woodDark)
+          drop(X + 2, Y + 32, 30, 2)
+          r(X, Y + 1, 32, 31, c3)
+          r(X + 1, Y + 2, 30, 29, pal.woodDark)
+          r(X + 1, Y + 2, 30, 1, pal.wood)
           for (let shelf = 0; shelf < 3; shelf++) {
             const top = Y + 3 + shelf * 9
             r(X + 3, top, 26, 7, c3)
             r(X + 2, top + 7, 28, 2, pal.wood)
+            r(X + 2, top + 7, 28, 1, pal.woodLight)
           }
           const lifted = reading ? tick(500) % BOOKS.length : -1
           BOOKS.forEach((b, i) => {
             const floor = Y + 3 + b.shelf * 9 + 7
             const lift = i === lifted ? 2 : 0
             r(X + b.x, floor - b.h - lift, b.w, b.h, pal.books[b.color % pal.books.length])
-            r(X + b.x, floor - b.h - lift, b.w, 1, c0)
+            r(X + b.x, floor - b.h - lift, 1, 1, c0)
           })
           return
         }
         case 'whiteboard': {
-          r(X + 1, Y + 1, 30, 12, c3)
-          r(X + 2, Y + 2, 28, 10, pal.board)
-          r(X + 4, Y + 12, 24, 1, pal.metal)
+          r(X + 1, Y + 3, 30, 10, c3)
+          r(X + 2, Y + 4, 28, 8, pal.board)
+          r(X + 3, Y + 12, 26, 1, pal.metal)
           const shown = on(`${id}:plan`) ? 1 + (tick(250) % SCRIBBLES.length) : SCRIBBLES.length
           SCRIBBLES.slice(0, shown).forEach(([sx, sy, w], i) =>
-            r(X + sx, Y + sy, w, 1, i === 1 ? accent(0) : c2)
+            r(X + sx, Y + sy + 1, w, 1, i === 1 ? accent(0) : c2)
           )
           return
         }
         case 'window':
-          r(X + 2, Y + 1, 12, 11, c3)
-          r(X + 3, Y + 2, 10, 9, pal.sky)
-          r(X + 7, Y + 2, 2, 9, pal.woodDark)
-          r(X + 3, Y + 6, 10, 1, pal.woodDark)
-          r(X + 1, Y + 11, 14, 2, pal.wood)
-          r(X + 20, Y + 2, 9, 9, c3)
-          r(X + 21, Y + 3, 7, 7, pal.board)
-          r(X + 24, Y + 4, 1, 3, c3)
-          r(X + 24, Y + 6, 2, 1, c3)
+          r(X + 1, Y + 3, 14, 9, pal.woodDark)
+          r(X + 2, Y + 4, 12, 7, pal.sky)
+          r(X + 3, Y + 5, 2, 1, pal.board)
+          r(X + 3, Y + 6, 1, 1, pal.board)
+          r(X + 8, Y + 4, 1, 7, pal.board)
+          r(X, Y + 12, 16, 1, pal.woodLight)
+          // A wall clock beside it.
+          r(X + 20, Y + 4, 8, 8, c3)
+          r(X + 21, Y + 5, 6, 6, pal.board)
+          r(X + 24, Y + 6, 1, 3, c3)
+          r(X + 24, Y + 8, 2, 1, c3)
           return
         case 'desk': {
           const writing = on(`${id}:write`)
+          drop(X + 2, Y + 32, 30, 2)
           r(X, Y + 19, 32, 13, c3)
           r(X + 1, Y + 20, 30, 4, pal.wood)
+          r(X + 1, Y + 20, 30, 1, pal.woodLight)
           r(X + 1, Y + 24, 30, 7, pal.woodDark)
+          sh(X + 1, Y + 29, 30, 2)
           r(X + 3, Y + 27, 11, 1, c3)
           r(X + 18, Y + 27, 11, 1, c3)
           for (let i = 0; i < 2; i++) {
@@ -800,6 +814,7 @@ export class Office {
             if (writing)
               for (let l = 0; l < 4; l++)
                 r(mx + 2, Y + 6 + l * 2, 2 + ((l * 5 + tick(140) + i * 3) % 7), 1, c3)
+            else hi(mx + 2, Y + 6, 2, 1)
             r(mx + 5, Y + 16, 2, 4, c3)
             r(mx + 1, Y + 21, 10, 2, pal.metal)
           }
@@ -807,12 +822,15 @@ export class Office {
         }
         case 'racks': {
           const running = on(`${id}:bash`)
+          drop(X + 2, Y + 32, 30, 2)
           for (let k = 0; k < 2; k++) {
             const x0 = X + 1 + k * 16
-            r(x0, Y, 14, 32, c3)
-            r(x0 + 1, Y + 1, 12, 30, pal.rack)
+            r(x0, Y + 1, 14, 31, c3)
+            r(x0 + 1, Y + 2, 12, 29, pal.rack)
+            hi(x0 + 1, Y + 2, 12, 1)
+            sh(x0 + 11, Y + 3, 2, 28)
             for (let u = 0; u < 6; u++) {
-              const uy = Y + 2 + u * 5
+              const uy = Y + 3 + u * 5
               r(x0 + 2, uy, 10, 4, c3)
               for (let l = 0; l < 3; l++) {
                 const lit = running
@@ -826,21 +844,27 @@ export class Office {
         }
         case 'staffDesk': {
           const working = on(`${id}:desk:${it.variant}`)
+          drop(X + 3, Y + 16, 28, 2)
           r(X + 1, Y + 6, 30, 10, c3)
           r(X + 2, Y + 7, 28, 4, pal.wood)
+          r(X + 2, Y + 7, 28, 1, pal.woodLight)
           r(X + 2, Y + 11, 28, 4, pal.woodDark)
+          sh(X + 2, Y + 14, 28, 1)
           r(X + 10, Y - 4, 12, 10, c3)
           r(X + 11, Y - 3, 10, 7, working ? pal.screenOn : pal.screenOff)
           if (working)
             for (let l = 0; l < 3; l++)
               r(X + 12, Y - 2 + l * 2, 2 + ((l * 5 + tick(140) + (it.variant ?? 0)) % 6), 1, c3)
+          else hi(X + 12, Y - 2, 2, 1)
           r(X + 4, Y + 8, 5, 2, pal.metal)
           return
         }
         case 'table': {
           const browsing = on(`${id}:web`)
+          drop(X + 3, Y + 14, 60, 2)
           r(X + 1, Y + 2, 62, 12, c3)
           r(X + 2, Y + 3, 60, 8, pal.wood)
+          r(X + 2, Y + 3, 60, 1, pal.woodLight)
           r(X + 2, Y + 11, 60, 2, pal.woodDark)
           for (let i = 0; i < 4; i++) {
             const lx = X + 3 + i * 16
@@ -852,15 +876,20 @@ export class Office {
           return
         }
         case 'plant':
+          drop(X + 3, Y + 14, 11, 2)
           plant(X, Y)
           return
         case 'arcades':
+          drop(X + 2, Y + 32, 30, 2)
           for (let i = 0; i < 2; i++) {
             const ax = X + 1 + i * 16
             const playing = on(i ? 'asteroids' : 'tetris')
             r(ax, Y + 3, 14, 29, c3)
             r(ax + 1, Y + 4, 12, 27, accent(i ? 3 : 1))
+            hi(ax + 1, Y + 4, 2, 27)
+            sh(ax + 11, Y + 4, 2, 27)
             r(ax + 2, Y + 5, 10, 3, pal.brand)
+            r(ax + 2, Y + 5, 10, 1, pal.boss)
             r(ax + 2, Y + 10, 10, 8, c3)
             r(ax + 3, Y + 11, 8, 6, playing ? pal.screenOn : pal.screenOff)
             const t = playing ? tick(160) : tick(700)
@@ -880,26 +909,34 @@ export class Office {
             r(ax + 8, Y + 20, 2, 1, pal.led)
             r(ax + 11, Y + 20, 1, 1, pal.led)
             r(ax + 5, Y + 25, 4, 3, c3)
+            sh(ax + 1, Y + 29, 12, 2)
           }
           return
         case 'tv':
-          r(X + 2, Y + 2, 26, 11, c3)
-          r(X + 3, Y + 3, 24, 6, pal.sky)
+          r(X + 2, Y + 3, 26, 10, c3)
+          r(X + 3, Y + 4, 24, 5, pal.sky)
           r(X + 3, Y + 9, 24, 3, pal.grass)
           r(X + 3 + (tick(120) % 21), Y + 6, 3, 3, accent(0))
           return
         case 'neon': {
-          r(X + 3, Y + 3, 30, 8, c3)
-          const neon = tick(700) % 6 === 0 ? pal.brandDark : pal.brand
-          drawText(ctx, 'CREW', X + 10, Y + 4, neon)
+          r(X + 2, Y + 3, 32, 10, pal.woodDark)
+          r(X + 3, Y + 4, 30, 8, c3)
+          const neon = tick(700) % 6 === 0 ? pal.brandDark : pal.boss
+          drawText(ctx, 'CREW', X + 10, Y + 5, neon)
           return
         }
         case 'counter':
+          drop(X + 2, Y + 32, 46, 2)
           r(X, Y + 19, 32, 13, c3)
-          r(X + 1, Y + 20, 30, 4, pal.wood)
-          r(X + 1, Y + 24, 30, 7, pal.woodDark)
+          r(X + 1, Y + 20, 30, 4, pal.board)
+          sh(X + 1, Y + 23, 30, 1)
+          r(X + 1, Y + 24, 30, 7, pal.runner)
+          r(X + 1, Y + 24, 30, 1, pal.runnerEdge)
+          for (let d = 0; d < 3; d++) r(X + 3 + d * 10, Y + 27, 6, 1, pal.runnerEdge)
+          sh(X + 1, Y + 29, 30, 2)
           r(X + 19, Y + 6, 11, 15, c3)
           r(X + 20, Y + 7, 9, 13, pal.metal)
+          hi(X + 20, Y + 7, 9, 1)
           r(X + 22, Y + 11, 5, 4, c3)
           r(X + 23, Y + 16, 3, 3, pal.board)
           if (on('coffee')) {
@@ -909,135 +946,198 @@ export class Office {
           }
           r(X + 4, Y + 17, 3, 3, accent(0))
           r(X + 9, Y + 17, 3, 3, accent(1))
+          // The fridge, with a couple of notes stuck on it.
           r(X + 33, Y + 1, 14, 31, c3)
           r(X + 34, Y + 2, 12, 29, pal.pcBody)
+          hi(X + 34, Y + 2, 12, 1)
+          sh(X + 43, Y + 3, 3, 28)
           r(X + 34, Y + 12, 12, 1, c3)
           r(X + 36, Y + 5, 1, 4, c3)
           r(X + 36, Y + 15, 1, 6, c3)
+          r(X + 39, Y + 16, 2, 2, pal.boss)
+          r(X + 40, Y + 20, 2, 2, accent(3))
           return
         case 'pong':
-          r(X + 2, Y + 3, 60, 27, c3)
-          r(X + 3, Y + 4, 58, 25, pal.pongTable)
-          r(X + 4, Y + 5, 56, 1, pal.board)
-          r(X + 4, Y + 27, 56, 1, pal.board)
-          r(X + 4, Y + 5, 1, 23, pal.board)
-          r(X + 59, Y + 5, 1, 23, pal.board)
-          r(X + 4, Y + 16, 56, 1, pal.board)
-          r(X + 31, Y + 1, 2, 30, c3)
-          r(X + 32, Y + 2, 1, 28, pal.board)
-          r(X + 4, Y + 30, 2, 2, c3)
-          r(X + 58, Y + 30, 2, 2, c3)
+          drop(X + 4, Y + 30, 60, 2)
+          r(X + 5, Y + 28, 2, 4, c3)
+          r(X + 57, Y + 28, 2, 4, c3)
+          r(X + 2, Y + 2, 60, 28, c3)
+          r(X + 3, Y + 3, 58, 22, pal.pongTable)
+          hi(X + 3, Y + 3, 58, 1)
+          r(X + 3, Y + 25, 58, 4, pal.pongTable)
+          sh(X + 3, Y + 25, 58, 4)
+          sh(X + 3, Y + 27, 58, 2)
+          r(X + 4, Y + 4, 56, 1, pal.board)
+          r(X + 4, Y + 23, 56, 1, pal.board)
+          r(X + 4, Y + 4, 1, 20, pal.board)
+          r(X + 59, Y + 4, 1, 20, pal.board)
+          r(X + 4, Y + 13, 56, 1, pal.board)
+          r(X + 31, Y, 2, 29, c3)
+          r(X + 32, Y + 1, 1, 27, pal.board)
           if ((active.get('pong') ?? 0) >= 2) {
             const phase = (now % 1400) / 1400
             const tri = phase < 0.5 ? phase * 2 : 2 - phase * 2
             const bx = Math.round(X + 6 + tri * 50)
             const arc = Math.round(Math.abs(Math.sin(phase * Math.PI * 2)) * 6)
-            r(bx, Y + 18, 2, 1, c3)
-            r(bx, Y + 14 - arc, 2, 2, c0)
+            r(bx, Y + 16, 2, 1, c3)
+            r(bx, Y + 12 - arc, 2, 2, c0)
           }
           return
         case 'pool': {
+          drop(X + 4, Y + 31, 44, 2)
+          r(X + 5, Y + 29, 2, 3, c3)
+          r(X + 41, Y + 29, 2, 3, c3)
           r(X + 2, Y + 2, 44, 28, c3)
-          r(X + 3, Y + 3, 42, 26, pal.woodDark)
-          r(X + 6, Y + 6, 36, 20, pal.pongTable)
+          r(X + 3, Y + 3, 42, 22, pal.wood)
+          r(X + 3, Y + 3, 42, 1, pal.woodLight)
+          r(X + 3, Y + 25, 42, 4, pal.woodDark)
+          sh(X + 3, Y + 27, 42, 2)
+          r(X + 6, Y + 6, 36, 16, pal.pongTable)
+          sh(X + 6, Y + 6, 36, 1)
           for (const [px, py] of [
             [5, 5],
             [23, 4],
             [41, 5],
-            [5, 25],
-            [23, 26],
-            [41, 25]
+            [5, 21],
+            [23, 22],
+            [41, 21]
           ])
             r(X + px, Y + py, 2, 2, c3)
           for (const [bx, by, color] of [
-            [30, 14, accent(0)],
-            [33, 12, accent(1)],
-            [33, 16, accent(4)],
-            [36, 14, c3]
+            [30, 13, accent(0)],
+            [33, 11, accent(1)],
+            [33, 15, accent(4)],
+            [36, 13, c3]
           ] as const)
             r(X + bx, Y + by, 2, 2, color)
           const cue = on('pool') ? 12 + Math.round(Math.abs(Math.sin(now / 400)) * 8) : 12
-          r(X + cue, Y + 15, 2, 2, c0)
-          if (on('pool')) r(X + cue - 14, Y + 15, 12, 1, pal.wood)
+          r(X + cue, Y + 13, 2, 2, c0)
+          if (on('pool'))
+            r(X + cue - 14 < X + 6 ? X + 6 : X + cue - 14, Y + 14, 8, 1, pal.woodLight)
           return
         }
         case 'vending':
+          drop(X + 3, Y + 16, 13, 2)
           r(X + 1, Y - 12, 14, 28, c3)
           r(X + 2, Y - 11, 12, 26, accent(0))
+          hi(X + 2, Y - 11, 12, 1)
+          sh(X + 11, Y - 10, 3, 25)
           r(X + 3, Y - 9, 7, 16, pal.sky)
-          for (let i = 0; i < 4; i++) r(X + 4, Y - 8 + i * 4, 5, 2, accent(i + 1))
-          r(X + 11, Y - 6, 2, 4, c3)
+          for (let i = 0; i < 4; i++) {
+            r(X + 4, Y - 8 + i * 4, 2, 2, accent(i + 1))
+            r(X + 7, Y - 8 + i * 4, 2, 2, accent(i + 2))
+            r(X + 3, Y - 6 + i * 4, 7, 1, pal.metal)
+          }
+          r(X + 11, Y - 6, 2, 4, pal.board)
           r(X + 3, Y + 9, 7, 3, c3)
           return
         case 'cooler':
+          drop(X + 5, Y + 16, 10, 2)
           r(X + 4, Y + 4, 10, 12, c3)
           r(X + 5, Y + 5, 8, 10, pal.pcBody)
+          sh(X + 11, Y + 5, 2, 10)
+          r(X + 7, Y + 8, 3, 2, accent(1))
           r(X + 5, Y - 6, 8, 10, c3)
           r(X + 6, Y - 5, 6, 8, pal.sky)
+          hi(X + 7, Y - 4, 1, 5)
           return
         case 'logo':
-          r(X + 2, Y + 2, 28, 10, c3)
-          r(X + 3, Y + 3, 26, 8, pal.board)
-          r(X + 7, Y + 6, 5, 4, pal.brandDark)
-          r(X + 5, Y + 4, 5, 4, pal.brand)
-          r(X + 15, Y + 5, 11, 1, c3)
-          r(X + 15, Y + 8, 8, 1, c3)
+          r(X + 2, Y + 3, 28, 10, pal.woodDark)
+          r(X + 3, Y + 4, 26, 8, pal.board)
+          r(X + 7, Y + 7, 5, 4, pal.brandDark)
+          r(X + 5, Y + 5, 5, 4, pal.brand)
+          r(X + 15, Y + 6, 11, 1, c3)
+          r(X + 15, Y + 9, 8, 1, c3)
           return
         case 'reception':
+          drop(X + 3, Y + 16, 60, 2)
           r(X + 8, Y - 5, 10, 7, c3)
+          r(X + 12, Y + 1, 2, 1, pal.metal)
           r(X + 1, Y + 1, 62, 15, c3)
-          r(X + 2, Y + 2, 60, 4, pal.wood)
-          r(X + 2, Y + 6, 60, 9, pal.woodDark)
-          r(X + 2, Y + 9, 60, 2, pal.brand)
+          r(X + 2, Y + 2, 60, 4, pal.board)
+          sh(X + 2, Y + 5, 60, 1)
+          r(X + 2, Y + 6, 60, 9, pal.wood)
+          r(X + 2, Y + 6, 60, 1, pal.woodLight)
+          for (let px = X + 7; px < X + 60; px += 8) r(px, Y + 8, 1, 6, pal.woodDark)
+          sh(X + 2, Y + 13, 60, 2)
+          r(X + 27, Y + 8, 10, 4, pal.brand)
+          r(X + 27, Y + 8, 10, 1, pal.boss)
           r(X + 49, Y - 1, 4, 3, pal.metal)
           r(X + 50, Y - 2, 2, 1, c3)
           return
         case 'chairs':
           for (let i = 0; i < 2; i++) {
             const cx = X + i * 16
-            r(cx + 2, Y + 2, 12, 5, c3)
-            r(cx + 3, Y + 3, 10, 3, accent(2))
+            drop(cx + 3, Y + 14, 12, 2)
+            r(cx + 2, Y + 1, 12, 6, c3)
+            r(cx + 3, Y + 2, 10, 4, accent(2))
+            hi(cx + 3, Y + 2, 10, 1)
             r(cx + 2, Y + 7, 12, 7, c3)
             r(cx + 3, Y + 8, 10, 5, accent(2))
+            hi(cx + 5, Y + 8, 6, 2)
+            sh(cx + 3, Y + 11, 10, 2)
+            sh(cx + 3, Y + 8, 2, 3)
+            sh(cx + 11, Y + 8, 2, 3)
           }
           return
         case 'mat':
           r(X + 2, Y + 3, 28, 11, pal.rugDark)
-          for (let i = 0; i < 3; i++) r(X + 4, Y + 5 + i * 3, 24, 1, pal.rugLight)
+          r(X + 3, Y + 4, 26, 9, pal.rug)
+          for (let i = 0; i < 3; i++) r(X + 5, Y + 5 + i * 3, 22, 1, pal.rugLight)
           r(X - 2, Y, 2, 16, c3)
           r(X + 32, Y, 2, 16, c3)
           r(X, Y + 14, 32, 2, pal.metal)
           return
         case 'awards':
           for (let i = 0; i < 3; i++) {
-            r(X + 4 + i * 8, Y + 3, 5, 7, c3)
-            r(X + 5 + i * 8, Y + 4, 3, 5, pal.boss)
+            r(X + 4 + i * 8, Y + 4, 5, 7, pal.woodDark)
+            r(X + 5 + i * 8, Y + 5, 3, 5, pal.boss)
+            hi(X + 5 + i * 8, Y + 5, 1, 2)
           }
           return
         case 'cityWindow':
-          r(X + 2, Y + 1, 60, 12, c3)
-          r(X + 3, Y + 2, 58, 10, pal.sky)
+          r(X + 2, Y + 3, 60, 10, pal.woodDark)
+          r(X + 3, Y + 4, 58, 8, pal.sky)
           for (let i = 0; i < 6; i++) {
-            const h = 3 + ((i * 5) % 6)
+            const h = 3 + ((i * 5) % 5)
             r(X + 4 + i * 9, Y + 12 - h, 6, h, pal.wallDark)
+            sh(X + 8 + i * 9, Y + 12 - h, 2, h)
+            for (let wy = Y + 13 - h; wy < Y + 11; wy += 2) r(X + 5 + i * 9, wy, 1, 1, pal.board)
           }
-          r(X + 31, Y + 2, 2, 10, c3)
+          r(X + 4, Y + 5, 2, 1, pal.board)
+          r(X + 4, Y + 6, 1, 1, pal.board)
+          r(X + 22, Y + 4, 1, 8, pal.board)
+          r(X + 41, Y + 4, 1, 8, pal.board)
+          r(X + 1, Y + 12, 62, 1, pal.woodLight)
           return
         case 'execDesk':
+          drop(X + 3, Y + 16, 60, 2)
           r(X + 1, Y + 1, 62, 15, c3)
           r(X + 2, Y + 2, 60, 5, pal.wood)
+          r(X + 2, Y + 2, 60, 1, pal.woodLight)
           r(X + 2, Y + 7, 60, 8, pal.woodDark)
+          sh(X + 2, Y + 13, 60, 2)
+          r(X + 4, Y + 9, 22, 4, c3)
+          r(X + 5, Y + 10, 20, 2, pal.woodDark)
+          r(X + 38, Y + 9, 22, 4, c3)
+          r(X + 39, Y + 10, 20, 2, pal.woodDark)
           r(X + 28, Y + 9, 8, 3, pal.boss)
+          r(X + 22, Y + 3, 7, 3, pal.board)
+          r(X + 23, Y + 4, 4, 1, pal.metal)
           r(X + 6, Y - 4, 12, 7, c3)
           r(X + 7, Y - 3, 10, 5, pal.screenOn)
           r(X + 52, Y - 3, 2, 5, c3)
-          r(X + 50, Y - 4, 6, 2, pal.boss)
+          r(X + 49, Y - 5, 8, 3, pal.boss)
+          hi(X + 49, Y - 5, 8, 1)
           return
         // The Owner's desk: a laptop, a mug and a small plant.
         case 'ownerDesk':
+          drop(X + 3, Y + 16, 28, 2)
           r(X + 1, Y + 5, 30, 11, c3)
           r(X + 2, Y + 6, 28, 4, pal.wood)
+          r(X + 2, Y + 6, 28, 1, pal.woodLight)
           r(X + 2, Y + 10, 28, 5, pal.woodDark)
+          sh(X + 2, Y + 13, 28, 2)
           r(X + 5, Y - 1, 11, 8, c3)
           r(X + 6, Y, 9, 6, pal.screenOn)
           r(X + 4, Y + 6, 13, 1, pal.metal)
@@ -1052,39 +1152,63 @@ export class Office {
           r(X + 4, Y + 6, W - 8, 24, pal.rug)
           r(X + 8, Y + 10, W - 16, 1, pal.rugLight)
           r(X + 8, Y + 25, W - 16, 1, pal.rugLight)
+          r(X + 8, Y + 10, 1, 16, pal.rugLight)
+          r(X + W - 9, Y + 10, 1, 16, pal.rugLight)
+          for (let fx = X + 3; fx < X + W - 3; fx += 3) {
+            r(fx, Y + 3, 1, 1, pal.rugLight)
+            r(fx, Y + 32, 1, 1, pal.rugLight)
+          }
           return
         case 'sofa':
+          drop(X + 3, Y + 15, 44, 2)
           r(X + 1, Y + 1, 46, 14, c3)
           r(X + 2, Y + 2, 44, 12, accent(1))
-          r(X + 2, Y + 2, 44, 2, accent(5))
-          r(X + 16, Y + 5, 1, 8, c3)
-          r(X + 31, Y + 5, 1, 8, c3)
+          hi(X + 2, Y + 2, 44, 1)
+          sh(X + 2, Y + 3, 44, 4)
+          hi(X + 6, Y + 7, 36, 1)
+          r(X + 16, Y + 7, 1, 6, c3)
+          r(X + 31, Y + 7, 1, 6, c3)
+          sh(X + 2, Y + 5, 4, 9)
+          sh(X + 42, Y + 5, 4, 9)
+          sh(X + 2, Y + 12, 44, 2)
+          r(X + 8, Y + 3, 6, 5, pal.boss)
+          hi(X + 8, Y + 3, 6, 1)
           return
         case 'screen': {
           const live = on('briefing:screen')
           const sw = W + 4
-          r(X - 2, Y + 1, sw, 13, c3)
-          r(X - 1, Y + 2, sw - 2, 11, live ? pal.board : pal.screenOff)
+          r(X - 2, Y + 3, sw, 10, c3)
+          r(X - 1, Y + 4, sw - 2, 8, live ? pal.board : pal.screenOff)
           if (live) {
             for (let i = 0; i < 6; i++) {
-              const h = 2 + ((i * 3 + tick(400)) % 7)
+              const h = 1 + ((i * 3 + tick(400)) % 6)
               r(X + 8 + i * 9, Y + 11 - h, 5, h, accent(i))
             }
-            r(X + sw - 32, Y + 4, 22, 1, c3)
+            r(X + sw - 32, Y + 5, 22, 1, c3)
             r(X + sw - 32, Y + 7, 16, 1, c2)
-            r(X + sw - 32, Y + 10, 19, 1, c2)
+            r(X + sw - 32, Y + 9, 19, 1, c2)
+          } else {
+            hi(X + 1, Y + 5, 4, 1)
+            hi(X + 1, Y + 6, 1, 1)
           }
           return
         }
         case 'chair':
           r(X + 3, Y + (it.variant ? 12 : 2), 10, 4, c3)
           r(X + 4, Y + (it.variant ? 13 : 3), 8, 2, accent(2))
+          hi(X + 4, Y + (it.variant ? 13 : 3), 8, 1)
           return
         case 'confTable':
+          drop(X + 3, Y + 30, W - 4, 2)
           r(X + 1, Y + 2, W - 2, 28, c3)
-          r(X + 2, Y + 3, W - 4, 24, pal.wood)
-          r(X + 2, Y + 27, W - 4, 2, pal.woodDark)
-          for (let i = 0; i < it.w; i++) r(X + i * TILE + 5, Y + 8, 6, 4, pal.board)
+          r(X + 2, Y + 3, W - 4, 21, pal.wood)
+          r(X + 2, Y + 3, W - 4, 1, pal.woodLight)
+          r(X + 2, Y + 24, W - 4, 5, pal.woodDark)
+          sh(X + 2, Y + 27, W - 4, 2)
+          for (let i = 0; i < it.w; i++) {
+            r(X + i * TILE + 5, Y + 8, 6, 4, pal.board)
+            r(X + i * TILE + 6, Y + 9, 4, 1, pal.metal)
+          }
           return
       }
     }
