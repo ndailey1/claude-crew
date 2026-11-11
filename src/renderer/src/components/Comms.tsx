@@ -281,7 +281,9 @@ export function Comms({
   const submit = async (text?: string, followUp = false): Promise<void> => {
     let typedText = (text ?? draft).trim()
     const typed = text === undefined && /^\/(\S+)\s*([\s\S]*)$/.exec(typedText)
-    const cmd = typed && SLASH.find((c) => c.name === typed[1])
+    // "/stop", "/clear" and "/review" are commands only on their own: "/clear the cache and
+    // rebuild" is a message, sent as typed.
+    const cmd = typed && SLASH.find((c) => c.name === typed[1] && ('text' in c || !typed[2].trim()))
     if (cmd && !offered[cmd.name]) {
       setFailure({ id: agent.id, text: `/${cmd.name} isn't available right now` })
       return
