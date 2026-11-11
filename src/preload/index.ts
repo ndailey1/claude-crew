@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type {
   AgentPolicy,
   AgentSettings,
@@ -84,6 +84,10 @@ const api = {
   removeAgent: (id: string) => ipcRenderer.invoke('crew:remove', id),
   pickWorkdir: (id: string) => ipcRenderer.invoke('crew:pickWorkdir', id),
   openPath: (path: string) => ipcRenderer.invoke('shell:openPath', path),
+  // Where a dropped or picked file lives on disk; '' for one that was pasted (see saveAttachment).
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
+  saveAttachment: (name: string, data: Uint8Array): Promise<string> =>
+    ipcRenderer.invoke('attach:save', name, data),
   platform: process.platform,
   signIn: () => ipcRenderer.invoke('claude:signIn'),
   needsGit: () => ipcRenderer.invoke('system:needsGit'),

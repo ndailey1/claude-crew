@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CEO_ID,
   EFFORTS,
@@ -69,6 +69,10 @@ export function Comms({
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
+  // Files to send along with the next request, as paths on this computer, per agent.
+  const [attached, setAttached] = useState<Record<string, string[]>>({})
+  const files = attached[agent.id] ?? []
+  const filePicker = useRef<HTMLInputElement>(null)
   // A request on its way to the main process: a second Enter must not send it twice.
   const [sending, setSending] = useState(false)
   const [models, setModels] = useState<ModelOption[]>([])
@@ -126,8 +130,27 @@ export function Comms({
     }
   }
 
+  // A file from disk is sent as where it is; a pasted one (a screenshot) is saved first.
+  const attach = async (picked: Iterable<File>): Promise<void> => {
+    const id = agent.id
+    for (const file of picked)
+      await attempt(async () => {
+        const path =
+          window.api.pathForFile(file) ||
+          (await window.api.saveAttachment(file.name, new Uint8Array(await file.arrayBuffer())))
+        setAttached((m) => ({ ...m, [id]: [...new Set([...(m[id] ?? []), path])] }))
+      })
+  }
+
   const submit = async (text?: string): Promise<void> => {
-    const prompt = (text ?? draft).trim()
+    // A starter question (text) goes as it is; what was typed takes the attached files along.
+    const sent = text === undefined ? files : []
+    const prompt = [
+      (text ?? draft).trim() || (sent.length ? 'See the attached files.' : ''),
+      sent.length ? `Attached files:\n${sent.map((f) => `- ${f}`).join('\n')}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n')
     if (!prompt || sending) return
     setSending(true)
     try {
@@ -136,7 +159,10 @@ export function Comms({
           window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
         )
       ) {
-        if (text === undefined) setDrafts((d) => ({ ...d, [agent.id]: '' }))
+        if (text === undefined) {
+          setDrafts((d) => ({ ...d, [agent.id]: '' }))
+          setAttached((m) => ({ ...m, [agent.id]: [] }))
+        }
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
       }
     } finally {
@@ -279,6 +305,7 @@ export function Comms({
         workdir={agent.workdir}
         details={details}
         queued={agent.running ? agent.queued : 0}
+        live={snapshot.live}
         empty={
           ceo
             ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here. Lost? Ask Guide (the ? at the top right)."
@@ -304,8 +331,34 @@ export function Comms({
           e.preventDefault()
           void submit()
         }}
+        onDragOver={(e) => {
+          if (!guide && e.dataTransfer.types.includes('Files')) e.preventDefault()
+        }}
+        onDrop={(e) => {
+          if (guide || !e.dataTransfer.files.length) return
+          e.preventDefault()
+          void attach(e.dataTransfer.files)
+        }}
       >
         {error && <div className="composer-error">{error}</div>}
+        {files.length > 0 && (
+          <div className="attachments">
+            {files.map((path) => (
+              <span key={path} className="attachment" title={path}>
+                {path.split(/[\\/]/).pop()}
+                <button
+                  type="button"
+                  aria-label={`Remove ${path}`}
+                  onClick={() =>
+                    setAttached((m) => ({ ...m, [agent.id]: files.filter((f) => f !== path) }))
+                  }
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {guide && (
           <div className="guide-starters">
             {GUIDE_STARTERS.map((q) => (
@@ -318,6 +371,11 @@ export function Comms({
         <textarea
           value={draft}
           onChange={(e) => setDrafts((d) => ({ ...d, [agent.id]: e.target.value }))}
+          onPaste={(e) => {
+            if (guide || !e.clipboardData.files.length) return
+            e.preventDefault()
+            void attach(e.clipboardData.files)
+          }}
           onKeyDown={(e) => {
             // Enter sends; Shift+Enter starts a new line. A held-down key sends nothing more.
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -346,6 +404,28 @@ export function Comms({
           />
         )}
         <div className="composer-actions">
+          {!guide && (
+            <>
+              <input
+                ref={filePicker}
+                type="file"
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files) void attach([...e.target.files])
+                  e.target.value = ''
+                }}
+              />
+              <button
+                type="button"
+                className="attach-button"
+                onClick={() => filePicker.current?.click()}
+                title="Attach files or pictures. You can also paste them or drop them here."
+              >
+                Attach
+              </button>
+            </>
+          )}
           {!guide && choices.length > 0 && (
             <label
               className="effort-pick"
@@ -396,7 +476,11 @@ export function Comms({
               Stop
             </button>
           )}
-          <button type="submit" className="primary" disabled={!draft.trim() || sending}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={(!draft.trim() && !files.length) || sending}
+          >
             {busy ? 'Queue' : guide ? 'Ask' : ceo ? 'Send' : 'Send task'}
           </button>
         </div>

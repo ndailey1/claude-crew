@@ -134,6 +134,9 @@ export type AgentEvent =
   | { type: 'agent'; agent: AgentInfo }
   | { type: 'subagents'; subagents: AgentInfo[] }
   | { type: 'log'; entry: LogEntry }
+  // A few more words of the reply (or of the thinking before it) being written right now. The
+  // finished message still arrives whole as a 'log' entry, which replaces what was streamed.
+  | { type: 'stream'; text: string; thinking: boolean }
   | { type: 'permission'; request: PermissionRequest | null; requests?: PermissionRequest[] }
   | { type: 'rate_limit'; rateLimit: RateLimit }
   | { type: 'usage'; usage: AgentUsage }
@@ -275,19 +278,23 @@ export interface NewProjectInput {
   parent: string
 }
 
-// 'new' saves the current crew (it can be switched back to) and starts a crew for the project.
+// 'new' starts another crew for the project and puts it on screen; the current one keeps working.
 export type ImportMode = 'add' | 'new'
 
-// A saved crew, for the crew picker. Only the active crew runs; the others wait on disk.
+// A crew, for the crew picker. Every crew runs at the same time; one is on screen.
 export interface CrewSummary {
   id: string
   name: string
   managers: number
   // Folder names of the repos its managers work in.
   projects: string[]
+  // Teammates on a task right now, and requests waiting for the Owner.
+  working: number
+  approvals: number
 }
 
 export interface CrewList {
+  // The crew on screen.
   active: string
   crews: CrewSummary[]
 }
@@ -329,6 +336,8 @@ export interface AgentSnapshot {
   permissions: PermissionRequest[]
   usage: AgentUsage
   policy: AgentPolicy
+  // The message being written right now (renderer only; see the 'stream' event).
+  live?: { text: string; thinking: boolean }
 }
 
 export interface BriefingUpdate {

@@ -53,6 +53,13 @@ export type View =
 export type Facing =
   { kind: 'agent'; info: AgentInfo } | { kind: 'screen' } | { kind: 'game'; game: GameId } | null
 
+// A piece of furniture on the map: clicking some of them opens a part of the app.
+export interface Thing {
+  room: RoomSpec
+  type: string
+  game: GameId | null
+}
+
 export interface BuildOverlay {
   rooms: RoomSpec[]
   selected: string | null
@@ -567,6 +574,15 @@ export class WorldEngine {
       }
     }
     return hit?.info ?? null
+  }
+
+  // The furniture under a point on the canvas (0..1), and the game it is, if any.
+  thingAt(fx: number, fy: number): Thing | null {
+    const { x, y } = this.tileAt(fx, fy)
+    const tx = Math.floor(x)
+    const ty = Math.floor(y)
+    const item = this.office.itemAt(tx, ty)
+    return item && { ...item, game: this.office.gameAt(tx, ty) }
   }
 
   roomAtPoint(fx: number, fy: number): RoomId | null {

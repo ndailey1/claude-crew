@@ -71,7 +71,7 @@ interface CrewApi {
   crews: {
     switch(id: string): Promise<void>
     rename(id: string, name: string): Promise<void>
-    /** Deletes a saved crew that isn't active; its worktrees stay on disk. */
+    /** Deletes a crew that is not on screen and not working; its worktrees stay on disk. */
     remove(id: string): Promise<void>
   }
   /** Hiring on request: the switch and limit, and removing a hired manager. */
@@ -91,6 +91,8 @@ interface CrewApi {
   removeAgent(id: string): Promise<void>
   pickWorkdir(id: string): Promise<string | null>
   openPath(path: string): Promise<string>
+  pathForFile(file: File): string
+  saveAttachment(name: string, data: Uint8Array): Promise<string>
   /** 'darwin', 'win32' or 'linux' */
   platform: string
   /** Opens a terminal window that signs the user in to their Claude account. */

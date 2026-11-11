@@ -142,10 +142,31 @@ export const MANUAL: ManualSection[] = [
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +
       'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
-      'the crew list to follow them.'
+      'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
+      "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
+      'whiteboard opens the Board, the Briefing room table opens Briefing, the front desk opens ' +
+      "Guide, the CEO's desk opens the CEO's chat, and the hangout's games can be played."
   },
   {
-    title: 'Hiring, Import and saved crews',
+    title: 'Keyboard shortcuts and the command palette',
+    text:
+      'Cmd+K (Ctrl+K on Windows and Linux), or the ⌘K button at the top right, opens the command ' +
+      'palette: type a few letters of a teammate, a screen or an action (for example "board", ' +
+      '"away" or "theme"), then press Enter. Cmd/Ctrl+1 to 9 jumps to a teammate by their place ' +
+      'in the crew list. Alt+Y allows the oldest waiting approval, Alt+N denies it and Alt+A ' +
+      'always allows it; these work even while typing. ? opens Guide and P walks the office.'
+  },
+  {
+    title: 'Attaching files and watching replies',
+    text:
+      'To send a file or picture with a request, click Attach under the message box, drop the ' +
+      'file on the box, or paste it (a screenshot, say). Each one shows as a small tag you can ' +
+      'remove with ×; the teammate is told where the file is and reads it. Guide does not take ' +
+      'files. Replies appear word by word as they are written (marked "writing…", or "thinking…" ' +
+      'in grey while the teammate is still reasoning).'
+  },
+  {
+    title: 'Hiring, Import and several crews',
     text:
       '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team. ' +
       'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
@@ -155,10 +176,17 @@ export const MANUAL: ManualSection[] = [
       'another place) and a new crew of just the CEO and Guide. The CEO asks you a few ' +
       'clickable questions, then shows a card with a plan and a team; click Hire this team, ' +
       'or tell the CEO what to change. The plan is saved as PLAN.md in the folder and the CEO ' +
-      'hands out the first steps. Your previous crew is saved. The crew ' +
-      'menu (the crew name at the top left) lists saved crews: switch between them (everyone ' +
-      'must be idle first), rename or remove them. Only one crew works at a time; the others ' +
-      'wait where they left off.'
+      'hands out the first steps. Every crew keeps working at the same time; one is on ' +
+      'screen. The crew menu (the crew name at the top left) lists them with who is working ' +
+      'and how many requests wait for you (a number next to the crew name counts the ones ' +
+      'waiting in other crews). Switch to any crew at any time, or rename it; a crew can be ' +
+      'removed once nobody in it is working. Notifications from a crew that is not on screen ' +
+      'start with its name, and clicking one switches to it. Away mode and signing in apply ' +
+      'to every crew. The command palette (Cmd/Ctrl+K) can switch crews too. The Campus button ' +
+      '(top bar, next to the crew name) shows every crew at once as a building in place of the ' +
+      'office map: a window is lit for each teammate at work, a "!" over the roof means ' +
+      'someone inside needs you, and the flag marks the crew on screen. Click a building to go ' +
+      'into that crew, the empty lot to start a new project, or Back to the office to leave.'
   },
   {
     title: 'Review & land',

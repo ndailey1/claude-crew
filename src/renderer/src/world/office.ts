@@ -654,6 +654,18 @@ export class Office {
     return !!screen && y === r.spec.y && lx >= screen.x && lx < screen.x + screen.w
   }
 
+  // The furniture drawn on a tile, with its room. Rugs, mats and chairs don't count.
+  itemAt(x: number, y: number): { room: RoomSpec; type: string } | null {
+    const r = this.roomAt(x, y)
+    if (!r) return null
+    const lx = x - r.spec.x
+    const ly = y - r.spec.y
+    const it = r.items.find(
+      (i) => !i.soft && lx >= i.x && lx < i.x + i.w && ly >= i.y && ly < i.y + i.h
+    )
+    return it ? { room: r.spec, type: it.type } : null
+  }
+
   gameAt(x: number, y: number): GameId | null {
     const r = this.roomAt(x, y)
     if (r?.spec.kind !== 'hangout') return null

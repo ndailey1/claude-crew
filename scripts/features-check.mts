@@ -12,6 +12,14 @@ import type { AgentSnapshot, CrewSnapshot, LogEntry } from '../src/shared/types'
 
 const root = process.env.FEATURES_TMP ?? join(tmpdir(), 'crew-features-check')
 const userData = join(root, 'userData')
+// A file of the crew on screen (every crew has its own folder; see src/main/crews.ts).
+const crewFile = (name: string): string =>
+  join(
+    userData,
+    'crews',
+    JSON.parse(readFileSync(join(userData, 'crews.json'), 'utf8')).active,
+    name
+  )
 const repo = join(root, 'repo')
 const shots = process.env.SHOTS ?? join(root, 'shots')
 const ghStub = join(root, 'gh-stub.sh')
@@ -151,7 +159,7 @@ if (!skip.has('restart')) {
   })
   check('second task queued behind the first', (await agentOf('engineer')).agent.queued === 1)
   await quit()
-  const stored = JSON.parse(readFileSync(join(userData, 'sessions.json'), 'utf8'))
+  const stored = JSON.parse(readFileSync(crewFile('sessions.json'), 'utf8'))
   check(
     'quitting saved the running task and the queue',
     !!stored.engineer?.current &&
@@ -248,7 +256,7 @@ check('task still finished', lastResult(ops.log)?.result.ok === true)
 await select('Ops')
 await page.waitForTimeout(300)
 await shot('3-away-on')
-const persisted = JSON.parse(readFileSync(join(userData, 'runtime.json'), 'utf8'))
+const persisted = JSON.parse(readFileSync(crewFile('runtime.json'), 'utf8'))
 check('away toggle persisted', persisted.away?.on === true)
 await page.click('.away-chip')
 await page.waitForSelector('.digest-modal')

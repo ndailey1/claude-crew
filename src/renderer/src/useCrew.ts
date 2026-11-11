@@ -76,13 +76,23 @@ function reducer(state: CrewState, action: Action): CrewState {
   let next: AgentSnapshot
   switch (e.type) {
     case 'agent':
-      next = { ...current, agent: e.agent }
+      // Nothing is being written once the task is over (e.g. stopped mid-sentence).
+      next = { ...current, agent: e.agent, live: e.agent.running ? current.live : undefined }
       break
     case 'subagents':
       next = { ...current, subagents: e.subagents }
       break
     case 'log':
-      next = { ...current, log: [...current.log, e.entry] }
+      next = { ...current, log: [...current.log, e.entry], live: undefined }
+      break
+    case 'stream':
+      next = {
+        ...current,
+        live:
+          current.live?.thinking === e.thinking
+            ? { text: current.live.text + e.text, thinking: e.thinking }
+            : { text: e.text, thinking: e.thinking }
+      }
       break
     case 'permission':
       next = {

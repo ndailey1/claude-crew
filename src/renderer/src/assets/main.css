@@ -1019,6 +1019,171 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* Campus: every crew as a building (world/Campus.tsx) */
+.campus-stage {
+  place-items: start;
+  overflow: auto;
+}
+.campus {
+  position: relative;
+}
+.campus-canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+.campus-lot {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+.campus-lot:hover:not(:disabled),
+.campus-lot:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.campus-sign {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Right under the street, like a street sign. */
+  justify-content: flex-start;
+  padding-top: 4px;
+  gap: 3px;
+  max-width: 100%;
+  overflow: hidden;
+}
+.campus-name,
+.campus-status {
+  max-width: 100%;
+  padding: 3px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(8, 10, 20, 0.78);
+  color: #fff;
+}
+.campus-name {
+  font: 8px var(--pixel);
+  text-transform: uppercase;
+}
+.campus-lot.here .campus-name {
+  color: var(--accent);
+}
+.campus-status {
+  font: 500 11px var(--ui);
+  color: #d5dbee;
+}
+.campus-lot.needs .campus-status {
+  color: var(--warn);
+}
+.new-project-button.on {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+/* Files attached to the next request */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel-2);
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+}
+.attachment button {
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+  color: var(--muted);
+}
+.attach-button {
+  margin-right: auto;
+}
+
+/* A message still being written */
+.entry.text.live.thinking .prose {
+  color: var(--muted);
+  font-style: italic;
+}
+.entry.text.live .prose > :last-child::after {
+  content: '▍';
+  color: var(--muted);
+  animation: live-caret 1s steps(2) infinite;
+}
+@keyframes live-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Command palette (Cmd/Ctrl+K) */
+.modal.palette {
+  width: 520px;
+  align-self: start;
+  margin-top: 14vh;
+}
+.palette-input {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 12px 14px;
+  background: transparent;
+  font: 14px var(--ui);
+}
+.palette-input:focus {
+  outline: none;
+}
+.palette-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 6px;
+}
+.palette-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 7px 10px;
+  text-align: left;
+  font: 13px var(--ui);
+  color: var(--text);
+}
+.palette-item.on {
+  background: var(--panel-2);
+}
+.palette-hint,
+.palette-empty {
+  color: var(--muted);
+  font: 500 12px var(--ui);
+}
+.palette-empty {
+  padding: 10px;
+}
+.palette-button {
+  cursor: pointer;
+}
+.palette-button:hover {
+  color: var(--text);
+}
+
 /* Add-agent dialog */
 .modal-backdrop {
   position: fixed;
@@ -2331,6 +2496,18 @@ textarea:focus {
   left: 0;
   right: auto;
   width: 340px;
+}
+.crew-switch-alert {
+  flex-shrink: 0;
+}
+.crews-live {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.crews-needs {
+  color: var(--warn);
+  font-weight: 600;
 }
 .crews-list {
   display: flex;

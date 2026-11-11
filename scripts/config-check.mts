@@ -47,7 +47,8 @@ await page.waitForTimeout(1500)
 console.log('[c2] saved by itself')
 
 const userData = await app.evaluate(({ app }) => app.getPath('userData'))
-const stored = JSON.parse(readFileSync(join(userData, 'crew.json'), 'utf8')).find(
+const active = JSON.parse(readFileSync(join(userData, 'crews.json'), 'utf8')).active
+const stored = JSON.parse(readFileSync(join(userData, 'crews', active, 'crew.json'), 'utf8')).find(
   (a: { id: string }) => a.id === 'researcher'
 )
 console.log('[c3] persisted:', {
