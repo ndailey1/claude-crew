@@ -375,16 +375,18 @@ export class AgentSession {
     this.hooks?.changed()
   }
 
-  resetSession(): void {
+  // Starts a new conversation, or picks a past one up again (see Crew.resumeConversation).
+  resetSession(past?: Pick<StoredSession, 'sessionId' | 'model' | 'log' | 'totals'>): void {
     if (this.busy) throw new Error('Cannot reset while a task is running')
     const dropped = this.queue
-    this.log = []
+    this.log = past?.log ?? []
     this.queue = []
-    this.totals = null
+    this.totals = past?.totals ?? null
     this.subs.clear()
     this.emitSubs()
     this.update({
-      sessionId: null,
+      sessionId: past?.sessionId ?? null,
+      model: past?.model ?? this.info.model,
       status: 'idle',
       activity: 'Waiting for a task',
       queued: 0,

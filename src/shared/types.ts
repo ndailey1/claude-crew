@@ -607,6 +607,22 @@ export interface AwayState {
   digest: AwayDigest | null
 }
 
+// A conversation with a teammate that Start fresh set aside: it can be read again and resumed.
+export interface PastSummary {
+  id: string
+  // What the first task asked for.
+  title: string
+  startedAt: number
+  endedAt: number
+  tasks: number
+  // Where a search matched, when it wasn't in the title.
+  snippet?: string
+}
+
+export interface PastConversation extends PastSummary {
+  log: LogEntry[]
+}
+
 // Review & land
 export interface ReviewFile {
   path: string

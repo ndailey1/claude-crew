@@ -60,8 +60,10 @@ export const MANUAL: ManualSection[] = [
       'Click any manager in the crew list to open their Comms and give them a task straight ' +
       'from the box at the bottom (Send task); the CEO is told so it stays in the loop. A ' +
       "manager's Comms also shows their folder (click it to open it), what they have spent, " +
-      'and buttons: Review (when they work on a project with git), Start fresh (forgets the ' +
-      'conversation, keeps the files), Remove (takes them off the crew; their folder stays), ' +
+      'and buttons: Review (when they work on a project with git), Start fresh (starts a new ' +
+      'conversation and keeps the old one in History; the files stay), History (past ' +
+      'conversations: search them, open one to read it, and click Resume this conversation to ' +
+      'carry on from where it stopped; the current one then moves to History), Remove (takes them off the crew; their folder stays), ' +
       'Show details (the technical side) and Stop while they work. "Then hand to" under the ' +
       'box passes the finished result to another teammate.'
   },

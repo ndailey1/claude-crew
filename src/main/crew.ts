@@ -77,6 +77,8 @@ import {
   type HireSpec,
   type HiringState,
   type OrphanItem,
+  type PastConversation,
+  type PastSummary,
   type ReviewInfo,
   type RuleSuggestion,
   type GitStatus,
@@ -105,6 +107,13 @@ import {
 // Approval rules, caps and standing hand-offs live next to the settings in crew.json, but are
 // edited separately (the Config form's Save never touches them).
 export type StoredAgent = AgentSettings & { id: string; workdir: string } & Partial<AgentPolicy>
+
+// A past conversation as kept on disk: with what resuming it needs.
+type StoredPast = PastConversation &
+  Pick<StoredSession, 'sessionId' | 'totals'> & {
+    model: string | null
+  }
+const MAX_PAST = 30
 
 // What a crew needs from the app that runs every crew side by side (see fleet.ts).
 export interface CrewHost {
@@ -447,6 +456,8 @@ export class Crew {
   private board!: Board
   private sessionsFile: string
   private runtimeFile: string
+  private pastFile: string
+  private past: Record<string, StoredPast[]> = {}
   private runtime: Runtime = emptyRuntime()
   private saveTimer: NodeJS.Timeout | null = null
   // Set once the app is quitting (or the crew is removed): the state on disk is final.
@@ -465,6 +476,7 @@ export class Crew {
     this.layoutFile = join(dir, 'layout.json')
     this.sessionsFile = join(dir, 'sessions.json')
     this.runtimeFile = join(dir, 'runtime.json')
+    this.pastFile = join(dir, 'history.json')
     this.open()
   }
 
@@ -506,6 +518,7 @@ export class Crew {
       }
     )
     this.loadRuntime()
+    this.loadPast()
     this.agents = this.load()
     const stored = this.loadSessions()
     for (const a of this.agents) this.start(a, stored[a.id])
@@ -1744,8 +1757,102 @@ export class Crew {
     this.session(id).stop()
   }
 
+  // Start fresh: the conversation so far is set aside in History, not thrown away.
   reset(id: string): void {
+    const past = this.setAside(id)
     this.session(id).resetSession()
+    if (past) this.keepPast(id, past)
+    this.emitRoster()
+  }
+
+  // ---- History: past conversations, per teammate (history.json) ----
+
+  // The conversation a teammate is in now, as a History entry; null when nothing was asked yet.
+  private setAside(id: string): StoredPast | null {
+    const { sessionId, model, log, totals } = this.session(id).persist()
+    const tasks = log.flatMap((e) => (e.kind === 'task' ? [e] : []))
+    if (!tasks.length) return null
+    return {
+      id: randomUUID(),
+      title: firstLine(tasks[0].text, 80),
+      startedAt: log[0].ts,
+      endedAt: log[log.length - 1].ts,
+      tasks: tasks.length,
+      log,
+      sessionId,
+      model: model ?? null,
+      totals
+    }
+  }
+
+  private keepPast(id: string, past: StoredPast): void {
+    // ponytail: the oldest are dropped past MAX_PAST per teammate; archive to files if that hurts.
+    this.past[id] = [past, ...(this.past[id] ?? [])].slice(0, MAX_PAST)
+    this.savePast()
+  }
+
+  private savePast(): void {
+    if (this.frozen) return
+    mkdirSync(this.dir, { recursive: true })
+    writeJson(this.pastFile, this.past)
+  }
+
+  private loadPast(): void {
+    try {
+      const stored = existsSync(this.pastFile)
+        ? JSON.parse(readFileSync(this.pastFile, 'utf8'))
+        : null
+      this.past = stored && typeof stored === 'object' ? stored : {}
+    } catch (err) {
+      console.warn(`Could not read ${this.pastFile}`, err)
+      this.past = {}
+    }
+  }
+
+  // Newest first. With a query: those whose title or any message contains it.
+  history(id: string, query = ''): PastSummary[] {
+    const q = query.trim().toLowerCase()
+    const summary = ({ id, title, startedAt, endedAt, tasks }: StoredPast): PastSummary => ({
+      id,
+      title,
+      startedAt,
+      endedAt,
+      tasks
+    })
+    return (this.past[id] ?? []).flatMap((p) => {
+      if (!q || p.title.toLowerCase().includes(q)) return [summary(p)]
+      for (const e of p.log) {
+        const text = e.kind === 'result' ? e.result.text : 'text' in e ? e.text : ''
+        const at = text.toLowerCase().indexOf(q)
+        if (at >= 0)
+          return [{ ...summary(p), snippet: clip(text.slice(Math.max(0, at - 30)), 120) }]
+      }
+      return []
+    })
+  }
+
+  pastConversation(id: string, pastId: string): PastConversation {
+    const p = (this.past[id] ?? []).find((x) => x.id === pastId)
+    if (!p) throw new Error('That conversation is gone')
+    const { id: _id, title, startedAt, endedAt, tasks, log } = p
+    return { id: _id, title, startedAt, endedAt, tasks, log }
+  }
+
+  // Picks a past conversation up again; the current one takes its place in History.
+  resumeConversation(id: string, pastId: string): void {
+    const p = (this.past[id] ?? []).find((x) => x.id === pastId)
+    if (!p) throw new Error('That conversation is gone')
+    const current = this.setAside(id)
+    this.session(id).resetSession(p)
+    this.past[id] = this.past[id].filter((x) => x.id !== pastId)
+    if (current) this.keepPast(id, current)
+    else this.savePast()
+    this.emitRoster()
+  }
+
+  removeConversation(id: string, pastId: string): void {
+    this.past[id] = (this.past[id] ?? []).filter((x) => x.id !== pastId)
+    this.savePast()
   }
 
   // With "always" and a rule, the rule is saved for the agent and applies from now on.

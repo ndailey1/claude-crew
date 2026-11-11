@@ -1019,6 +1019,47 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* A teammate's past conversations (components/HistoryDialog.tsx) */
+.modal.history {
+  display: flex;
+  flex-direction: column;
+  width: 640px;
+  height: 78vh;
+}
+.history-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+.history-title {
+  color: var(--text);
+  font: 500 13px var(--ui);
+}
+.history-snippet {
+  color: var(--muted);
+  font: 12px var(--ui);
+  overflow-wrap: anywhere;
+}
+.history-error {
+  margin: 0 14px;
+}
+
 /* Campus: every crew as a building (world/Campus.tsx) */
 .campus-stage {
   place-items: start;
