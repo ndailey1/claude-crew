@@ -1,12 +1,15 @@
-// Saved crews, end to end and without any Claude calls (repo analysis is stubbed with a fixed
-// proposal): an old single-crew userData upgrades in place (and gets its CEO agent, with the
-// rest of its roster untouched); importing project A and then
-// project B as new crews keeps each crew's roster, staff, settings, sessions, layout and board;
-// switching back finds them as they were, after a restart too; ids stay unique across crews;
-// removing a saved crew keeps its worktrees (and clean-up finds them); a switch cut short by a
-// crash is finished on the next start.
+// Several crews, end to end and without any Claude calls (repo analysis is stubbed with a fixed
+// proposal): an old single-crew userData moves into its crew's own folder (and gets its CEO
+// agent, with the rest of its roster untouched); importing project A and then project B as new
+// crews keeps each crew's roster, staff, settings, sessions, layout and board, each in its own
+// folder; switching back finds them as they were, after a restart too; ids stay unique across
+// crews; removing a crew keeps its worktrees (and clean-up finds them); a switch cut short by a
+// crash in a version that ran one crew at a time is finished on the next start.
+// With LIVE=1, one tiny question for Guide (Haiku, on your Claude plan) checks that a crew keeps
+// working while another is on screen, and that its work shows only in its own crew.
 // Runs in a scratch folder (userData, two throwaway git repos, agent folders) with the window
-// moved off-screen. Usage: CREWS_TMP=<scratch dir> npx tsx scripts/crews-check.mts (after a build)
+// moved off-screen. Usage: CREWS_TMP=<scratch dir> [LIVE=1] npx tsx scripts/crews-check.mts
+// (after a build)
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import {
@@ -15,6 +18,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs'
@@ -42,6 +46,17 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'))
 const writeJson = (path: string, value: unknown): void =>
   writeFileSync(path, JSON.stringify(value, null, 2))
+const CREW_FILES = [
+  'crew.json',
+  'layout.json',
+  'sessions.json',
+  'board.json',
+  'briefing.json',
+  'runtime.json'
+]
+// A crew's own file (see src/main/crews.ts).
+const crewFile = (id: string, name: string): string => join(userData, 'crews', id, name)
+const looseFiles = (): string[] => CREW_FILES.filter((f) => existsSync(join(userData, f)))
 
 // ---- Two throwaway repos ----
 function makeRepo(name: string): string {
@@ -348,7 +363,7 @@ check(
 )
 check('upgrade: named "My crew"', index1.crews[0].name === 'My crew')
 check('upgrade: picker shows it', (await pickerName(page)) === 'My crew')
-const upgraded = readJson(join(userData, 'crew.json'))
+const upgraded = readJson(crewFile(oldId, 'crew.json'))
 check('upgrade: roster file keeps the old agents', same(withoutCeo(upgraded), oldCrew), upgraded)
 check(
   'upgrade: a CEO agent is added first',
@@ -360,18 +375,11 @@ check(
   "upgrade: legacy queued task counts as the Owner's",
   agentOf(await snap(page), 'Eng')?.agent.queued === 1
 )
+check('upgrade: no crew files left in userData itself', !looseFiles().length, looseFiles())
 check(
-  'upgrade: files stay in place',
-  same(
-    readdirSync(userData)
-      .filter((f) => seededFiles.includes(f))
-      .sort(),
-    seededFiles
-  )
-)
-check(
-  'upgrade: nothing moved to crews/',
-  !existsSync(join(userData, 'crews')) || !readdirSync(join(userData, 'crews')).length
+  "upgrade: the files moved to the crew's own folder",
+  seededFiles.every((f) => existsSync(crewFile(oldId, f))),
+  readdirSync(join(userData, 'crews', oldId))
 )
 await checkOld(page, 'upgrade')
 await page.click('.crew-switch')
@@ -391,9 +399,9 @@ check(
   await rosterNames(page)
 )
 check(
-  'new crew A: old crew saved',
-  same(withoutCeo(readJson(join(userData, 'crews', oldId, 'crew.json'))), oldCrew) &&
-    readJson(join(userData, 'crews', oldId, 'sessions.json')).engineer.sessionId === 'sess-old'
+  'new crew A: old crew kept in its folder',
+  same(withoutCeo(readJson(crewFile(oldId, 'crew.json'))), oldCrew) &&
+    readJson(crewFile(oldId, 'sessions.json')).engineer.sessionId === 'sess-old'
 )
 check(
   'new crew A: has its own CEO',
@@ -423,14 +431,14 @@ alphaLayout = (await snap(page)).layout
 await app.close()
 
 // Some history for A, as if Ada had worked (sessions and board are written by the app).
-const sessions = readJson(join(userData, 'sessions.json'))
+const sessions = readJson(crewFile(alphaId, 'sessions.json'))
 sessions.ada = storedSession('sess-ada', 'Build the login page', 'Then add a logout button')
-writeJson(join(userData, 'sessions.json'), sessions)
-const board = existsSync(join(userData, 'board.json'))
-  ? readJson(join(userData, 'board.json'))
+writeJson(crewFile(alphaId, 'sessions.json'), sessions)
+const board = existsSync(crewFile(alphaId, 'board.json'))
+  ? readJson(crewFile(alphaId, 'board.json'))
   : { claims: [], posts: [], touches: [], branches: {}, conflicts: [] }
 board.posts = [post('ada', 'Ada', 'Login page done'), ...board.posts]
-writeJson(join(userData, 'board.json'), board)
+writeJson(crewFile(alphaId, 'board.json'), board)
 
 // ---- 3. Restart, import project B as a new crew, switch back to A ----
 ;({ app, page } = await launch())
@@ -464,7 +472,12 @@ await page.click('.crew-switch')
 await shot(page, 'picker-three-crews')
 await switchUi(page, 'Alpha App')
 await checkAlpha(page, 'switched back')
-check("switched back: A's saved copy cleared", !existsSync(join(userData, 'crews', alphaId)))
+check(
+  'switched back: every crew keeps its own folder',
+  [oldId, alphaId, betaId].every((id) => existsSync(crewFile(id, 'crew.json'))) &&
+    !looseFiles().length,
+  looseFiles()
+)
 await shot(page, 'switched-back-to-alpha')
 
 // ---- 4. Rename and remove B ----
@@ -514,31 +527,21 @@ await page.waitForFunction(
 await checkAlpha(page, 'restart 2 → A')
 await app.close()
 
-// ---- 6. A switch cut short by a crash is finished on the next start ----
-// As if the app died while putting the old crew's files in place: A's files are saved, the
-// index is marked, and only the old roster made it into place.
-mkdirSync(join(userData, 'crews', alphaId), { recursive: true })
-for (const f of [
-  'crew.json',
-  'layout.json',
-  'sessions.json',
-  'board.json',
-  'briefing.json',
-  'runtime.json'
-])
-  if (existsSync(join(userData, f)))
-    copyFileSync(join(userData, f), join(userData, 'crews', alphaId, f))
+// ---- 6. A switch cut short by a crash, in a version that ran one crew at a time ----
+// That version saved A's files to its folder, marked the index and was putting the old crew's
+// files into userData itself when it died: only the old roster made it there.
 writeJson(join(userData, 'crews.json'), {
   ...readJson(join(userData, 'crews.json')),
   switching: oldId
 })
-copyFileSync(join(userData, 'crews', oldId, 'crew.json'), join(userData, 'crew.json'))
+copyFileSync(crewFile(oldId, 'crew.json'), join(userData, 'crew.json'))
 ;({ app, page } = await launch())
 check(
   'crash: switch finished',
   readJson(join(userData, 'crews.json')).active === oldId &&
     !readJson(join(userData, 'crews.json')).switching
 )
+check('crash: the partial copy is dropped', !looseFiles().length, looseFiles())
 check('crash: picker', (await pickerName(page)) === 'My crew')
 await checkOld(page, 'crash')
 await page.evaluate((id) => window.api.crews.switch(id), alphaId)
@@ -546,6 +549,116 @@ await page.waitForFunction(
   () => document.querySelector('.crew-switch-name')?.textContent === 'Alpha App'
 )
 await checkAlpha(page, 'crash → A')
+
+// ---- 7. LIVE: a crew keeps working while another is on screen ----
+if (process.env.LIVE === '1') {
+  const question = 'In one sentence, what is the Board tab for?'
+  const guideLog = async (): Promise<CrewSnapshot['agents'][number]['log']> =>
+    (await snap(page)).agents.find((a) => a.agent.id === 'guide')!.log
+  const before = (await guideLog()).length
+  await page.evaluate((q) => window.api.run('guide', q), question)
+  // Switching no longer waits for anybody to be idle.
+  await page.evaluate((id) => window.api.crews.switch(id), oldId)
+  await page.waitForFunction(
+    () => document.querySelector('.crew-switch-name')?.textContent === 'My crew'
+  )
+  const alphaLive = async (): Promise<{ working: number; approvals: number }> => {
+    const c = (await snap(page)).crews.crews.find((x) => x.name === 'Alpha App')!
+    return { working: c.working, approvals: c.approvals }
+  }
+  check('live: Alpha works in the background', (await alphaLive()).working === 1, await alphaLive())
+  await page.click('.crew-switch')
+  await page.waitForSelector('.crews-item:has-text("Alpha App") .crews-live:has-text("working")')
+  await shot(page, 'picker-alpha-working')
+  await page.keyboard.press('Escape')
+  for (let i = 0; i < 120 && (await alphaLive()).working; i++) await page.waitForTimeout(500)
+  check('live: Alpha finished in the background', (await alphaLive()).working === 0)
+  check(
+    "live: the old crew's Guide saw none of it",
+    !(await guideLog()).some((e) => e.kind === 'task' && e.text === question)
+  )
+  await page.click('.crew-row[data-agent="guide"]')
+  check(
+    "live: nothing of Alpha's in the old crew's Comms",
+    !(await page
+      .getByText(question)
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+  await page.evaluate((id) => window.api.crews.switch(id), alphaId)
+  await page.waitForFunction(
+    () => document.querySelector('.crew-switch-name')?.textContent === 'Alpha App'
+  )
+  const after = (await guideLog()).slice(before)
+  check(
+    "live: Alpha's Guide answered",
+    after.some((e) => e.kind === 'task' && e.text === question) &&
+      after.some((e) => e.kind === 'result' && e.result.ok),
+    after.map((e) => e.kind)
+  )
+}
+await app.close()
+
+// ---- 8. Upgrade from a version that ran one crew at a time ----
+// It kept the crew on screen in userData itself and the others in crews/<id>/.
+for (const f of CREW_FILES)
+  if (existsSync(crewFile(oldId, f))) renameSync(crewFile(oldId, f), join(userData, f))
+rmSync(join(userData, 'crews', oldId), { recursive: true })
+writeJson(join(userData, 'crews.json'), {
+  ...readJson(join(userData, 'crews.json')),
+  active: oldId
+})
+;({ app, page } = await launch())
+check('one-crew upgrade: no crew files left in userData itself', !looseFiles().length, looseFiles())
+check(
+  "one-crew upgrade: moved to the crew's own folder",
+  existsSync(crewFile(oldId, 'crew.json')) && existsSync(crewFile(alphaId, 'crew.json'))
+)
+check(
+  'one-crew upgrade: both crews listed',
+  same(
+    (await snap(page)).crews.crews.map((c) => c.name),
+    ['My crew', 'Alpha App']
+  ),
+  (await snap(page)).crews
+)
+await checkOld(page, 'one-crew upgrade')
+await page.evaluate((id) => window.api.crews.switch(id), alphaId)
+await page.waitForFunction(
+  () => document.querySelector('.crew-switch-name')?.textContent === 'Alpha App'
+)
+await checkAlpha(page, 'one-crew upgrade → A')
+
+// ---- 9. Campus: every crew as a building ----
+await page.click('.topbar button:has-text("Campus")')
+await page.waitForSelector('.campus-lot')
+check('campus: a lot per crew and an empty one', (await page.locator('.campus-lot').count()) === 3)
+check(
+  'campus: the crew on screen is marked',
+  (await page.locator('.campus-lot.here .campus-name').textContent()) === 'Alpha App'
+)
+check('campus: takes the place of the office', (await page.locator('.cam-canvas').count()) === 0)
+await page.waitForTimeout(300)
+await shot(page, 'campus')
+await page.click('.campus-lot:has-text("My crew")')
+await page.waitForFunction(
+  () =>
+    document.querySelector('.crew-switch-name')?.textContent === 'My crew' &&
+    !document.querySelector('.campus-lot') &&
+    !!document.querySelector('.cam-canvas')
+)
+check('campus: clicking a building goes into that crew', true)
+await page.click('.topbar button:has-text("Campus")')
+await page.click('.campus-lot:has-text("New project")')
+check(
+  'campus: the empty lot starts a new project',
+  await page
+    .locator('.modal')
+    .waitFor({ timeout: 3000 })
+    .then(() => true)
+    .catch(() => false)
+)
 await app.close()
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')

@@ -166,7 +166,7 @@ export const MANUAL: ManualSection[] = [
       'in grey while the teammate is still reasoning).'
   },
   {
-    title: 'Hiring, Import and saved crews',
+    title: 'Hiring, Import and several crews',
     text:
       '+ Agent (top of the crew list) hires a new teammate: give a name, a job and a team. ' +
       'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
@@ -176,10 +176,17 @@ export const MANUAL: ManualSection[] = [
       'another place) and a new crew of just the CEO and Guide. The CEO asks you a few ' +
       'clickable questions, then shows a card with a plan and a team; click Hire this team, ' +
       'or tell the CEO what to change. The plan is saved as PLAN.md in the folder and the CEO ' +
-      'hands out the first steps. Your previous crew is saved. The crew ' +
-      'menu (the crew name at the top left) lists saved crews: switch between them (everyone ' +
-      'must be idle first), rename or remove them. Only one crew works at a time; the others ' +
-      'wait where they left off.'
+      'hands out the first steps. Every crew keeps working at the same time; one is on ' +
+      'screen. The crew menu (the crew name at the top left) lists them with who is working ' +
+      'and how many requests wait for you (a number next to the crew name counts the ones ' +
+      'waiting in other crews). Switch to any crew at any time, or rename it; a crew can be ' +
+      'removed once nobody in it is working. Notifications from a crew that is not on screen ' +
+      'start with its name, and clicking one switches to it. Away mode and signing in apply ' +
+      'to every crew. The command palette (Cmd/Ctrl+K) can switch crews too. The Campus button ' +
+      '(top bar, next to the crew name) shows every crew at once as a building in place of the ' +
+      'office map: a window is lit for each teammate at work, a "!" over the roof means ' +
+      'someone inside needs you, and the flag marks the crew on screen. Click a building to go ' +
+      'into that crew, the empty lot to start a new project, or Back to the office to leave.'
   },
   {
     title: 'Review & land',

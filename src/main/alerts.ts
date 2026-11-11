@@ -2,14 +2,18 @@ import { app, Notification, type BrowserWindow } from 'electron'
 import type { AgentSnapshot, CrewEvent } from '../shared/types'
 import { LIMIT_REACHED } from './plan'
 
+const key = (crewId: string, agentId: string): string => `${crewId}/${agentId}`
+
 const clip = (text: string, max = 140): string => {
   const line = text.replace(/\s+/g, ' ').trim()
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
 
-// Dock badge for pending approvals, plus notifications while the window isn't focused.
+// Dock badge for pending approvals, plus notifications while the window isn't focused, for
+// every crew (agent ids repeat across crews, e.g. each has a CEO, so they are kept per crew).
 // In away mode only budget stops and errors notify.
 export class Alerts {
+  // Keyed by crew and agent (see key).
   private names = new Map<string, string>()
   private pending = new Set<string>()
   // The request each agent last notified about, so a growing queue doesn't repeat it.
@@ -19,20 +23,23 @@ export class Alerts {
 
   constructor(
     private window: () => BrowserWindow | null,
-    agents: AgentSnapshot[],
     private away: () => boolean = () => false,
-    // Brings the window to the front (making it again if it was closed) on an agent.
-    private show: (agentId: string) => void = () => undefined
-  ) {
-    this.remember(agents)
-  }
+    // Brings the window to the front (making it again if it was closed) on a crew's agent.
+    private show: (crewId: string, agentId: string) => void = () => undefined,
+    // The crew's name to put in a notification, or null to leave it out.
+    private crewName: (crewId: string) => string | null = () => null
+  ) {}
 
-  handle(event: CrewEvent): void {
-    if (event.type === 'roster') return this.remember(event.agents)
-    if (event.type === 'switched') return this.remember(event.snapshot.agents)
+  handle(crewId: string, event: CrewEvent): void {
+    if (event.type === 'roster') return this.remember(crewId, event.agents)
     if (!('agentId' in event)) return
-    const id = event.agentId
-    const name = this.names.get(id) ?? id
+    const agentId = event.agentId
+    const id = key(crewId, agentId)
+    const name = this.names.get(id) ?? agentId
+    const notify = (title: string, body: string): void => {
+      const crew = this.crewName(crewId)
+      this.notify(crew ? `${crew} · ${title}` : title, body, () => this.show(crewId, agentId))
+    }
     switch (event.type) {
       case 'agent':
         this.names.set(id, event.agent.name)
@@ -51,10 +58,9 @@ export class Alerts {
             ? String(first ?? '')
             : String(input.command ?? input.file_path ?? input.url ?? '')
           if (!this.away())
-            this.notify(
+            notify(
               `${event.request.agentName} ${question ? 'has a question for you' : 'needs your approval'}`,
-              clip(question ? detail : `${event.request.toolName}${detail ? `: ${detail}` : ''}`),
-              id
+              clip(question ? detail : `${event.request.toolName}${detail ? `: ${detail}` : ''}`)
             )
         } else {
           this.pending.delete(id)
@@ -66,8 +72,8 @@ export class Alerts {
         if (event.text.startsWith(LIMIT_REACHED)) {
           // The plan's usage limit: one notification for the crew, not one per task.
           this.limitAt = Date.now()
-          this.notify(LIMIT_REACHED, clip(event.text), id)
-        } else this.notify(`${name} hit a budget limit`, clip(event.text), id)
+          notify(LIMIT_REACHED, clip(event.text))
+        } else notify(`${name} hit a budget limit`, clip(event.text))
         return
       case 'log':
         if (event.entry.kind === 'result') {
@@ -76,20 +82,22 @@ export class Alerts {
           if (!ok && text.startsWith('Stopped: ')) return
           if (!ok && this.limitFailure(text)) return
           if (ok && this.away()) return
-          this.notify(ok ? `${name} finished a task` : `${name}'s task failed`, clip(text), id)
+          notify(ok ? `${name} finished a task` : `${name}'s task failed`, clip(text))
         } else if (event.entry.kind === 'error' && event.entry.text !== 'Task stopped') {
           if (event.entry.text.startsWith('Budget stop: ')) return
           if (this.limitFailure(event.entry.text)) return
-          this.notify(`${name} ran into an error`, clip(event.entry.text), id)
+          notify(`${name} ran into an error`, clip(event.entry.text))
         }
         return
     }
   }
 
-  private remember(agents: AgentSnapshot[]): void {
-    for (const a of agents) this.names.set(a.agent.id, a.agent.name)
-    const ids = new Set(agents.map((a) => a.agent.id))
-    for (const id of this.pending) if (!ids.has(id)) this.pending.delete(id)
+  // A crew's roster: names to notify with, and nobody removed stays counted as waiting.
+  remember(crewId: string, agents: AgentSnapshot[]): void {
+    for (const a of agents) this.names.set(key(crewId, a.agent.id), a.agent.name)
+    const ids = new Set(agents.map((a) => key(crewId, a.agent.id)))
+    for (const id of this.pending)
+      if (id.startsWith(key(crewId, '')) && !ids.has(id)) this.pending.delete(id)
     this.badge()
   }
 
@@ -102,11 +110,11 @@ export class Alerts {
     return Date.now() - this.limitAt < 60_000 && /limit/i.test(text)
   }
 
-  private notify(title: string, body: string, agentId: string): void {
+  private notify(title: string, body: string, onClick: () => void): void {
     const win = this.window()
     if (!Notification.isSupported() || (win?.isFocused() && win.isVisible())) return
     const note = new Notification({ title, body })
-    note.on('click', () => this.show(agentId))
+    note.on('click', onClick)
     note.show()
   }
 }

@@ -7,18 +7,22 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 interface Props {
   crews: CrewList
-  // Live size of the active crew (the saved count can be behind).
+  // Live size of the crew on screen (the list's count can be a moment behind).
   managers: number
-  working: number
 }
 
-// The crew panel's title: the active crew's name, opening the list of saved crews to switch to,
-// rename or remove. Only one crew runs at a time.
-export function CrewPicker({ crews, managers, working }: Props): React.JSX.Element {
+// The crew panel's title: the name of the crew on screen, opening the list of crews to switch
+// to, rename or remove. Every crew keeps working while another is on screen; the list shows who
+// is busy and who needs the Owner.
+export function CrewPicker({ crews, managers }: Props): React.JSX.Element {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const active = crews.crews.find((c) => c.id === crews.active)
+  // Requests waiting in the crews that aren't on screen.
+  const elsewhere = crews.crews
+    .filter((c) => c.id !== crews.active)
+    .reduce((n, c) => n + c.approvals, 0)
 
   const act = async (run: () => Promise<void>, close?: () => void): Promise<void> => {
     setError(null)
@@ -48,9 +52,14 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
           aria-expanded={open}
           aria-haspopup="dialog"
           aria-label="Switch crew"
-          title={`${active?.name ?? 'Crew'}: switch, rename or remove saved crews`}
+          title={
+            elsewhere
+              ? `${plural(elsewhere, 'request')} waiting in your other crews`
+              : `${active?.name ?? 'Crew'}: switch, rename or remove crews`
+          }
         >
           <span className="crew-switch-name">{active?.name ?? 'Crew'}</span>
+          {elsewhere > 0 && <span className="approvals-count crew-switch-alert">{elsewhere}</span>}
           <span aria-hidden>▾</span>
         </button>
       )}
@@ -98,8 +107,19 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
                       <span className="hint">
                         {plural(size, 'manager')}
                         {c.projects.length > 0 && ` · ${c.projects.join(', ')}`}
-                        {isActive && ' · current'}
+                        {isActive && ' · on screen'}
                       </span>
+                      {!isActive && (c.working > 0 || c.approvals > 0) && (
+                        <span className="crews-live">
+                          {c.working > 0 && `${c.working} working`}
+                          {c.working > 0 && c.approvals > 0 && ' · '}
+                          {c.approvals > 0 && (
+                            <span className="crews-needs">
+                              {c.approvals} need{c.approvals === 1 ? 's' : ''} you
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </div>
                   )}
                   {renaming !== c.id && (
@@ -112,8 +132,7 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
                         <>
                           <button
                             className="ghost"
-                            disabled={busy || working > 0}
-                            title={working > 0 ? 'Stop all running agents first' : undefined}
+                            disabled={busy}
                             onClick={() => void act(() => window.api.crews.switch(c.id), close)}
                           >
                             Switch
@@ -127,11 +146,16 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
                           </button>
                           <button
                             className="ghost danger"
-                            disabled={busy}
+                            disabled={busy || c.working > 0}
+                            title={
+                              c.working > 0
+                                ? 'Still working: switch to it and stop its work first'
+                                : undefined
+                            }
                             onClick={() => {
                               if (
                                 confirm(
-                                  `Remove the saved crew “${c.name}”? Its teammates, their chats, ` +
+                                  `Remove the crew “${c.name}”? Its teammates, their chats, ` +
                                     'the office layout and the board are deleted. Any folders ' +
                                     'they worked in stay on your computer.'
                                 )
@@ -155,10 +179,8 @@ export function CrewPicker({ crews, managers, working }: Props): React.JSX.Eleme
             </div>
           )}
           <p className="hint">
-            {working > 0
-              ? 'Switching needs every teammate to be idle. '
-              : 'Switching saves this crew and picks the other up where it left off. '}
-            Import a project to start another crew.
+            Every crew keeps working while another is on screen. Start another with + New project or
+            Import.
           </p>
         </>
       )}

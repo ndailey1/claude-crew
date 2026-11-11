@@ -12,10 +12,9 @@ import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { writeJson } from './board'
 
-// Saved crews. The active crew's files stay where a single crew always kept them
-// (userData/crew.json, layout.json, ...), so an existing install upgrades in place. Every other
-// crew's files wait in userData/crews/<id>/. crews.json lists the crews and which one is active.
-// Agent worktrees (userData/worktrees) and the tour's progress are shared by all crews.
+// Saved crews. Every crew's files (crew.json, layout.json, ...) live in userData/crews/<id>/, and
+// every crew runs at the same time (see fleet.ts). crews.json lists the crews and which one is
+// shown. Agent worktrees (userData/worktrees) and the tour's progress are shared by all crews.
 
 export const CREW_FILES = [
   'crew.json',
@@ -27,9 +26,10 @@ export const CREW_FILES = [
 ]
 
 export interface CrewIndex {
+  // The crew on screen.
   active: string
   crews: { id: string; name: string }[]
-  // Set while this crew's files are being put in place (see finishSwitch).
+  // Written by versions that ran one crew at a time, while switching to this crew (see upgrade).
   switching?: string
 }
 
@@ -37,7 +37,7 @@ const MAX_NAME = 40
 
 const userData = (): string => app.getPath('userData')
 const indexFile = (): string => join(userData(), 'crews.json')
-const savedDir = (id: string): string => join(userData(), 'crews', id)
+export const crewDir = (id: string): string => join(userData(), 'crews', id)
 
 export const cleanName = (name: string): string =>
   String(name ?? '')
@@ -48,15 +48,6 @@ export const cleanName = (name: string): string =>
 function saveIndex(index: CrewIndex): void {
   mkdirSync(userData(), { recursive: true })
   writeJson(indexFile(), index)
-}
-
-// A file of a crew that isn't running, or null.
-export function readSaved(id: string, file: string): unknown {
-  try {
-    return JSON.parse(readFileSync(join(savedDir(id), file), 'utf8'))
-  } catch {
-    return null
-  }
 }
 
 // Named after the repo most of its managers work in. The tour's demo agent (which works in its
@@ -79,9 +70,8 @@ function nameFor(dir: string): string {
   return 'My crew'
 }
 
-// The first start makes the index from the crew already on disk. If crews.json is missing or
-// unreadable, the saved folders are listed again, so no saved crew is lost. A switch cut short
-// by a crash is finished here.
+// The first start makes the index from the crews already on disk. If crews.json is missing or
+// unreadable, the crew folders are listed again, so no crew is lost.
 export function loadIndex(): CrewIndex {
   let index: CrewIndex | null = null
   if (existsSync(indexFile())) {
@@ -97,78 +87,57 @@ export function loadIndex(): CrewIndex {
   }
   if (!index) {
     const folder = join(userData(), 'crews')
-    const saved = existsSync(folder)
-      ? readdirSync(folder).filter((id) => existsSync(join(savedDir(id), 'crew.json')))
-      : []
-    const id = randomUUID().slice(0, 8)
-    index = {
-      active: id,
-      crews: [
-        { id, name: nameFor(userData()) },
-        ...saved.map((s) => ({ id: s, name: nameFor(savedDir(s)) }))
-      ]
-    }
+    const listed = (existsSync(folder) ? readdirSync(folder) : [])
+      .filter((id) => existsSync(join(crewDir(id), 'crew.json')))
+      .map((id) => ({ id, name: nameFor(crewDir(id)) }))
+    // A crew from before crews had folders (its files in userData itself), or a first start.
+    const first =
+      existsSync(join(userData(), 'crew.json')) || !listed.length
+        ? [{ id: randomUUID().slice(0, 8), name: nameFor(userData()) }]
+        : []
+    index = { active: (first[0] ?? listed[0]).id, crews: [...first, ...listed] }
     saveIndex(index)
   }
-  return index.switching ? finishSwitch(index.switching, index) : index
+  return upgrade(index)
 }
 
-// Makes `to` hold exactly the crew files `from` has.
-function mirror(from: string, to: string): void {
-  mkdirSync(to, { recursive: true })
+// Versions that ran one crew at a time kept the running crew's files in userData itself and
+// copied them in and out on every switch. They move into the crew's own folder, once.
+function upgrade(index: CrewIndex): CrewIndex {
+  if (index.switching) {
+    // A switch cut short by a crash: the crew switched from was saved to its folder first, and
+    // the one switched to still has its whole copy in its folder; what was copied of it into
+    // userData is dropped.
+    for (const name of CREW_FILES) rmSync(join(userData(), name), { force: true })
+    const done = { active: index.switching, crews: index.crews }
+    saveIndex(done)
+    return done
+  }
+  // One rename per file, so a crash halfway is finished on the next start.
   for (const name of CREW_FILES) {
-    const src = join(from, name)
-    const dest = join(to, name)
-    if (existsSync(src)) {
-      copyFileSync(src, `${dest}.tmp`)
-      renameSync(`${dest}.tmp`, dest)
-    } else rmSync(dest, { force: true })
+    const old = join(userData(), name)
+    if (!existsSync(old)) continue
+    mkdirSync(crewDir(index.active), { recursive: true })
+    renameSync(old, join(crewDir(index.active), name))
   }
-}
-
-// Saves the active crew's files to its folder and puts crew `to`'s files in their place. The
-// running crew must have written everything first. If `to`'s files can't all be put in place,
-// the saved ones go back, so the folder never holds half of each crew.
-export function switchFiles(index: CrewIndex, to: string): CrewIndex {
-  mirror(userData(), savedDir(index.active))
-  const marked = { ...index, switching: to }
-  saveIndex(marked)
-  try {
-    return finishSwitch(to, marked)
-  } catch (err) {
-    try {
-      mirror(savedDir(index.active), userData())
-      saveIndex({ active: index.active, crews: index.crews })
-    } catch (undo) {
-      const text = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-      throw new Error(
-        `Could not switch crews (${text(err)}), and could not put the previous crew back ` +
-          `(${text(undo)}). The switch is finished at the next start.`,
-        { cause: undo }
-      )
-    }
-    throw err
-  }
-}
-
-// Copies (not moves) `to`'s files into place, so this can run again after a crash; its folder
-// is removed once crews.json names it active.
-function finishSwitch(to: string, index: CrewIndex): CrewIndex {
-  mirror(savedDir(to), userData())
-  const done = { active: to, crews: index.crews }
-  saveIndex(done)
-  rmSync(savedDir(to), { recursive: true, force: true })
-  return done
+  return index
 }
 
 // Saves a new crew with this roster (not running yet); returns its id.
 export function addCrew(index: CrewIndex, name: string, roster: unknown): [CrewIndex, string] {
   const id = randomUUID().slice(0, 8)
-  mkdirSync(savedDir(id), { recursive: true })
-  writeJson(join(savedDir(id), 'crew.json'), roster)
+  mkdirSync(crewDir(id), { recursive: true })
+  writeJson(join(crewDir(id), 'crew.json'), roster)
   const next = { ...index, crews: [...index.crews, { id, name }] }
   saveIndex(next)
   return [next, id]
+}
+
+export function showCrew(index: CrewIndex, id: string): CrewIndex {
+  if (!index.crews.some((c) => c.id === id)) throw new Error('That crew is gone')
+  const next = { ...index, active: id }
+  saveIndex(next)
+  return next
 }
 
 export function renameCrew(index: CrewIndex, id: string, name: string): CrewIndex {
@@ -178,11 +147,11 @@ export function renameCrew(index: CrewIndex, id: string, name: string): CrewInde
   return next
 }
 
-// Deletes a crew that isn't running: its roster, sessions, layout and board.
+// Deletes a crew's files: its roster, sessions, layout and board.
 export function removeCrew(index: CrewIndex, id: string): CrewIndex {
   if (id === index.active) throw new Error('Switch to another crew before removing this one')
   const next = { ...index, crews: index.crews.filter((c) => c.id !== id) }
   saveIndex(next)
-  rmSync(savedDir(id), { recursive: true, force: true })
+  rmSync(crewDir(id), { recursive: true, force: true })
   return next
 }

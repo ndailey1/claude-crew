@@ -1019,6 +1019,73 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* Campus: every crew as a building (world/Campus.tsx) */
+.campus-stage {
+  place-items: start;
+  overflow: auto;
+}
+.campus {
+  position: relative;
+}
+.campus-canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+.campus-lot {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+.campus-lot:hover:not(:disabled),
+.campus-lot:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.campus-sign {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Right under the street, like a street sign. */
+  justify-content: flex-start;
+  padding-top: 4px;
+  gap: 3px;
+  max-width: 100%;
+  overflow: hidden;
+}
+.campus-name,
+.campus-status {
+  max-width: 100%;
+  padding: 3px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(8, 10, 20, 0.78);
+  color: #fff;
+}
+.campus-name {
+  font: 8px var(--pixel);
+  text-transform: uppercase;
+}
+.campus-lot.here .campus-name {
+  color: var(--accent);
+}
+.campus-status {
+  font: 500 11px var(--ui);
+  color: #d5dbee;
+}
+.campus-lot.needs .campus-status {
+  color: var(--warn);
+}
+.new-project-button.on {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
 /* Files attached to the next request */
 .attachments {
   display: flex;
@@ -2429,6 +2496,18 @@ textarea:focus {
   left: 0;
   right: auto;
   width: 340px;
+}
+.crew-switch-alert {
+  flex-shrink: 0;
+}
+.crews-live {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.crews-needs {
+  color: var(--warn);
+  font-weight: 600;
 }
 .crews-list {
   display: flex;

@@ -278,19 +278,23 @@ export interface NewProjectInput {
   parent: string
 }
 
-// 'new' saves the current crew (it can be switched back to) and starts a crew for the project.
+// 'new' starts another crew for the project and puts it on screen; the current one keeps working.
 export type ImportMode = 'add' | 'new'
 
-// A saved crew, for the crew picker. Only the active crew runs; the others wait on disk.
+// A crew, for the crew picker. Every crew runs at the same time; one is on screen.
 export interface CrewSummary {
   id: string
   name: string
   managers: number
   // Folder names of the repos its managers work in.
   projects: string[]
+  // Teammates on a task right now, and requests waiting for the Owner.
+  working: number
+  approvals: number
 }
 
 export interface CrewList {
+  // The crew on screen.
   active: string
   crews: CrewSummary[]
 }

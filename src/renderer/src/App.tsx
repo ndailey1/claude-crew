@@ -19,6 +19,7 @@ import { GuideConfig } from './components/GuideConfig'
 import { GuidePointer } from './components/GuidePointer'
 import { overlayOpen, typingIn } from './world/keys'
 import { World } from './world/World'
+import { Campus } from './world/Campus'
 import { Tour } from './tour/Tour'
 import { TourMenu } from './tour/TourMenu'
 import { useTour } from './tour/useTour'
@@ -181,6 +182,8 @@ function App(): React.JSX.Element {
   const [sound, setSound] = useState(soundOn)
   const [tab, setTab] = useState<Tab>('comms')
   const [commanding, setCommanding] = useState(false)
+  // The campus (every crew as a building) takes the office's place on screen.
+  const [campus, setCampus] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
   const [taskModels, setTaskModels] = useState<Record<string, string>>({})
@@ -198,6 +201,7 @@ function App(): React.JSX.Element {
   const [shownCrew, setShownCrew] = useState('')
   if (state.crews.active !== shownCrew) {
     setShownCrew(state.crews.active)
+    setCampus(false)
     setSelected(null)
     setDrafts({})
     setEfforts({})
@@ -412,11 +416,14 @@ function App(): React.JSX.Element {
     </span>
   )
 
+  const toggleCampus = (): void => setCampus((c) => !c)
   const toggleSound = (on: boolean): void => {
     setSoundOn(on)
     setSound(on)
     if (on) play('select')
   }
+  // The tour walks through the office, so the campus waits until it is over.
+  const onCampus = campus && !tour.running
   const commands: Command[] = [
     ...(askingRequest && askingRequest.toolName !== 'AskUserQuestion'
       ? [
@@ -437,6 +444,17 @@ function App(): React.JSX.Element {
       hint: i < 9 ? `${MOD}${i + 1}` : undefined,
       run: () => focus(a.agent.id, undefined, 'comms')
     })),
+    ...state.crews.crews
+      .filter((c) => c.id !== state.crews.active)
+      .map((c) => ({
+        label: `Switch to crew: ${c.name}`,
+        hint: c.approvals
+          ? `${c.approvals} waiting`
+          : c.working
+            ? `${c.working} working`
+            : undefined,
+        run: () => void window.api.crews.switch(c.id)
+      })),
     ...crew
       .filter((a) => a.agent.running)
       .map((a) => ({
@@ -462,6 +480,7 @@ function App(): React.JSX.Element {
       label: `Away mode: turn ${state.away.on ? 'off' : 'on'}`,
       run: () => void window.api.setAway(!state.away.on)
     },
+    { label: campus ? 'Campus: back to the office' : 'Campus: see every crew', run: toggleCampus },
     { label: 'Map: whole office', run: () => setView({ mode: 'map' }) },
     { label: 'Map: follow whoever is busy', run: () => setView({ mode: 'follow' }) },
     { label: 'Map: walk the office', hint: 'P', run: () => setView({ mode: 'play' }) },
@@ -488,8 +507,15 @@ function App(): React.JSX.Element {
           <CrewPicker
             crews={state.crews}
             managers={team.filter((a) => a.agent.id !== CEO_ID).length}
-            working={crew.filter((a) => a.agent.running).length}
           />
+          <button
+            className={`new-project-button ${onCampus ? 'on' : ''}`}
+            onClick={toggleCampus}
+            aria-pressed={onCampus}
+            title="See every crew at once, each as a building: who is working and who needs you"
+          >
+            Campus
+          </button>
           <button
             className="new-project-button"
             onClick={() => setNewProject(true)}
@@ -613,31 +639,44 @@ function App(): React.JSX.Element {
           playing={view.mode === 'play'}
           onWalk={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
         />
-        <World
-          key={state.crews.active}
-          layout={state.layout}
-          crew={crew}
-          agents={everyone}
-          selectedId={selectedId}
-          onSelect={focus}
-          onOpen={(to, id) => {
-            if (id) setSelected(id)
-            if (to === 'board') openBoard()
-            else setTab(to)
-          }}
-          view={view}
-          onView={setView}
-          briefing={state.briefing}
-          notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
-          approvalId={askingRequest?.id ?? null}
-          askingRequest={askingRequest}
-          onDecide={worldDecide}
-          onAnswer={worldAnswer}
-          palette={palette}
-          onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
-          guideRoom={tour.running ? guideRoom : null}
-          touring={!!tour.running}
-        />
+        {onCampus ? (
+          <Campus
+            crews={state.crews}
+            palette={palette}
+            onEnter={(id) => {
+              setCampus(false)
+              if (id !== state.crews.active) void window.api.crews.switch(id)
+            }}
+            onNew={() => setNewProject(true)}
+            onClose={() => setCampus(false)}
+          />
+        ) : (
+          <World
+            key={state.crews.active}
+            layout={state.layout}
+            crew={crew}
+            agents={everyone}
+            selectedId={selectedId}
+            onSelect={focus}
+            onOpen={(to, id) => {
+              if (id) setSelected(id)
+              if (to === 'board') openBoard()
+              else setTab(to)
+            }}
+            view={view}
+            onView={setView}
+            briefing={state.briefing}
+            notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
+            approvalId={askingRequest?.id ?? null}
+            askingRequest={askingRequest}
+            onDecide={worldDecide}
+            onAnswer={worldAnswer}
+            palette={palette}
+            onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
+            guideRoom={tour.running ? guideRoom : null}
+            touring={!!tour.running}
+          />
+        )}
         {tab === 'board' ? (
           <BoardPanel
             board={state.board}

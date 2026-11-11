@@ -39,6 +39,9 @@ const check = (name: string, ok: boolean, detail = ''): void => {
 const setPlan = (result: AccountCheck): void => writeFileSync(stub, JSON.stringify(result))
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test fixtures
 const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'))
+// A file of the crew on screen (every crew has its own folder; see src/main/crews.ts).
+const crewFile = (name: string): string =>
+  join(userData, 'crews', readJson(join(userData, 'crews.json')).active, name)
 
 let app: ElectronApplication
 let page: Page
@@ -175,7 +178,7 @@ check(
     .map((t) => `${t.from ?? 'Owner'}: ${t.text.slice(0, 50)}`)
     .join(' | ')
 )
-const board1 = readJson(join(userData, 'board.json'))
+const board1 = readJson(crewFile('board.json'))
 const requests = Object.values(board1.delegations ?? {}) as string[][]
 check(
   'board.json keeps the delegation count for the request',
@@ -253,7 +256,7 @@ check(
 )
 await shot('3-ceo-paused-for-plan')
 await quit()
-const stored = readJson(join(userData, 'sessions.json'))
+const stored = readJson(crewFile('sessions.json'))
 check(
   'quitting saved the queued report',
   stored.ceo?.queue?.length === 1 && stored.ceo.queue[0].source === 'dm',
@@ -271,7 +274,7 @@ const resumedReport = await waitFor('the report to run once the check turns ok',
     : null
 })
 check('after a restart the ok check resumes the queue and the CEO reports', !!resumedReport)
-const board3 = readJson(join(userData, 'board.json'))
+const board3 = readJson(crewFile('board.json'))
 check(
   'board.json keeps delegations across the restart',
   Object.keys(board3.delegations ?? {}).length >= 3,
@@ -282,7 +285,7 @@ check(
 console.log("\n# Restart: the CEO's queue resumes by itself, the managers' wait")
 await settle(['ceo', 'engineer', 'ops'])
 await quit()
-const sessions = readJson(join(userData, 'sessions.json'))
+const sessions = readJson(crewFile('sessions.json'))
 // A wake-up waiting for the CEO and an Owner request waiting for the Engineer, as a crew that
 // quit mid-flight leaves them (no pause reason of their own).
 sessions.ceo.queue = [
@@ -296,7 +299,7 @@ sessions.ceo.queue = [
 sessions.ceo.paused = null
 sessions.engineer.queue = [{ prompt: 'Reply with just OK.', source: 'owner' }]
 sessions.engineer.paused = null
-writeFileSync(join(userData, 'sessions.json'), JSON.stringify(sessions, null, 2))
+writeFileSync(crewFile('sessions.json'), JSON.stringify(sessions, null, 2))
 await launch()
 const selfResumed = await waitFor('the CEO to run its queued wake-up', async () => {
   const c = await agentOf('ceo')
@@ -321,7 +324,7 @@ await policy('ops', {
   handoffs: [{ to: 'engineer', instruction: 'Reply with just the word PONG.' }]
 })
 await run('ops', 'Run the shell command `sleep 6` with Bash, then reply with just PING.')
-const noted = readJson(join(userData, 'board.json'))
+const noted = readJson(crewFile('board.json'))
 check(
   "the Owner's direct request is noted for the CEO in board.json",
   (noted.notes?.ceo ?? []).some((n: string) => /Owner asked Ops directly/.test(n)),
