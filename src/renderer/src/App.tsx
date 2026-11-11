@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
+import { useProgress } from './useProgress'
+import { Toasts } from './components/Toasts'
+import { TrophyDialog } from './components/TrophyDialog'
 import { CrewList } from './components/CrewList'
 import { CrewPicker } from './components/CrewPicker'
 import { SignInBanner } from './components/SignInBanner'
@@ -168,6 +171,8 @@ function RestartBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Element |
 
 function App(): React.JSX.Element {
   const [state] = useCrew()
+  const progress = useProgress(state)
+  const [trophies, setTrophies] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [needsGit, setNeedsGit] = useState(false)
@@ -469,6 +474,7 @@ function App(): React.JSX.Element {
     { label: 'Open Briefing', run: () => setTab('briefing') },
     { label: 'Open Board', run: openBoard },
     { label: 'Open the to-do list', run: openBoard },
+    { label: 'Trophies and levels', run: () => setTrophies(true) },
     {
       label: 'Start briefing',
       run: () => {
@@ -642,6 +648,8 @@ function App(): React.JSX.Element {
           onImport={() => setImporting(true)}
           playing={view.mode === 'play'}
           onWalk={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
+          trophies={progress.earned.length}
+          onTrophies={() => setTrophies(true)}
         />
         {onCampus ? (
           <Campus
@@ -667,6 +675,7 @@ function App(): React.JSX.Element {
               if (to === 'board') openBoard()
               else setTab(to)
             }}
+            onTrophies={() => setTrophies(true)}
             view={view}
             onView={setView}
             briefing={state.briefing}
@@ -739,6 +748,15 @@ function App(): React.JSX.Element {
 
       <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />
       <GuidePointer />
+      <Toasts toasts={progress.toasts} dismiss={progress.dismiss} />
+      {trophies && (
+        <TrophyDialog
+          crew={team}
+          earned={progress.earned}
+          palette={palette}
+          onClose={() => setTrophies(false)}
+        />
+      )}
       {commanding && <CommandPalette commands={commands} onClose={() => setCommanding(false)} />}
       {tour.running && tour.saved && (
         <Tour

@@ -326,6 +326,8 @@ interface Props {
   onSelect: (id: string, followId?: string, tab?: 'comms') => void
   // Clicking furniture opens a part of the app: a tab, for a teammate when one is given.
   onOpen: (tab: 'comms' | 'config' | 'briefing' | 'board', agentId?: string) => void
+  // The awards on the CEO's wall open the trophy shelf.
+  onTrophies?: () => void
   view: View
   onView: (view: View) => void
   approvalId: string | null
@@ -351,6 +353,7 @@ export function World({
   selectedId,
   onSelect,
   onOpen,
+  onTrophies,
   view,
   onView,
   approvalId,
@@ -747,6 +750,8 @@ export function World({
         return { label: 'Ask Guide', run: () => onOpen('comms', GUIDE_ID) }
       case 'execDesk':
         return { label: 'Talk to the CEO', run: () => onOpen('comms', CEO_ID) }
+      case 'awards':
+        return onTrophies ? { label: 'See the trophies', run: onTrophies } : null
       case 'desk':
       case 'staffDesk':
       case 'racks':
