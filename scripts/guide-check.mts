@@ -32,6 +32,9 @@ function check(name: string, ok: boolean, detail?: unknown): void {
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test fixtures
 const readJson = (path: string): any => JSON.parse(readFileSync(path, 'utf8'))
+// The roster of the crew on screen: crews have a folder each under userData/crews.
+const crewFile = (userData: string): string =>
+  join(userData, 'crews', readJson(join(userData, 'crews.json')).active, 'crew.json')
 
 let app: ElectronApplication
 let page: Page
@@ -117,7 +120,7 @@ await launch(fresh)
   check('crew menu counts managers without Guide', s.crews.crews[0].managers === managers, s.crews)
   check(
     'crew.json stores Guide',
-    readJson(join(fresh, 'crew.json')).some((a: { id: string }) => a.id === 'guide')
+    readJson(crewFile(fresh)).some((a: { id: string }) => a.id === 'guide')
   )
 
   // Locked down: no settings, budget, folder or removal.
@@ -360,7 +363,7 @@ await launch(old)
     JSON.stringify(ids) === '["ceo","guide","ada"]',
     ids
   )
-  const stored = readJson(join(old, 'crew.json'))
+  const stored = readJson(crewFile(old))
   check(
     'upgraded crew: crew.json now has Guide',
     stored.some((a: { id: string }) => a.id === 'guide')
@@ -376,7 +379,7 @@ await launch(old)
 await quit()
 
 // ---- 4. A tampered Guide in crew.json is put back ----
-const stored = readJson(join(old, 'crew.json'))
+const stored = readJson(crewFile(old))
 const guide = stored.find((a: { id: string }) => a.id === 'guide')
 Object.assign(guide, {
   model: 'opus',
@@ -384,7 +387,7 @@ Object.assign(guide, {
   caps: { taskTurns: 99, taskUsd: 50, dayUsd: 500 },
   workdir: '/'
 })
-writeFileSync(join(old, 'crew.json'), JSON.stringify(stored, null, 2))
+writeFileSync(crewFile(old), JSON.stringify(stored, null, 2))
 await launch(old)
 {
   const g = guideOf(await snap())!

@@ -1,10 +1,10 @@
 {
   "name": "claude-crew",
   "version": "1.0.0",
-  "description": "An Electron application with React and TypeScript",
+  "description": "Run a crew of Claude agents as a small company in a pixel-art office",
   "main": "./out/main/index.js",
-  "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "author": "Nate Czapiga",
+  "homepage": "https://github.com/ndailey1/claude-crew",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -40,7 +40,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "electron": "^44.7.2",
+    "electron": "^44.11.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
     "eslint": "^9.39.5",

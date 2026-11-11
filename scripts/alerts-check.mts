@@ -36,7 +36,7 @@ await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].blur(
 await page.click('.crew-row:has-text("Engineer")')
 await page.fill('.composer textarea', 'Create alerts.txt containing the word ok.')
 await page.click('button:has-text("Send task")')
-await page.waitForSelector('.approvals-chip', { timeout: 60_000 })
+await page.waitForSelector('.approvals-chip.active', { timeout: 60_000 })
 console.log('[a1] chip:', (await page.locator('.approvals-chip').innerText()).replace(/\s+/g, ' '))
 console.log(
   '[a1] roster activity:',
@@ -83,14 +83,14 @@ const centred = await page.evaluate(() => {
 console.log('[a5] camera offset from engineer (world px):', centred)
 await page.screenshot({ path: `${shots}/a2-centred.png` })
 
-await page.click('.approval button:has-text("Allow")')
+await page.click('.inbox-actions button:text-is("Allow")')
 await page
   .locator('.crew-row:has-text("Engineer") .crew-status:has-text("Done")')
   .waitFor({ timeout: 90_000 })
 await page.waitForTimeout(800)
 console.log(
   '[a6] chip gone:',
-  (await page.locator('.approvals-chip').count()) === 0,
+  (await page.locator('.approvals-chip.active').count()) === 0,
   '| badge:',
   await app.evaluate(({ app }) => app.getBadgeCount())
 )
