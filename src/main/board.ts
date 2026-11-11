@@ -89,6 +89,8 @@ export interface BoardHooks {
   requestHire(from: BoardAgent, spec: Partial<HireSpec>, why: string): string
   // The CEO approves or declines a request (or hires on its own); returns what hire answers.
   hire(from: BoardAgent, decision: Decision): Promise<string>
+  // The CEO removes a manager or a staff member, once the Owner has approved it.
+  removeTeammate(from: BoardAgent, name: string, reason: string): Promise<string>
 }
 
 // One agent's handle on the board: its MCP tools, its task context and notes waiting for it.
@@ -385,6 +387,15 @@ export class Board {
               spec: { name, role, team, purpose }
             })
           )
+      ),
+      tool(
+        'remove_teammate',
+        "Remove a manager or one of a manager's staff from the crew. Only when the Owner asked for it, or when you think it is needed and say so: either way the Owner is asked to confirm before it happens, and can say no. A manager's folder, worktree and to-do items stay; work queued for them is cancelled. Name the manager, or the staff member as 'Manager/Staff'.",
+        {
+          name: z.string().describe("The manager's name, or 'Manager/Staff' for a staff member"),
+          reason: z.string().describe('One line: why, for the Owner to read before confirming')
+        },
+        async ({ name, reason }) => text(await this.hooks.removeTeammate(me(), name, reason))
       )
     ]
     const claimTools = [

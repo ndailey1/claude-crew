@@ -35,6 +35,11 @@ const api = {
     ipcRenderer.invoke('crew:answer', id, requestId, answers),
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
+  prompts: {
+    list: () => ipcRenderer.invoke('prompts:list'),
+    save: (text: string) => ipcRenderer.invoke('prompts:save', text),
+    remove: (name: string) => ipcRenderer.invoke('prompts:remove', name)
+  },
   history: {
     list: (id: string, query?: string) => ipcRenderer.invoke('history:list', id, query),
     search: (query: string) => ipcRenderer.invoke('history:search', query),

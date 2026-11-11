@@ -1,3 +1,4 @@
+import { SavedPrompts } from './components/SavedPrompts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCrew } from './useCrew'
 import { useProgress } from './useProgress'
@@ -677,6 +678,7 @@ function App(): React.JSX.Element {
                   />
                   Weather on the map
                 </label>
+                <SavedPrompts />
                 <TourMenu tour={tour} close={close} />
               </>
             )}
