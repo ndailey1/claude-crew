@@ -1,0 +1,143 @@
+// Work shown on the map, without any Claude calls (states are faked in the dashboard and read
+// back through the map's debug hook): a teammate with a checklist to follow gets a progress
+// bar over its head, a finished task throws confetti and a failed one smoke, both clear away
+// by themselves, and neither shows for someone who asked their computer for less motion.
+// Usage: MAPLIFE_TMP=<scratch dir> npx tsx scripts/map-life-check.mts (after a build)
+import { _electron as electron } from 'playwright'
+import { mkdirSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { AgentInfo, ChecklistItem, CrewSnapshot } from '../src/shared/types'
+
+const tmp = process.env.MAPLIFE_TMP
+if (!tmp) throw new Error('Set MAPLIFE_TMP to a scratch folder; refusing to use the real crew')
+const root = resolve(tmp, 'map-life-check')
+const userData = join(root, 'userData')
+const shots = process.env.SHOTS ?? join(root, 'shots')
+rmSync(root, { recursive: true, force: true })
+for (const dir of [userData, shots]) mkdirSync(dir, { recursive: true })
+
+let failed = 0
+const check = (name: string, ok: boolean, detail?: unknown): void => {
+  if (!ok) failed++
+  console.log(
+    `${ok ? 'PASS' : 'FAIL'} ${name}${!ok && detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`
+  )
+}
+
+const app = await electron.launch({
+  env: { ...process.env, CREW_TOUR: 'off' },
+  args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`],
+  cwd: root
+})
+const actual = await app.evaluate(({ app }) => app.getPath('userData'))
+if (actual !== userData) {
+  await app.close()
+  throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
+}
+const page = await app.firstWindow()
+await page.waitForSelector('.cam-canvas')
+// The map's own state, for the checks to read.
+await page.evaluate(() => {
+  location.hash = 'debug'
+  location.reload()
+})
+await page.waitForFunction(() => '__crewWorld' in window)
+await page.waitForTimeout(800)
+type Engine = {
+  bars: Map<string, [number, number]>
+  particles: { gravity: number; vy: number }[]
+}
+const world = <T,>(read: (engine: Engine) => T): Promise<T> =>
+  page.evaluate(
+    (fn) =>
+      new Function('e', `return (${fn})(e)`)(
+        (window as unknown as { __crewWorld: Engine }).__crewWorld
+      ),
+    read.toString()
+  )
+const send = (event: unknown): Promise<void> =>
+  app.evaluate(({ BrowserWindow }, ev) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('crew:event', ev)
+  }, event)
+const info: AgentInfo = (
+  (await page.evaluate(() => window.api.snapshot())) as CrewSnapshot
+).agents.find((a) => a.agent.id === 'engineer')!.agent
+const status = (patch: Partial<AgentInfo>): Promise<void> =>
+  send({ agentId: 'engineer', type: 'agent', agent: { ...info, ...patch } })
+const steps = (...s: ChecklistItem['status'][]): Promise<void> =>
+  send({
+    agentId: 'engineer',
+    type: 'checklist',
+    items: s.map((status, i) => ({ text: `Step ${i + 1}`, status }))
+  })
+const particles = (): Promise<number> => world((e) => e.particles.length)
+
+// ---- The progress bar ----
+check('nobody has a bar to begin with', (await world((e) => e.bars.size)) === 0)
+await status({ running: true, status: 'thinking' })
+await steps('completed', 'in_progress', 'pending')
+await page.waitForFunction(() =>
+  (window as unknown as { __crewWorld: Engine }).__crewWorld.bars.has('engineer')
+)
+check(
+  'a teammate with a checklist gets a bar with how far along it is',
+  JSON.stringify(await world((e) => e.bars.get('engineer'))) === '[1,3]'
+)
+await page.locator('.seg button', { hasText: 'Follow' }).click()
+await page.waitForTimeout(1500)
+await page.screenshot({ path: join(shots, 'bar.png') })
+await steps('completed', 'completed', 'completed')
+await page.waitForTimeout(300)
+check(
+  'every step done but still working: the bar is full',
+  JSON.stringify(await world((e) => e.bars.get('engineer'))) === '[3,3]'
+)
+
+// ---- Confetti on a finished task ----
+check('no confetti yet', (await particles()) === 0)
+await status({ running: false, status: 'done' })
+await page.waitForFunction(
+  () => (window as unknown as { __crewWorld: Engine }).__crewWorld.particles.length > 0
+)
+check(
+  'a finished task throws confetti, which falls',
+  await world((e) => e.particles.length >= 10 && e.particles.every((p) => p.gravity > 0))
+)
+await page.screenshot({ path: join(shots, 'confetti.png') })
+check('and the finished checklist takes the bar away', (await world((e) => e.bars.size)) === 0)
+await page.waitForFunction(
+  () => (window as unknown as { __crewWorld: Engine }).__crewWorld.particles.length === 0,
+  undefined,
+  { timeout: 5000 }
+)
+check('the confetti clears away by itself', true)
+
+// ---- Smoke on a failed one ----
+await status({ running: true, status: 'thinking' })
+await page.waitForTimeout(200)
+await status({ running: false, status: 'failed' })
+await page.waitForFunction(
+  () => (window as unknown as { __crewWorld: Engine }).__crewWorld.particles.length > 0
+)
+check(
+  'a failed task puffs smoke, which rises',
+  await world((e) => e.particles.every((p) => p.gravity === 0 && p.vy < 0))
+)
+await page.waitForFunction(
+  () => (window as unknown as { __crewWorld: Engine }).__crewWorld.particles.length === 0,
+  undefined,
+  { timeout: 5000 }
+)
+
+// ---- Less motion ----
+await page.emulateMedia({ reducedMotion: 'reduce' })
+await status({ running: true, status: 'thinking' })
+await page.waitForTimeout(200)
+await status({ running: false, status: 'done' })
+await page.waitForTimeout(500)
+check('nothing is thrown for someone who asked for less motion', (await particles()) === 0)
+await app.close()
+
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
+console.log(`Screenshots: ${shots}`)
+process.exit(failed ? 1 : 0)
