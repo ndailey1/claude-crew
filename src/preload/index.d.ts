@@ -53,6 +53,8 @@ interface CrewApi {
   stop(id: string): Promise<void>
   reset(id: string): Promise<void>
   /** Conversations Start fresh set aside, newest first; `query` searches titles and messages. */
+  /** Opens a web page (a teammate's dev server, say) in the preview window. */
+  preview(url: string): Promise<void>
   /** Run buttons: a suggested command run in a teammate's folder, streamed, stoppable. */
   commands: {
     run(id: string, command: string): Promise<CommandRun>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import Markdown from 'react-markdown'
 import { RunnableCode } from './RunnableCode'
+import { localUrls } from '../previewUrls'
 import remarkGfm from 'remark-gfm'
 import type { AgentSnapshot, LogEntry } from '../../../shared/types'
 import { cap, describe, inputOf, type Described, type ToolIcon } from './describe'
@@ -181,16 +182,37 @@ export function Feed({
 
 // Markdown's code-block renderer for a teammate, made once each: a new one on every redraw
 // would remount the blocks.
-const blocks = new Map<string, { pre: (p: { children?: React.ReactNode }) => React.JSX.Element }>()
-function blocksFor(agentId = ''): {
+type Blocks = {
   pre: (p: { children?: React.ReactNode }) => React.JSX.Element
-} {
+  a: (p: { href?: string; children?: React.ReactNode }) => React.JSX.Element
+}
+const blocks = new Map<string, Blocks>()
+function blocksFor(agentId = ''): Blocks {
   let made = blocks.get(agentId)
   if (!made) {
     const id = agentId || undefined
     made = {
       pre: function Block({ children }) {
         return <RunnableCode agentId={id}>{children}</RunnableCode>
+      },
+      // A link to a page on this computer (a dev server) also gets a Preview button.
+      a: function Link({ href, children }) {
+        const local = !!href && localUrls(href).length > 0
+        return (
+          <>
+            <a href={href}>{children}</a>
+            {local && (
+              <button
+                type="button"
+                className="link preview-inline"
+                onClick={() => void window.api.preview(localUrls(href!)[0])}
+                title="Open it in the preview window"
+              >
+                Preview
+              </button>
+            )}
+          </>
+        )
       }
     }
     blocks.set(agentId, made)

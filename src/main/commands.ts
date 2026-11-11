@@ -49,7 +49,15 @@ export function runCommand(agentId: string, cwd: string, raw: unknown): CommandR
   }
   // A login shell, so the PATH is the one the Owner's terminal has (npm, git, brew…).
   const shell = process.env.SHELL || '/bin/zsh'
-  const env: NodeJS.ProcessEnv = { ...process.env, FORCE_COLOR: '0', TERM: 'dumb' }
+  // Unbuffered, so a script's output (a server saying where it listens) shows as it happens.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    FORCE_COLOR: '0',
+    TERM: 'dumb',
+    NO_COLOR: '1',
+    PYTHON_COLORS: '0',
+    PYTHONUNBUFFERED: '1'
+  }
   delete env.ELECTRON_RUN_AS_NODE
   // Started from `npm run dev`, the app carries npm's own variables; a terminal wouldn't.
   for (const key of Object.keys(env)) if (key.startsWith('npm_')) delete env[key]
@@ -109,7 +117,9 @@ function signal(child: ChildProcess, sig: NodeJS.Signals): void {
   }
 }
 
-// Quitting stops whatever is still running.
+// Quitting stops whatever is still running. (Each command has its own process group so Stop can
+// end all of it; the flip side is that a crash of the app itself would leave one running.)
+process.on('exit', () => stopAllCommands())
 export function stopAllCommands(): void {
   for (const e of runs.values()) if (e.child) signal(e.child, 'SIGTERM')
 }

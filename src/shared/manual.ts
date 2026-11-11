@@ -257,7 +257,10 @@ export const MANUAL: ManualSection[] = [
       "Run button under it: click it and the command runs in that teammate's folder, with " +
       'its output right there; Stop ends it, Run again repeats it. You never type into a ' +
       'terminal. A risky command (deleting, pushing, sudo and the like) asks you first. ' +
-      "Everything run this way also shows in the teammate's Terminal (a button in their Comms)."
+      "Everything run this way also shows in the teammate's Terminal (a button in their Comms). " +
+      'When a command starts a local web server (it prints an address like localhost:5173), a ' +
+      'Preview button appears next to its output; links to such an address in a reply get one ' +
+      'too. Preview opens the page in a window of its own, and Cmd+R reloads it there.'
   },
   {
     title: 'Slash commands, saved prompts and @mentions',

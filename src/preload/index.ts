@@ -37,6 +37,7 @@ const api = {
   stop: (id: string) => ipcRenderer.invoke('crew:stop', id),
   reset: (id: string) => ipcRenderer.invoke('crew:reset', id),
   compact: (id: string) => ipcRenderer.invoke('crew:compact', id),
+  preview: (url: string) => ipcRenderer.invoke('preview:open', url),
   commands: {
     run: (id: string, command: string) => ipcRenderer.invoke('commands:run', id, command),
     stop: (runId: string) => ipcRenderer.invoke('commands:stop', runId),

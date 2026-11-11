@@ -10,6 +10,7 @@ import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
 import { listPrompts, removePrompt, savePrompt } from './prompts'
 import { listRuns, runCommand, stopAllCommands, stopCommand } from './commands'
+import { openPreview } from './preview'
 import { transcriptMarkdown } from '../shared/transcript'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { isTeam, type Crew } from './crew'
@@ -217,6 +218,7 @@ function registerIpc(): void {
   })
   handle('commands:stop', (_, runId: string) => stopCommand(String(runId)))
   handle('commands:list', () => listRuns())
+  handle('preview:open', (_, url: string) => openPreview(url))
   // The CLAUDE.md in a teammate's folder, read and written only there.
   const claudeMdOf = (id: string): string => {
     const snap = crew()

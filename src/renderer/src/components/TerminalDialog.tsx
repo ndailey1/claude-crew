@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { LogEntry } from '../../../shared/types'
 import { useCommandRuns } from '../commandRuns'
 import { Modal } from './Modal'
+import { PreviewLinks } from './PreviewLinks'
 
 // A teammate's terminal, read-only: every command they ran (with what it printed) and every
 // command you ran from a Run button in their folder, oldest first. Nothing is typed here.
@@ -103,6 +104,7 @@ export function TerminalDialog({
               )}
             </div>
             {l.output && <pre className="terminal-output">{l.output.slice(-20_000)}</pre>}
+            {l.output && <PreviewLinks text={l.output} />}
           </div>
         ))}
         <div ref={end} />
