@@ -471,6 +471,12 @@ app.whenReady().then(() => {
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
+    // A show or hide that macOS reports just after a window is gone makes Electron's own
+    // listener throw "Object has been destroyed"; a closed window needs none of them.
+    window.once('closed', () => {
+      for (const event of ['show', 'hide', 'minimize', 'maximize', 'restore'])
+        window.removeAllListeners(event)
+    })
   })
 
   fleet = new Fleet(send, (crewId, event) => alerts?.handle(crewId, event))
