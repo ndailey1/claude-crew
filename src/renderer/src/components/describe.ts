@@ -150,6 +150,8 @@ export function describe(
     }
     case 'TodoWrite':
       return said('list', ['update', 'updating', 'updated'], 'their to-do list')
+    case 'ExitPlanMode':
+      return said('list', ['go ahead with', 'presenting', 'presented'], 'their plan')
     case 'mcp__crew__claim':
       return said(
         'claim',

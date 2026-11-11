@@ -1019,6 +1019,35 @@ textarea:focus {
   margin-bottom: 6px;
 }
 
+/* A teammate's plan waiting for approval (components/PlanPanel.tsx) and "Plan first" */
+/* The whole plan, in a dialog: only the plan scrolls, the box for changes and the buttons
+   stay in view. */
+.modal.plan-modal {
+  display: flex;
+  flex-direction: column;
+  width: 680px;
+  max-height: 82vh;
+}
+.plan-modal .plan-text {
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
+  padding: 14px;
+}
+.plan-modal textarea {
+  flex-shrink: 0;
+  margin: 0 14px 10px;
+  resize: vertical;
+}
+.plan-first {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font: 500 12px var(--ui);
+  color: var(--muted);
+}
+
 /* Config: scheduled requests (components/ScheduleCard.tsx) */
 .schedule-list {
   display: flex;

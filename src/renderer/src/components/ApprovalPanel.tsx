@@ -4,6 +4,7 @@ import { Avatar } from './Avatar'
 import { describe } from './describe'
 import { AlwaysAllow } from './RuleOffer'
 import { QuestionPanel } from './QuestionPanel'
+import { PlanPanel } from './PlanPanel'
 
 // The exact command, file contents or change, folded away under the plain one-line summary.
 function Raw({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
@@ -62,6 +63,8 @@ interface Props {
   // The CEO's line about the request (see ceo.ts), with the palette to draw its face.
   framing?: string | null
   palette?: Palette
+  // For a plan (ExitPlanMode): what the Owner wants changed before the teammate starts.
+  onRevise?: (note: string) => void
 }
 
 export function ApprovalPanel({
@@ -70,8 +73,20 @@ export function ApprovalPanel({
   onDecide,
   onAnswer,
   framing,
-  palette
+  palette,
+  onRevise
 }: Props): React.JSX.Element {
+  if (request.toolName === 'ExitPlanMode')
+    return (
+      <PlanPanel
+        request={request}
+        onApprove={() => onDecide('allow')}
+        onReject={() => onDecide('deny')}
+        onRevise={onRevise}
+        framing={framing}
+        palette={palette}
+      />
+    )
   if (request.toolName === 'AskUserQuestion')
     return (
       <QuestionPanel

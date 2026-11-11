@@ -91,6 +91,8 @@ export interface QueuedTask {
   grant?: { toolName: string; key: string }
   // Interrupted by an app restart; resumed with a note to continue.
   resumed?: boolean
+  // Plan first: the teammate may only read and plan until the Owner approves its plan.
+  plan?: boolean
 }
 
 // What survives an app restart.
@@ -151,6 +153,8 @@ const PAUSED_PLAN = 'Not on a Claude plan'
 const BACKGROUNDED = /running in the background/i
 const LOG_KEEP = 300
 const STREAM_EVERY_MS = 60
+// How a teammate in plan mode presents its plan: a request for the Owner's go-ahead.
+const PLAN_TOOL = 'ExitPlanMode'
 const AWAY_QUESTION_MESSAGE =
   'The Owner is away and cannot answer right now. Pick the most sensible option yourself, say ' +
   'which one you picked and why, and carry on.'
@@ -502,7 +506,8 @@ export class AgentSession {
         text: task.resumed ? `${shown}\n\n(Resumed after a restart.)` : shown,
         effort: task.effort,
         ...(task.from && { from: task.from }),
-        ...(task.source === 'delegated' && { delegated: true })
+        ...(task.source === 'delegated' && { delegated: true }),
+        ...(task.plan && { plan: true })
       })
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const coord = this.coord
@@ -524,7 +529,7 @@ export class AgentSession {
             additionalDirectories: [attachmentsDir()],
             resume,
             abortController: this.abort!,
-            permissionMode: this.config.access,
+            permissionMode: task.plan ? 'plan' : this.config.access,
             model: task.model ?? this.config.model ?? undefined,
             effort: task.effort,
             includePartialMessages: true,
@@ -770,6 +775,26 @@ export class AgentSession {
     if (this.info.status === 'waiting_approval') this.setStatus('thinking', 'Skipped (Owner away)')
   }
 
+  // The Owner wants the plan changed: the teammate revises it and presents it again.
+  revisePlan(requestId: string, note: string): void {
+    const p = this.pending.get(requestId)
+    if (!p || p.request.toolName !== PLAN_TOOL) return
+    this.push({
+      kind: 'permission',
+      ts: Date.now(),
+      toolName: PLAN_TOOL,
+      decision: 'deny',
+      by: `asked for changes: ${note}`
+    })
+    this.settle(requestId, {
+      behavior: 'deny',
+      message:
+        `The Owner read your plan and wants it changed before you start: ${note}\n` +
+        'Revise the plan and present it again for approval.'
+    })
+    this.setStatus('thinking', 'Revising the plan')
+  }
+
   // The Owner's picks for an AskUserQuestion go back to the agent as the tool's `answers`.
   answer(requestId: string, answers: Record<string, string>, by = 'answered'): void {
     const p = this.pending.get(requestId)
@@ -821,17 +846,37 @@ export class AgentSession {
       decision,
       ...(ruleSaved && { by: `saved rule: ${ruleSaved}` })
     })
+    const plan = p.request.toolName === PLAN_TOOL
     this.settle(
       requestId,
       decision === 'deny'
         ? {
             behavior: 'deny',
-            message: 'The user denied this action from the Claude Crew dashboard.'
+            message: plan
+              ? 'The Owner turned this plan down. Do not start on it; say so and end your turn.'
+              : 'The user denied this action from the Claude Crew dashboard.'
           }
-        : // Standing approvals are the app's own rules (shown in Config, matched in decide);
-          // Claude's suggested permissions are never passed on, since they would write
-          // <workdir>/.claude/settings.local.json, which the Owner never sees.
-          { behavior: 'allow', updatedInput: p.request.input }
+        : plan && this.config.access === 'plan'
+          ? // A plan-only teammate never moves on to doing the work.
+            {
+              behavior: 'deny',
+              message:
+                'The Owner has read your plan and is happy with it. You only plan: do not ' +
+                'start on it. End your turn with the plan as your answer.'
+            }
+          : plan
+            ? // Approved: the work goes on with the teammate's usual access.
+              {
+                behavior: 'allow',
+                updatedInput: p.request.input,
+                updatedPermissions: [
+                  { type: 'setMode', mode: this.config.access, destination: 'session' }
+                ]
+              }
+            : // Standing approvals are the app's own rules (shown in Config, matched in decide);
+              // Claude's suggested permissions are never passed on, since they would write
+              // <workdir>/.claude/settings.local.json, which the Owner never sees.
+              { behavior: 'allow', updatedInput: p.request.input }
     )
     const tool = { name: p.request.toolName, summary: summarizeToolInput(p.request.input) }
     if (p.askerKey && this.subs.has(p.askerKey)) {
@@ -935,11 +980,14 @@ export class AgentSession {
         toolName,
         input,
         // "Always allow" can always save a standing rule, even without SDK suggestions.
-        canAlwaysAllow: toolName !== 'AskUserQuestion',
+        // A question or a plan is answered each time: there is nothing to always allow.
+        canAlwaysAllow: toolName !== 'AskUserQuestion' && toolName !== PLAN_TOOL,
         agentId: asker?.id ?? this.info.id,
         agentName: asker?.name ?? this.info.name,
         suggestedRule:
-          toolName === 'AskUserQuestion' ? null : suggestRule(toolName, input, this.config.workdir)
+          toolName === 'AskUserQuestion' || toolName === PLAN_TOOL
+            ? null
+            : suggestRule(toolName, input, this.config.workdir)
       }
       const onAbort = (): void => this.settle(request.id, { behavior: 'deny', message: 'Aborted' })
       this.pending.set(request.id, { request, resolve, askerKey: found?.[0], signal, onAbort })
@@ -948,7 +996,11 @@ export class AgentSession {
       this.emitPermissions()
       const tool = { name: toolName, summary: summarizeToolInput(input) }
       const activity =
-        toolName === 'AskUserQuestion' ? 'Has a question for you' : `Needs approval: ${toolName}`
+        toolName === 'AskUserQuestion'
+          ? 'Has a question for you'
+          : toolName === PLAN_TOOL
+            ? 'Has a plan for you'
+            : `Needs approval: ${toolName}`
       if (found) {
         this.updateSub(found[0], {
           status: 'waiting_approval',

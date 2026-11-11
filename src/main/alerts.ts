@@ -51,6 +51,7 @@ export class Alerts {
           this.shown.set(id, event.request.id)
           const input = event.request.input
           const question = event.request.toolName === 'AskUserQuestion'
+          const plan = event.request.toolName === 'ExitPlanMode'
           const first = Array.isArray(input.questions)
             ? (input.questions as { question?: unknown }[])[0]?.question
             : undefined
@@ -59,8 +60,14 @@ export class Alerts {
             : String(input.command ?? input.file_path ?? input.url ?? '')
           if (!this.away())
             notify(
-              `${event.request.agentName} ${question ? 'has a question for you' : 'needs your approval'}`,
-              clip(question ? detail : `${event.request.toolName}${detail ? `: ${detail}` : ''}`)
+              `${event.request.agentName} ${question ? 'has a question for you' : plan ? 'has a plan for you' : 'needs your approval'}`,
+              clip(
+                question
+                  ? detail
+                  : plan
+                    ? String(input.plan ?? '')
+                    : `${event.request.toolName}${detail ? `: ${detail}` : ''}`
+              )
             )
         } else {
           this.pending.delete(id)

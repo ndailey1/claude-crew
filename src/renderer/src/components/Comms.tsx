@@ -71,6 +71,9 @@ export function Comms({
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
   const [history, setHistory] = useState(false)
+  // Plan first, for the next request to each agent.
+  const [planning, setPlanning] = useState<Record<string, boolean>>({})
+  const planFirst = planning[agent.id] ?? false
   // Files to send along with the next request, as paths on this computer, per agent.
   const [attached, setAttached] = useState<Record<string, string[]>>({})
   const files = attached[agent.id] ?? []
@@ -158,7 +161,14 @@ export function Comms({
     try {
       if (
         await attempt(() =>
-          window.api.run(agent.id, prompt, effort || undefined, handoff, taskModel || undefined)
+          window.api.run(
+            agent.id,
+            prompt,
+            effort || undefined,
+            handoff,
+            taskModel || undefined,
+            planFirst && text === undefined
+          )
         )
       ) {
         if (text === undefined) {
@@ -166,6 +176,7 @@ export function Comms({
           setAttached((m) => ({ ...m, [agent.id]: [] }))
         }
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
+        setPlanning((m) => ({ ...m, [agent.id]: false }))
       }
     } finally {
       setSending(false)
@@ -339,6 +350,9 @@ export function Comms({
           onAnswer={onAnswer}
           framing={ceoFraming(snapshot, permission)}
           palette={palette}
+          onRevise={(note) =>
+            void attempt(() => window.api.revisePlan(agent.id, permission.id, note))
+          }
         />
       )}
 
@@ -413,6 +427,19 @@ export function Comms({
           }
           rows={3}
         />
+        {!ceo && !guide && (
+          <label
+            className="plan-first"
+            title="They only read and plan, then show you the plan. Nothing changes until you approve it."
+          >
+            <input
+              type="checkbox"
+              checked={planFirst}
+              onChange={(e) => setPlanning((m) => ({ ...m, [agent.id]: e.target.checked }))}
+            />
+            Plan first, and wait for my go-ahead
+          </label>
+        )}
         {!ceo && !guide && (
           <HandoffPicker
             agentId={agent.id}

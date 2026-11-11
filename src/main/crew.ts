@@ -1029,7 +1029,9 @@ export class Crew {
     handoff?: HandoffSpec | null,
     model?: string,
     // Shown instead of "You" on the request, when the Owner didn't type it just now.
-    from?: string
+    from?: string,
+    // Plan first: nothing changes until the Owner approves the teammate's plan.
+    plan?: boolean
   ): Promise<number> {
     if (!prompt.trim()) throw new Error('Empty request')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
@@ -1072,7 +1074,8 @@ export class Crew {
       model,
       source: 'owner',
       from,
-      handoff: spec
+      handoff: spec,
+      plan: !!plan
     })
     if (this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -2011,6 +2014,15 @@ export class Crew {
   removeConversation(id: string, pastId: string): void {
     this.past[id] = (this.past[id] ?? []).filter((x) => x.id !== pastId)
     this.savePast()
+  }
+
+  // The Owner wants a teammate's plan changed before it starts.
+  revisePlan(id: string, requestId: string, note: string): void {
+    const text = String(note ?? '')
+      .trim()
+      .slice(0, 2000)
+    if (!text) throw new Error('Say what should change')
+    this.session(id).revisePlan(requestId, text)
   }
 
   // With "always" and a rule, the rule is saved for the agent and applies from now on.

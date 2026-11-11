@@ -143,8 +143,18 @@ function registerIpc(): void {
   handle('crew:snapshot', () => crew().snapshot())
   handle(
     'crew:run',
-    (_, id: string, prompt: string, effort?: Effort, handoff?: HandoffSpec, model?: string) =>
-      crew().run(id, prompt, effort, handoff, model)
+    (
+      _,
+      id: string,
+      prompt: string,
+      effort?: Effort,
+      handoff?: HandoffSpec,
+      model?: string,
+      plan?: boolean
+    ) => crew().run(id, prompt, effort, handoff, model, undefined, plan === true)
+  )
+  handle('crew:revisePlan', (_, id: string, requestId: string, note: string) =>
+    crew().revisePlan(String(id), String(requestId), note)
   )
   handle('crew:answer', (_, id: string, requestId: string, answers: unknown) => {
     const clean: Record<string, string> = {}

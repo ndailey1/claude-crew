@@ -66,7 +66,9 @@ const said = (agent: AgentInfo, action: WorldAction): Described =>
 function askLine(name: string, tool: string, ask: string): string {
   return tool === 'AskUserQuestion'
     ? `${name} has a question for you: ${firstLine(ask.replace(/^ask you a question:?\s*/, ''), 100)}`
-    : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
+    : tool === 'ExitPlanMode'
+      ? `${name} has a plan for you! Read it in Comms.`
+      : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
 }
 
 // The little sounds that go with what happens on the map. Background staff finishing their
@@ -903,6 +905,15 @@ export function World({
   const asked = askingRequest?.toolName === 'AskUserQuestion' ? questionsOf(askingRequest) : []
   const mapQuestion =
     asked.length === 1 && !asked[0].multiSelect && asked[0].options.length <= 4 ? asked[0] : null
+  // A plan is read in Comms, not answered YES or NO from the map.
+  const planAsked = askingRequest?.toolName === 'ExitPlanMode'
+  const seeInComms = (): void =>
+    // A helper's request waits in its manager's Comms.
+    onSelect(
+      agents.find((a) => a.id === askingRequest!.agentId)?.parentId ?? askingRequest!.agentId,
+      undefined,
+      'comms'
+    )
   return (
     <section className="panel cam-panel">
       <header className="panel-head">
@@ -975,7 +986,15 @@ export function World({
                 onCancel={() => onDecide('deny')}
               />
             )}
-            {approvalMenu && !mapQuestion && !asked.length && (
+            {approvalMenu && planAsked && (
+              <ChoiceMenu
+                key={approvalMenu}
+                options={['SEE PLAN', 'APPROVE']}
+                onPick={(i) => (i === 0 ? seeInComms() : onDecide('allow'))}
+                onCancel={seeInComms}
+              />
+            )}
+            {approvalMenu && !mapQuestion && !asked.length && !planAsked && (
               <ChoiceMenu
                 key={approvalMenu}
                 options={['YES', 'NO']}

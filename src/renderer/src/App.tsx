@@ -48,6 +48,9 @@ const THEMES = [
 ] as const
 type ThemeId = (typeof THEMES)[number]['id']
 type Tab = 'comms' | 'config' | 'briefing' | 'board'
+// A question is answered by picking and a plan is read first: neither takes a quick yes or no.
+const yesOrNo = (r: { toolName: string }): boolean =>
+  r.toolName !== 'AskUserQuestion' && r.toolName !== 'ExitPlanMode'
 // The key that goes with K and 1-9: Cmd on a Mac, Ctrl elsewhere.
 const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
 
@@ -372,7 +375,7 @@ function App(): React.JSX.Element {
       }
       // A question needs an answer picked, not a yes or no.
       if (!e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
-      if (!askingRequest || askingRequest.toolName === 'AskUserQuestion') return
+      if (!askingRequest || !yesOrNo(askingRequest)) return
       const always = e.code === 'KeyA' && askingRequest.canAlwaysAllow
       const decision =
         e.code === 'KeyY' ? 'allow' : e.code === 'KeyN' ? 'deny' : always ? 'always' : null
@@ -425,7 +428,7 @@ function App(): React.JSX.Element {
   // The tour walks through the office, so the campus waits until it is over.
   const onCampus = campus && !tour.running
   const commands: Command[] = [
-    ...(askingRequest && askingRequest.toolName !== 'AskUserQuestion'
+    ...(askingRequest && yesOrNo(askingRequest)
       ? [
           {
             label: `Allow ${askingRequest.agentName}: ${askingRequest.toolName}`,

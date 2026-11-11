@@ -187,6 +187,7 @@ function renderEntries(
             <div className="entry-meta">
               {e.from ?? 'You'} · {time(e.ts)}
               {e.effort ? ` · ${e.effort} effort` : ''}
+              {e.plan ? ' · plan first' : ''}
             </div>
             <div className="bubble">{e.text}</div>
           </div>
@@ -218,6 +219,16 @@ function renderEntries(
       case 'tool_result':
         return null
       case 'permission':
+        if (e.toolName === 'ExitPlanMode')
+          return (
+            <div key={i} className={`entry note decision-${e.decision}`}>
+              {e.decision !== 'deny'
+                ? 'You approved the plan'
+                : e.by?.startsWith('asked for changes: ')
+                  ? `You asked for changes to the plan: ${e.by.slice('asked for changes: '.length)}`
+                  : 'You turned the plan down'}
+            </div>
+          )
         if (e.toolName === 'AskUserQuestion')
           return (
             <div key={i} className={`entry note decision-${e.decision}`}>

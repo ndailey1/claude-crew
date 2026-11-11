@@ -13,6 +13,11 @@ export function ceoFraming(snap: AgentSnapshot, request: PermissionRequest): str
       ? `I need your call${job}. Pick an option below.`
       : `${who} needs your call${job}. Pick an option below.`
   }
+  if (request.toolName === 'ExitPlanMode') {
+    const about = [...snap.log].reverse().find((e) => e.kind === 'task')
+    const job = about ? ` for "${firstLine(about.text, 70)}"` : ''
+    return `${who} has a plan${job}. Nothing changes until you approve it.`
+  }
   const ask = describe(request.toolName, request.input, snap.agent.workdir).ask
   if (snap.agent.id === CEO_ID) return `I'd like to ${ask}. Your call.`
   const task = [...snap.log].reverse().find((e) => e.kind === 'task')
