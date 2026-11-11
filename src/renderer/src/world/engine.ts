@@ -1801,6 +1801,11 @@ export class WorldEngine {
       const pose = stepping ? 'leftStep' : 'left'
       sprite = bake(`${look}:${pose}`, poses[pose], pal, accent, c.dir === 'right')
     }
+    if (pal.shadow) {
+      ctx.fillStyle = pal.shadow
+      ctx.fillRect(px + 3, py + 14, 10, 2)
+      ctx.fillRect(px + 5, py + 16, 6, 1)
+    }
     ctx.drawImage(sprite, px, py)
 
     if (isCeo) {
