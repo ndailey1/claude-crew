@@ -44,7 +44,7 @@ function Row({
       className={`crew-row status-${state.key} ${selected ? 'selected' : ''} ${sub ? 'sub' : ''} ${agent.id === CEO_ID ? 'ceo-row' : ''}`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      title={`${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
+      title={`${agent.name} · ${state.label}\n${activity ? `${activity}\n` : ''}Double-click to follow on the map`}
     >
       <Avatar
         accent={agent.accent}
@@ -112,6 +112,8 @@ interface Props {
   // How many trophies the crew has earned, and the way to the shelf.
   trophies: number
   onTrophies: () => void
+  // The tour points at things in the full bar, so it is shown whole while the tour runs.
+  touring: boolean
 }
 
 // Managers whose staff are folded away in the roster; remembered on this computer.
@@ -122,6 +124,16 @@ function loadCollapsed(): Set<string> {
     return new Set(Array.isArray(saved) ? saved.filter((x) => typeof x === 'string') : [])
   } catch {
     return new Set()
+  }
+}
+
+// Whether the whole bar is collapsed to a strip of faces; remembered on this computer.
+const NARROW_KEY = 'crew.narrow'
+function loadNarrow(): boolean {
+  try {
+    return localStorage.getItem(NARROW_KEY) === '1'
+  } catch {
+    return false
   }
 }
 
@@ -137,9 +149,20 @@ export function CrewList({
   playing,
   onWalk,
   trophies,
-  onTrophies
+  onTrophies,
+  touring
 }: Props): React.JSX.Element {
   const working = agents.filter((a) => a.agent.running).length
+  const [narrowPref, setNarrow] = useState(loadNarrow)
+  const narrow = narrowPref && !touring
+  const toggleNarrow = (): void => {
+    try {
+      localStorage.setItem(NARROW_KEY, narrow ? '0' : '1')
+    } catch {
+      // storage unavailable; the bar just won't stay collapsed
+    }
+    setNarrow(!narrow)
+  }
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed)
   const toggle = (id: string): void =>
     setCollapsed((prev) => {
@@ -154,9 +177,19 @@ export function CrewList({
       return next
     })
   return (
-    <aside className="panel crew-panel">
+    <aside className={`panel crew-panel ${narrow ? 'narrow' : ''}`}>
       <header className="panel-head">
         <span>Crew</span>
+        <button
+          type="button"
+          className="ghost crew-narrow"
+          onClick={toggleNarrow}
+          aria-expanded={!narrow}
+          aria-label={narrow ? 'Expand the crew bar' : 'Collapse the crew bar'}
+          title={narrow ? 'Expand the crew bar' : 'Collapse the crew bar to a strip of faces'}
+        >
+          {narrow ? '»' : '«'}
+        </button>
         <span className="head-actions">
           <button className="ghost" onClick={onImport} title="Build a crew from a folder of code">
             Import
@@ -191,7 +224,8 @@ export function CrewList({
             ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
             ...subagents.filter((s) => s.kind === 'contractor')
           ]
-          const folded = members.length > 0 && collapsed.has(agent.id)
+          // The strip shows every face, so nobody who needs you is folded out of sight.
+          const folded = !narrow && members.length > 0 && collapsed.has(agent.id)
           const needsYou = members.some((m) => m.status === 'waiting_approval')
           return (
             <div key={agent.id} className={`crew-group ${members.length ? 'has-staff' : ''}`}>
@@ -204,7 +238,7 @@ export function CrewList({
                 onClick={() => onSelect(agent.id)}
                 onDoubleClick={() => onSelect(agent.id, agent.id)}
               />
-              {members.length > 0 && (
+              {members.length > 0 && !narrow && (
                 <button
                   type="button"
                   className={`crew-toggle ${folded && needsYou ? 'alert' : ''}`}

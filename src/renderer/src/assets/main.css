@@ -3162,6 +3162,61 @@ textarea:focus {
   color: var(--warn);
 }
 
+/* Roster: the whole bar collapsed to a strip of faces, each with its status dot (and the "!"
+   of anyone who needs you) */
+/* One more button than the head had: keep it all on one line at the bar's narrowest. */
+.crew-panel .panel-head {
+  gap: 4px;
+  padding: 8px;
+  white-space: nowrap;
+}
+.crew-narrow {
+  margin-left: auto;
+  padding: 1px 6px;
+}
+.layout:has(> .crew-panel.narrow) {
+  --crew-w: 54px;
+}
+.crew-panel.narrow .panel-head {
+  justify-content: center;
+  padding: 8px 0;
+}
+.crew-panel.narrow .panel-head > span,
+.crew-panel.narrow .crew-meta,
+.crew-panel.narrow .crew-level,
+.crew-panel.narrow .crew-steps,
+.crew-panel.narrow .crew-queued,
+.crew-panel.narrow .crew-foot {
+  display: none;
+}
+.crew-panel.narrow .crew-narrow {
+  margin: 0;
+}
+.crew-panel.narrow .crew-row,
+.crew-panel.narrow .crew-row.sub,
+.crew-panel.narrow .crew-group.has-staff > .crew-row:first-child {
+  position: relative;
+  justify-content: center;
+  padding: 4px 0;
+}
+.crew-panel.narrow .crew-row::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  background: var(--status, var(--muted));
+  border: 1px solid var(--panel);
+}
+.crew-panel.narrow .crew-alert {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+}
+
 /* Composer: the Model and Effort pickers share the left side */
 .composer-actions .effort-pick {
   margin-right: 0;

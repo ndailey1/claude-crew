@@ -1,7 +1,8 @@
 // Work shown on the map, without any Claude calls (states are faked in the dashboard and read
 // back through the map's debug hook): a teammate with a checklist to follow gets a progress
 // bar over its head, a finished task shows a check mark and a failed one smoke, both clear away
-// by themselves, and neither shows for someone who asked their computer for less motion.
+// by themselves, and neither shows for someone who asked their computer for less motion. Someone
+// who has finished stays at their desk until all the work they could be waiting on is finished.
 // Usage: MAPLIFE_TMP=<scratch dir> npx tsx scripts/map-life-check.mts (after a build)
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
@@ -46,7 +47,7 @@ await page.waitForTimeout(800)
 type Engine = {
   bars: Map<string, [number, number]>
   particles: { gravity: number; vy: number }[]
-  stateOf(id: string): { action: string; emote: string | null } | null
+  stateOf(id: string): { action: string; emote: string | null; room: string | null } | null
 }
 const world = <T,>(read: (engine: Engine) => T): Promise<T> =>
   page.evaluate(
@@ -60,9 +61,8 @@ const send = (event: unknown): Promise<void> =>
   app.evaluate(({ BrowserWindow }, ev) => {
     BrowserWindow.getAllWindows()[0].webContents.send('crew:event', ev)
   }, event)
-const info: AgentInfo = (
-  (await page.evaluate(() => window.api.snapshot())) as CrewSnapshot
-).agents.find((a) => a.agent.id === 'engineer')!.agent
+const snapshot = (await page.evaluate(() => window.api.snapshot())) as CrewSnapshot
+const info: AgentInfo = snapshot.agents.find((a) => a.agent.id === 'engineer')!.agent
 const status = (patch: Partial<AgentInfo>): Promise<void> =>
   send({ agentId: 'engineer', type: 'agent', agent: { ...info, ...patch } })
 const steps = (...s: ChecklistItem['status'][]): Promise<void> =>
@@ -134,6 +134,52 @@ await page.waitForFunction(
   undefined,
   { timeout: 5000 }
 )
+
+// ---- At the desk until all the work is finished ----
+const ceo = snapshot.agents.find((a) => a.agent.id === 'ceo')!.agent
+const ceoStatus = (patch: Partial<AgentInfo>): Promise<void> =>
+  send({ agentId: 'ceo', type: 'agent', agent: { ...ceo, ...patch } })
+const office = snapshot.layout.rooms.find((r) => r.owner === 'engineer')?.id ?? info.team
+const room = (): Promise<string | null> => world((e) => e.stateOf('engineer')?.room ?? null)
+const inRoom = (id: string, timeout: number): Promise<boolean> =>
+  page
+    .waitForFunction(
+      (want) =>
+        (window as unknown as { __crewWorld: Engine }).__crewWorld.stateOf('engineer')?.room ===
+        want,
+      id,
+      { timeout }
+    )
+    .then(
+      () => true,
+      () => false
+    )
+await ceoStatus({ running: true, status: 'thinking' })
+await status({ running: true, status: 'thinking' })
+await page.waitForTimeout(200)
+await status({ running: false, status: 'done' })
+// Someone free to go heads for the hangout 2.5 seconds after finishing.
+await page.waitForTimeout(6000)
+check(
+  'finished while the CEO is still working: stays in their own office',
+  (await room()) === office,
+  await room()
+)
+await page.screenshot({ path: join(shots, 'at-desk.png') })
+await ceoStatus({ running: false, status: 'done' })
+check(
+  'once the CEO has finished too, they are free to go to the hangout',
+  await inRoom('hangout', 25_000),
+  await room()
+)
+await status({ running: false, status: 'done', queued: 1 })
+check(
+  'a task waiting in their queue brings them back to their desk',
+  await inRoom(office, 5000),
+  await room()
+)
+await status({ running: false, status: 'idle', queued: 0 })
+check('Idle is free to go', await inRoom('hangout', 25_000), await room())
 
 // ---- Less motion ----
 await page.emulateMedia({ reducedMotion: 'reduce' })

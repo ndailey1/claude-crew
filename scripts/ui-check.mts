@@ -57,6 +57,58 @@ check(
 )
 await page.locator('.seg button', { hasText: 'Map' }).click()
 
+// The CREW bar collapses to a strip of faces: no names, the map gets the width, whoever needs
+// you still shows a "!", a face still selects, and the choice survives a reload.
+{
+  const panelW = (sel: string): Promise<number> =>
+    page.locator(sel).evaluate((el) => el.getBoundingClientRect().width)
+  const wide = await panelW('.crew-panel')
+  const map0 = await panelW('.cam-panel')
+  await page.click('.crew-narrow')
+  await page.waitForTimeout(300)
+  check(
+    'collapsing the crew bar leaves a narrow strip without names',
+    (await panelW('.crew-panel')) < 80 && !(await page.locator('.crew-name').first().isVisible()),
+    String(await panelW('.crew-panel'))
+  )
+  check('and the map gets the width', (await panelW('.cam-panel')) > map0 + 100)
+  const researcher = (await page.evaluate(() => window.api.snapshot())).agents.find(
+    (a) => a.agent.id === 'researcher'
+  )!.agent
+  await send({
+    agentId: 'researcher',
+    type: 'agent',
+    agent: { ...researcher, status: 'waiting_approval' }
+  })
+  check(
+    'someone who needs you shows a "!" in the strip',
+    await page
+      .locator('.crew-row[data-agent="researcher"] .crew-alert')
+      .waitFor({ timeout: 3000 })
+      .then(
+        () => true,
+        () => false
+      )
+  )
+  await send({ agentId: 'researcher', type: 'agent', agent: researcher })
+  await page.click('.crew-row[data-agent="engineer"]')
+  await page.waitForTimeout(300)
+  check(
+    'a face in the strip still selects them',
+    (await page.locator('.comms-name').innerText()).toLowerCase() === 'engineer'
+  )
+  await page.reload()
+  await page.waitForSelector('.cam-canvas')
+  check('the strip survives a reload', (await page.locator('.crew-panel.narrow').count()) === 1)
+  await page.click('.crew-narrow')
+  await page.waitForTimeout(300)
+  check(
+    'expanding brings the full bar back',
+    Math.abs((await panelW('.crew-panel')) - wide) <= 2 &&
+      (await page.locator('.crew-name').first().isVisible())
+  )
+}
+
 // Config saves by itself: a typed name is stored a moment after typing stops (normalized by
 // the main process) with a "Saved" tick on its card, and a draft on its way survives switching
 // agents.

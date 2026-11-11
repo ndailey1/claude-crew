@@ -733,6 +733,7 @@ function App(): React.JSX.Element {
           onWalk={() => setView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
           trophies={progress.earned.length}
           onTrophies={() => setTrophies(true)}
+          touring={!!tour.running}
         />
         {onCampus ? (
           <Campus

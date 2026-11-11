@@ -14,11 +14,12 @@ export interface HqManager {
   staff: number
 }
 
-const HALL = 3
+// Rooms and halls are kept close to the smallest their furniture allows, so walks are short.
+const HALL = 2
 // Solid wall left between rooms that shouldn't share a door (rooms that touch get one).
 const WALL = 1
 // Courtyard kept on each side of the lobby, between it and the office wings.
-const COURT = 2
+const COURT = 1
 const TEAM_ORDER: TeamId[] = ['engineering', 'product', 'research', 'design', 'ops']
 // The map panel is about this much wider than tall; the plan is shaped to fill it.
 const PANEL_ASPECT = 1.2
@@ -35,7 +36,7 @@ export function officeMinHeight(staff: number, w: number): number {
 
 // Private office sized for the manager plus a desk per subordinate.
 export function officeSize(staff: number): { w: number; h: number } {
-  const w = staff <= 1 ? 11 : staff <= 3 ? 12 : 14
+  const w = staff <= 2 ? 10 : staff <= 3 ? 11 : 14
   return { w, h: officeMinHeight(staff, w) }
 }
 
@@ -110,13 +111,14 @@ function planHQ(offices: Office[], k: number, managers: number): OfficeLayout {
   const wingW = (cols: Box[][]): number =>
     cols.length ? cols.reduce((s, c) => s + colW(c), 0) + HALL : 0
   const [left, right] = wings
-  const lobby = { w: 12, h: 7 }
+  const lobby = { w: 10, h: 6 }
   const centerMin = lobby.w + (left.length ? COURT : 0) + (right.length ? COURT : 0)
 
-  // The executive band: briefing seats every manager; the hangout is the widest room.
-  const brief = { w: Math.max(10, 4 + Math.ceil(managers / 2)), h: 7 }
-  const ceo = { w: 12, h: 9 }
-  const hangout = { w: 18, h: 8 }
+  // The executive band: briefing seats the CEO and every manager; the hangout is the widest
+  // room.
+  const brief = { w: Math.max(8, 4 + Math.ceil((managers + 1) / 2)), h: 6 }
+  const ceo = { w: 10, h: 8 }
+  const hangout = { w: 14, h: 8 }
   const northW = (): number => brief.w + WALL + ceo.w + WALL + hangout.w
   const W = Math.max(northW(), wingW(left) + centerMin + wingW(right))
   // A wider building stretches the hangout and briefing a little; the rest is terrace.

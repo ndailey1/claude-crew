@@ -38,7 +38,9 @@ export const MANUAL: ManualSection[] = [
       'needs you), the Away switch, the Your plan meter, the Settings button (sliders icon) and ' +
       'the ? Help button that opens Guide. Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
-      'are at its top. Middle: the office map. Right column: four tabs, Comms, Config, Briefing ' +
+      'are at its top, with a « button that collapses the list to a narrow strip of faces ' +
+      '(each with a status dot, and a "!" on anyone who needs you; click a face to select ' +
+      'them, » brings the full list back). Middle: the office map. Right column: four tabs, Comms, Config, Briefing ' +
       'and Board, showing whoever is selected in the crew list.'
   },
   {
@@ -215,7 +217,10 @@ export const MANUAL: ManualSection[] = [
     text:
       'The map shows the office: each manager has a room, the CEO has the CEO office, there is ' +
       'a Lobby (where Guide sits at the front desk), a Briefing room and a hangout. Teammates ' +
-      'walk to their desks when they work. When they need your OK they ask from where they ' +
+      'walk to their desks when they work. A manager who has finished (Done) stays at their ' +
+      'desk while anything they could be waiting on is still going (their own queued tasks, ' +
+      "their staff, or the CEO's task) and only then is free to wander to the hangout, like " +
+      'someone Idle; staff stay at their desks. When they need your OK they ask from where they ' +
       'are, with a "!" over them, and only walk over to find you if it waits more than a ' +
       '45 seconds (and then not again for ten minutes). A ' +
       'teammate working through a checklist has a small bar over their head showing how far ' +
@@ -227,7 +232,11 @@ export const MANUAL: ManualSection[] = [
       'switch to turn that off. Buttons ' +
       'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
-      'press Enter to talk) and Build (move and resize rooms, then save). Scroll to zoom, drag ' +
+      'press Enter to talk) and Build (rearrange the office, then Save: drag a room to move ' +
+      'it, and it sticks to a room it is dropped next to, or hold Alt to place it freely; ' +
+      'click a room and drag its sides or corners to resize it; the arrow keys move the ' +
+      'selected room and Shift+arrows resize it; Undo and Redo, also Cmd/Ctrl+Z and ' +
+      'Shift+Cmd/Ctrl+Z, step back and forward through your changes). Scroll to zoom, drag ' +
       'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
       'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
       "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
