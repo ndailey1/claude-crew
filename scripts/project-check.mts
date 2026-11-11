@@ -63,7 +63,7 @@ const oldCrew = before.crews.active
 const oldNames = before.agents.map((a) => a.agent.name).sort()
 
 // ---- The dialog ----
-await page.click('button.new-project-button')
+await page.click('button.new-project-button:has-text("New project")')
 await page.waitForSelector('[role="dialog"][aria-label="New project"]')
 await page.waitForFunction(
   () => document.querySelector('.new-project-where .mono')?.textContent?.trim() !== '…'

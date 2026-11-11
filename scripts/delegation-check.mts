@@ -534,13 +534,14 @@ await page.evaluate(() => {
 const invited = await waitFor(
   'a game invitation',
   async () =>
-    page.evaluate(() => {
+    page.evaluate((added) => {
       const engine = (
         window as unknown as { __crewWorld: { inviteOf: (id: string) => string | null } }
       ).__crewWorld
-      const ids = ['engineer', 'ops', 'researcher', 'product', 'designer']
+      // Any manager may ask, the one added above included.
+      const ids = ['engineer', 'ops', 'researcher', 'product', 'designer', added]
       return ids.find((id) => engine.inviteOf(id)) ?? null
-    }),
+    }, newbie),
   30_000
 )
 check('a manager invited the Owner to a game', !!invited, invited ?? '')
