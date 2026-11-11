@@ -35,6 +35,7 @@ export interface CrewState {
   slots: number
   schedules: Schedule[]
   todos: Todo[]
+  trophies: string[]
   loaded: boolean
 }
 
@@ -60,6 +61,7 @@ function reducer(state: CrewState, action: Action): CrewState {
       slots: action.slots ?? state.slots,
       schedules: action.schedules ?? state.schedules,
       todos: action.todos ?? state.todos,
+      trophies: action.trophies ?? state.trophies,
       order: action.agents.map((a) => a.agent.id),
       byId: Object.fromEntries(action.agents.map((a) => [a.agent.id, a]))
     }
@@ -147,6 +149,7 @@ export function useCrew(): [CrewState, () => Promise<void>] {
     claude: { installed: null, reason: null },
     slots: 3,
     schedules: [],
+    trophies: [],
     todos: [],
     loaded: false
   })

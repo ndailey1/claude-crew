@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { describeRepeat, nextRun } from '../../../shared/schedule'
 import type { Repeat, Schedule } from '../../../shared/types'
 import { errorText } from './fmt'
@@ -25,17 +25,25 @@ interface Props {
   name: string
   // This teammate's schedules.
   schedules: Schedule[]
+  // Their queue is on hold: a due schedule waits for it.
+  paused?: boolean
 }
 
 // Requests the app sends this teammate by itself, again and again: the list, and a form to add
 // one. Each is sent as if the Owner had typed it, so approvals work as usual.
-export function ScheduleCard({ agentId, name, schedules }: Props): React.JSX.Element {
+export function ScheduleCard({ agentId, name, schedules, paused }: Props): React.JSX.Element {
   const [prompt, setPrompt] = useState('')
   const [repeat, setRepeat] = useState<Repeat>('weekday')
   const [time, setTime] = useState('09:00')
   const [day, setDay] = useState(1)
   const [hours, setHours] = useState(4)
   const [error, setError] = useState<string | null>(null)
+  // The time, looked at again every half minute, to tell a due schedule from a coming one.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
 
   const attempt = (run: () => Promise<unknown>): void => {
     setError(null)
@@ -56,9 +64,13 @@ export function ScheduleCard({ agentId, name, schedules }: Props): React.JSX.Ele
             <div className="schedule-when">
               {describeRepeat(s)}
               <span className="hint">
-                {s.enabled
-                  ? ` · next ${when(nextRun(s, s.lastRun ?? s.createdAt))}`
-                  : ' · switched off'}
+                {!s.enabled
+                  ? ' · switched off'
+                  : nextRun(s, s.lastRun ?? s.createdAt) <= now
+                    ? paused
+                      ? ` · due now, waiting until ${name}'s queue is resumed`
+                      : ' · due now'
+                    : ` · next ${when(nextRun(s, s.lastRun ?? s.createdAt))}`}
               </span>
             </div>
             <div className="schedule-prompt">{s.prompt}</div>

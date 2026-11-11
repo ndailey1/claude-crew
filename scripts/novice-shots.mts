@@ -190,15 +190,31 @@ await send({
     activity: 'Queue paused'
   }
 })
+// The banner counts from the crew list (every crew): 3 here, and 1 in another crew.
+const crews = (await page.evaluate(() => window.api.snapshot())).crews
+const here = crews.crews.find((c) => c.id === crews.active)!
+await send({
+  type: 'crews',
+  crews: {
+    ...crews,
+    crews: [
+      { ...here, held: 3 },
+      { ...here, id: 'other', name: 'Billing', held: 1 }
+    ]
+  }
+})
 await page.waitForSelector('.queue-banner')
 await select('Engineer')
 await shot('restart-banner')
 check(
-  'banner counts every waiting task',
-  /3 tasks are waiting/.test(await page.locator('.queue-banner').innerText())
+  'banner counts every waiting task, in every crew',
+  /4 tasks are waiting from last time \(1 in Billing\)/.test(
+    await page.locator('.queue-banner').innerText()
+  )
 )
 await send({ agentId: eng.agent.id, type: 'agent', agent: eng.agent })
 await send({ agentId: ops.agent.id, type: 'agent', agent: ops.agent })
+await send({ type: 'crews', crews })
 
 // ---- Comms: costs, a result line, a queued request ----
 const usage = {
@@ -278,8 +294,13 @@ await send({
   type: 'agent',
   agent: { ...eng.agent, status: 'thinking', running: true, queued: 1, activity: 'Thinking' }
 })
+await send({
+  agentId: eng.agent.id,
+  type: 'queue',
+  items: [{ id: 'q1', text: 'Then update the README', own: true }]
+})
 await select('Engineer')
-await page.waitForSelector('.entry.note.queued')
+await page.waitForSelector('.queue-list')
 await shot('comms-costs-and-queued')
 check('cost reads as work', /≈ \$0\.12 of work/.test(await page.locator('.usage-line').innerText()))
 check(

@@ -42,7 +42,9 @@ interface CrewApi {
     /** Plan first: the teammate only reads and plans until its plan is approved. */
     plan?: boolean,
     /** Continue the last conversation instead of starting a fresh one. */
-    followUp?: boolean
+    followUp?: boolean,
+    /** The crew the window shows; refused if another crew took over meanwhile. */
+    crewId?: string
   ): Promise<number>
   /** At most this many managers work at once. */
   setSlots(n: number): Promise<void>
@@ -69,6 +71,8 @@ interface CrewApi {
     list(): Promise<CommandRun[]>
     onUpdate(cb: (run: CommandRun) => void): () => void
   }
+  /** Keeps these trophies with the crew on screen (added to what it has). */
+  saveTrophies(list: string[]): Promise<void>
   /** Sums the conversation up (/compact) to free room in its context. */
   compact(id: string): Promise<number>
   /** Saves the current conversation as Markdown where the Owner picks; null if cancelled. */
@@ -103,6 +107,9 @@ interface CrewApi {
   setPolicy(id: string, patch: Partial<AgentPolicy>): Promise<void>
   resumeQueue(id: string): Promise<void>
   clearQueue(id: string): Promise<void>
+  /** Every crew's queues held since the app restarted: carried on with, or emptied. */
+  resumeHeld(): Promise<void>
+  clearHeld(): Promise<void>
   /** One request in a teammate's queue. */
   queue: {
     /** Takes it out; resolves to what it asked for. */
@@ -111,7 +118,14 @@ interface CrewApi {
     first(id: string, qid: string): Promise<void>
   }
   /** Send now: a busy teammate stops what it is doing for this; its queue stays. */
-  redirect(id: string, prompt: string): Promise<void>
+  /** Send now: interrupts with this, using the model and effort picked in the composer. */
+  redirect(
+    id: string,
+    prompt: string,
+    effort?: Effort,
+    model?: string,
+    crewId?: string
+  ): Promise<void>
   setAway(on: boolean): Promise<void>
   /** Whether the daily briefing runs by itself once a day. */
   setAutoBriefing(on: boolean): Promise<void>

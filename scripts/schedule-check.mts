@@ -7,7 +7,7 @@
 // Runs against a throwaway userData.
 // Usage: SCHEDULE_TMP=<scratch dir> [LIVE=1] npx tsx scripts/schedule-check.mts (after a build)
 import { _electron as electron } from 'playwright'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describeRepeat, isDue, nextRun } from '../src/shared/schedule'
 import type { CrewSnapshot, Schedule } from '../src/shared/types'
@@ -109,6 +109,14 @@ writeFileSync(
   })
 )
 
+// Pasted files: one from 40 days ago, deleted at start; one from today, kept.
+const pasted = join(userData, 'attachments')
+mkdirSync(pasted)
+writeFileSync(join(pasted, 'old.png'), 'x')
+writeFileSync(join(pasted, 'new.png'), 'x')
+const fortyDays = new Date(Date.now() - 40 * 86_400_000)
+utimesSync(join(pasted, 'old.png'), fortyDays, fortyDays)
+
 const app = await electron.launch({
   env: { ...process.env, CREW_TOUR: 'off', CREW_SCHEDULE_EVERY_MS: '500' },
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`],
@@ -131,6 +139,10 @@ const stored = (): Schedule[] => {
 
 // Several checks of the timer have passed by now.
 await page.waitForTimeout(2500)
+check(
+  'pasted files older than 30 days are deleted at start, newer ones kept',
+  !existsSync(join(pasted, 'old.png')) && existsSync(join(pasted, 'new.png'))
+)
 const eng = (await snap()).agents.find((a) => a.agent.id === 'engineer')!
 check('a paused queue keeps its schedule waiting', (await schedule('seed-eng'))?.lastRun === null)
 check('and nothing was added to it', eng.agent.queued === 1 && !!eng.agent.paused, eng.agent)
@@ -145,6 +157,13 @@ check(
 )
 await card.locator('.config-card-head').click()
 check('lists the seeded schedule', (await card.locator('.schedule-list li').count()) === 1)
+check(
+  'an overdue one on a paused queue says it is due and why it waits',
+  ((await card.locator('.schedule-list li').first().textContent()) ?? '').includes(
+    "due now, waiting until Engineer's queue is resumed"
+  ),
+  await card.locator('.schedule-list li').first().textContent()
+)
 await card.locator('textarea').fill('Tidy the changelog')
 await card.locator('select[aria-label="How often"]').selectOption('week')
 await card.locator('select[aria-label="Day"]').selectOption('3')

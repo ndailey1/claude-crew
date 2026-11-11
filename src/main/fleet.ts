@@ -34,6 +34,10 @@ export class Fleet {
     for (const c of this.index.crews) this.open(c.id)
   }
 
+  get shownId(): string {
+    return this.index.active
+  }
+
   get shown(): Crew {
     return this.crews.get(this.index.active)!
   }
