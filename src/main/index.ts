@@ -1,7 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { execFile } from 'node:child_process'
 import { readdirSync, type Dirent } from 'node:fs'
-import { basename, join, sep } from 'path'
+import { basename, dirname, join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -9,12 +9,15 @@ import { Alerts } from './alerts'
 import { saveAttachment } from './attachments'
 import { openSignIn } from './claudeBinary'
 import { listPrompts, removePrompt, savePrompt } from './prompts'
+import { transcriptMarkdown } from '../shared/transcript'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { isTeam, type Crew } from './crew'
 import { Fleet } from './fleet'
 import { repoRoot } from './git'
 import { defaultParent } from './project'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
 import { attachmentProblem } from './policy'
+import { GUIDE_ID } from '../shared/types'
 import type {
   AgentPolicy,
   AgentSettings,
@@ -202,6 +205,43 @@ function registerIpc(): void {
   handle('history:list', (_, id: string, query?: string) =>
     crew().history(String(id), String(query ?? '').slice(0, 200))
   )
+  handle('crew:compact', (_, id: string) => crew().compact(String(id)))
+  // The CLAUDE.md in a teammate's folder, read and written only there.
+  const claudeMdOf = (id: string): string => {
+    const snap = crew()
+      .snapshot()
+      .agents.find((s) => s.agent.id === String(id))
+    if (!snap || snap.agent.id === GUIDE_ID) throw new Error('That teammate has no folder')
+    return join(snap.agent.workdir, 'CLAUDE.md')
+  }
+  handle('crew:claudeMd:get', async (_, id: string) => {
+    const path = claudeMdOf(id)
+    const text = await readFile(path, 'utf8').catch(() => null)
+    return { path, text }
+  })
+  handle('crew:claudeMd:save', async (_, id: string, text: string) => {
+    const body = String(text ?? '')
+    if (body.length > 200_000) throw new Error('CLAUDE.md is limited to 200,000 characters here')
+    const path = claudeMdOf(id)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, body)
+  })
+  // Export: the teammate's current conversation as a Markdown file, wherever the Owner saves it.
+  handle('crew:export', async (_, id: string) => {
+    const snap = crew()
+      .snapshot()
+      .agents.find((s) => s.agent.id === String(id))
+    if (!snap) throw new Error('That teammate is gone')
+    const day = new Date().toISOString().slice(0, 10)
+    const saved = await dialog.showSaveDialog({
+      title: `Export ${snap.agent.name}'s conversation`,
+      defaultPath: join(app.getPath('documents'), `${snap.agent.name}-${day}.md`),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    })
+    if (saved.canceled || !saved.filePath) return null
+    await writeFile(saved.filePath, transcriptMarkdown(snap.agent.name, snap.log))
+    return saved.filePath
+  })
   handle('prompts:list', () => listPrompts())
   handle('prompts:save', (_, text: string) => savePrompt(text))
   handle('prompts:remove', (_, name: string) => removePrompt(String(name)))

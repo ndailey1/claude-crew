@@ -22,6 +22,8 @@ interface Props {
   tabs: React.ReactNode
   // Opens the Mission log (every task across the crew).
   onMissions: () => void
+  // Opens the usage history (the last 30 days).
+  onUsage: () => void
 }
 
 const label = (r: string): string =>
@@ -40,7 +42,8 @@ export function BoardPanel({
   crew,
   palette,
   tabs,
-  onMissions
+  onMissions,
+  onUsage
 }: Props): React.JSX.Element {
   const waiting = todos.filter((t) => t.status !== 'done').length
   const conflicts = board.conflicts.slice(0, 10)
@@ -60,6 +63,12 @@ export function BoardPanel({
           title="Every task across the crew: queued, working, waiting for you, done"
         >
           Mission log
+        </button>
+        <button
+          onClick={onUsage}
+          title="The crew's work over the last 30 days, day by day and by teammate"
+        >
+          Usage
         </button>
       </div>
       <div className="feed">

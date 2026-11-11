@@ -1686,6 +1686,10 @@ export class Crew {
     this.session(id).resumeQueue()
   }
 
+  compact(id: string): number {
+    return this.session(id).compact()
+  }
+
   clearQueue(id: string): void {
     this.session(id).clearQueue()
   }
