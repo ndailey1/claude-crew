@@ -27,6 +27,7 @@ import { contains, intersects, measure, useRects, useViewport, type Rect } from 
 import { Spotlight } from './Spotlight'
 import {
   STEPS,
+  isExtra,
   resumeStep,
   stepIndex,
   type Choice,
@@ -259,6 +260,8 @@ export function Tour({
   const [history, setHistory] = useState<string[]>([])
   // The demo was skipped, so its steps are off this tour's path.
   const [skippedDemo, setSkippedDemo] = useState(false)
+  // "Finish here" was picked, so the steps after the essentials are off the path too.
+  const [skippedExtras, setSkippedExtras] = useState(false)
   // A waiting step has taken a while: `${step}|${round}` once SLOW_MS have passed.
   const [slowKey, setSlowKey] = useState('')
   const [waitRound, setWaitRound] = useState(0)
@@ -419,6 +422,7 @@ export function Tour({
     setNote(null)
     const next = back ? id : forward(id, ctxRef.current)
     if (stepOf(next).section === 'demo') setSkippedDemo(false)
+    if (isExtra(next)) setSkippedExtras(false)
     if (next === 'demo-send') {
       setSince(Date.now())
       setOutcome(null)
@@ -499,6 +503,9 @@ export function Tour({
       case '@skip-demo':
         setSkippedDemo(true)
         return go('approvals')
+      case '@skip-extras':
+        setSkippedExtras(true)
+        return go('wrapup')
       case '@wait':
         setSlowKey('')
         setWaitRound((r) => r + 1)
@@ -691,7 +698,10 @@ export function Tour({
   // none of the demo's once it was skipped (or never done), so the counter never jumps.
   const demoOff = skippedDemo || (step.section === 'more' && !demo)
   const path = MAIN_PATH.filter(
-    (s) => !s.skip?.(ctx) && !(demoOff && s.section === 'demo' && s.id !== 'demo-intro')
+    (s) =>
+      !s.skip?.(ctx) &&
+      !(demoOff && s.section === 'demo' && s.id !== 'demo-intro') &&
+      !(skippedExtras && isExtra(s.id))
   )
   const pathAt = Math.max(
     0,

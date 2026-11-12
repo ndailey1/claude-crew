@@ -99,6 +99,18 @@ const demoOffice = (c: TourCtx): Camera | null =>
   c.demo ? { room: `office-${c.demo.agentId}` } : designRoom(c)
 // Settings and the other right-panel tabs show this teammate (the demo's when there is one).
 const configAgent = (c: TourCtx): AgentSnapshot | null => c.demoAgent ?? c.sample
+// A manager to show the message box and the rest of Config with (the demo's when there is one).
+const manager = (c: TourCtx): AgentSnapshot | null =>
+  c.demoAgent ?? c.crew.find((a) => a.agent.kind === 'manager' && a.agent.id !== CEO_ID) ?? null
+const showManager = (c: TourCtx, host: TourHost, tab: Tab): void => {
+  const who = manager(c)
+  if (who) host.select(who.agent.id)
+  host.setTab(tab)
+}
+// The keys as this computer names them (spelled out: the box's pixel font has no ⌘).
+const MAC = navigator.platform.startsWith('Mac')
+const MOD = MAC ? 'Cmd+' : 'Ctrl+'
+const ALT = MAC ? 'Option+' : 'Alt+'
 // Review & land needs git; until the demo folder exists, assume it is there (so the step
 // counter doesn't jump once it is).
 const noGit = (c: TourCtx): boolean => !!c.demo && !c.demo.git
@@ -152,7 +164,7 @@ export const STEPS: Step[] = [
     title: 'The camera',
     say: () =>
       'These buttons move the camera. Map shows the whole office. Follow jumps to whoever is ' +
-      'busy.\n' +
+      'busy. You can also scroll to zoom and drag to pan.\n' +
       'Walk the office lets you stroll around as yourself with the arrow keys. Build lets ' +
       'you move and resize the rooms.',
     target: () => ['.cam-panel .seg']
@@ -434,7 +446,9 @@ export const STEPS: Step[] = [
     say: (c) =>
       'Anything waiting for your OK shows up in this chip at the top; right now ' +
       (c.crew.some((a) => a.permission) ? 'something is waiting' : 'it says No approvals') +
-      '. Each one comes with my note on what the teammate is doing it for.\n' +
+      '. Click it to answer everything in one place.\n' +
+      'Each request is marked Low risk, Check or High risk, and comes with my note on what ' +
+      'the teammate is doing it for.\n' +
       "Allow means yes, just this once. Always allow means yes, and don't ask again for the " +
       "same thing. Deny means no, and they'll try another way.\n" +
       'Asking first keeps you safe: no files change and no commands run unless you say so, ' +
@@ -527,6 +541,17 @@ export const STEPS: Step[] = [
     }
   },
   {
+    id: 'plan-meter',
+    section: 'more',
+    title: 'Your Claude plan',
+    say: () =>
+      'The crew runs on your Claude plan, so you are not billed per task. This meter shows ' +
+      'how much of the plan is used and when it resets; if it runs out, the crew waits.\n' +
+      'The $ figures around the app only estimate how big a job was. At once, next to the ' +
+      'meter, sets how many managers may work at the same time.',
+    target: () => ['.usage-chip', '.slots-chip']
+  },
+  {
     id: 'import',
     section: 'more',
     title: 'Hiring & new crews',
@@ -542,6 +567,174 @@ export const STEPS: Step[] = [
       '.new-project-button:not([aria-pressed])',
       '.crew-narrow'
     ]
+  },
+  // ---- The rest: offered after the essentials, and skipped as a block by "Finish here" ----
+  {
+    id: 'extras',
+    section: 'more',
+    title: 'Want more?',
+    say: () =>
+      'Those are the essentials: you can run a crew with just that.\n' +
+      'There is more to find: a to-do list, plans, schedules, shortcuts, more crews and a ' +
+      'few fun extras. It takes about three minutes. Shall I go on?',
+    target: () => ['.cam-screen'],
+    camera: () => ({ room: 'ceo' }),
+    choices: () => [
+      { label: 'Show me the rest', action: '@next' },
+      { label: 'Finish here', action: '@skip-extras' }
+    ]
+  },
+  {
+    id: 'composer',
+    section: 'more',
+    title: 'The message box',
+    say: () =>
+      'The message box does more than send. The + attaches files and pictures; you can also ' +
+      'paste a screenshot or drop a file on the box.\n' +
+      'Type / for commands: /save keeps a request you use often, to call up again by name. ' +
+      'Type @ to name a file, or another manager who should get the same request.',
+    target: () => ['.composer'],
+    enter: (c, host) => showManager(c, host, 'comms'),
+    skip: (c) => !manager(c)
+  },
+  {
+    id: 'plan-first',
+    section: 'more',
+    title: 'Plan first',
+    say: () =>
+      'Big job? Tick Plan first. They only read and plan, then show you the plan: approve ' +
+      'it, ask for changes or turn it down. Nothing changes before you approve.\n' +
+      'Then hand to, under it, passes the finished result on to another teammate.',
+    target: () => ['.plan-first', '.handoff-pick'],
+    enter: (c, host) => showManager(c, host, 'comms'),
+    skip: (c) => !manager(c)
+  },
+  {
+    id: 'queue',
+    section: 'more',
+    title: 'Busy teammates',
+    say: () =>
+      'A teammate does one task at a time. Send while they are busy and it waits its turn ' +
+      'in an Up next box, where you can move it to the front, change it or take it out.\n' +
+      'In a hurry? Send now makes them drop what they are doing for the new request. Stop ' +
+      'ends their task.\n' +
+      'On a longer job, a Steps box at the top of their chat ticks off each step as they go.',
+    target: () => ['.composer-send'],
+    enter: (c, host) => showManager(c, host, 'comms'),
+    skip: (c) => !manager(c)
+  },
+  {
+    id: 'comms-tools',
+    section: 'more',
+    title: 'Their toolbox',
+    say: () =>
+      'These buttons are their toolbox. History keeps past conversations: search them, read ' +
+      'one or pick it up again. Start fresh begins a new conversation.\n' +
+      'Terminal lists every command they ran. Export saves the chat as a file. After a long ' +
+      'chat, Compact sums it up so they have room to think.\n' +
+      'And when a teammate suggests a command in a reply, it comes with a Run button: one ' +
+      'click runs it in their folder.',
+    target: () => ['.comms-actions'],
+    enter: (c, host) => showManager(c, host, 'comms'),
+    skip: (c) => !manager(c)
+  },
+  {
+    id: 'config-more',
+    section: 'more',
+    title: 'More in Config',
+    say: () =>
+      'Config has more cards. Connectors & skills are the extras your Claude account has ' +
+      "set up; untick any this teammate shouldn't use.\n" +
+      'Schedule sends them a request by itself, every morning or every week say, while the ' +
+      'app is open. Project notes are standing notes they read before every task.',
+    target: () => [
+      '.config-card[data-section^="Connectors"]',
+      '.config-card[data-section^="Schedule"]',
+      '.config-card[data-section^="Project notes"]'
+    ],
+    enter: (c, host) => showManager(c, host, 'config'),
+    skip: (c) => !manager(c)
+  },
+  {
+    id: 'todo',
+    section: 'more',
+    title: 'The to-do list',
+    say: () =>
+      'The to-do list, here on the Board, keeps things for later. Add to it with Add to ' +
+      'to-do under any message box; teammates add ideas they notice, rather than doing ' +
+      'them unasked.\n' +
+      'Start now hands an item out right away. When free waits until that teammate has ' +
+      'nothing else on.',
+    target: () => ['.board-todo'],
+    enter: (_, host) => host.setTab('board')
+  },
+  {
+    id: 'board-tools',
+    section: 'more',
+    title: 'Mission log & usage',
+    say: () =>
+      'Mission log shows every task across the crew on one board: up next, working, waiting ' +
+      'for you, and done today.\n' +
+      'Usage charts the work of the last 30 days, day by day and teammate by teammate.',
+    target: () => ['.briefing-head'],
+    enter: (_, host) => host.setTab('board')
+  },
+  {
+    id: 'crews',
+    section: 'more',
+    title: 'More crews',
+    say: () =>
+      'Each project can have its own crew, and they all keep working at once. This menu ' +
+      'switches between them; a number next to it means another crew needs you.\n' +
+      'Campus shows every crew as a building: a lit window is someone at work, and a ! over ' +
+      'the roof means someone inside needs you.',
+    target: () => ['.crew-switch', '.new-project-button[aria-pressed]'],
+    enter: (_, host) => showCeo(host)
+  },
+  {
+    id: 'shortcuts',
+    section: 'more',
+    title: 'Shortcuts',
+    say: () =>
+      `In a hurry? ${MOD}K, or this button, opens the command palette: type a few letters ` +
+      'of a teammate, a screen or an action, then press Enter.\n' +
+      `${MOD}1 to 9 jump to a teammate. ${ALT}Y allows the oldest waiting request and ` +
+      `${ALT}N denies it. The ? key opens Guide.`,
+    target: () => ['.palette-button']
+  },
+  {
+    id: 'trophies',
+    section: 'more',
+    title: 'Levels & trophies',
+    say: () =>
+      'Just for fun: teammates level up as they finish tasks, and the crew earns trophies ' +
+      'for milestones like a first finished task. Click the stars down here to see them all.',
+    // (The stars are hidden while the crew bar is collapsed.)
+    target: () => ['.trophy-button', '.crew-narrow']
+  },
+  {
+    id: 'office-life',
+    section: 'more',
+    title: 'Around the office',
+    say: () =>
+      "The office isn't just for show. Click furniture to open things: a manager's desk " +
+      'opens their Config, a whiteboard the Board, and the front desk Guide.\n' +
+      'The hangout has games you can play while the crew works. In Walk the office, walk up ' +
+      'to a teammate and press Enter to talk.\n' +
+      'The weather follows your Claude plan: clouds mean it is running low, and rain means ' +
+      'it is used up for now.',
+    target: () => ['.cam-screen'],
+    camera: () => ({ room: 'hangout' })
+  },
+  {
+    id: 'settings',
+    section: 'more',
+    title: 'Settings',
+    say: () =>
+      'Settings, this sliders button, picks a colour theme, switches the sound effects and ' +
+      'the map weather on or off, and lists your saved prompts.',
+    target: () => ['button[aria-label="Settings"]'],
+    camera: () => ({ room: 'ceo' })
   },
   {
     id: 'wrapup',
@@ -570,6 +763,10 @@ export const STEPS: Step[] = [
 ]
 
 export const stepIndex = (id: string): number => STEPS.findIndex((s) => s.id === id)
+
+// The steps "Finish here" leaves out: everything between that question and the wrap-up.
+export const isExtra = (id: string): boolean =>
+  stepIndex(id) > stepIndex('extras') && stepIndex(id) < stepIndex('wrapup')
 
 // Where a saved tour picks up. Demo steps depend on what happened since, so they restart from
 // the nearest safe point.
