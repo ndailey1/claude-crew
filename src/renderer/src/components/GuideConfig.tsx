@@ -45,9 +45,8 @@ export function GuideConfig({
           {card(
             'What Guide does',
             <p className="hint">
-              Guide answers questions about how Claude Crew works and can briefly highlight part of
-              the screen. It can&apos;t read or change your files, run anything, message teammates
-              or change settings. For real work, ask the CEO.
+              Guide answers questions about the app. It can&apos;t touch files or settings. For real
+              work, ask the CEO.
             </p>
           )}
           {card(

@@ -167,9 +167,7 @@ export function ConnectorsSkills({
         </>
       )}
       <p className="hint">
-        These come from this computer&apos;s Claude setup: your claude.ai connectors, your plugins
-        and this teammate&apos;s project folder. Untick one and this teammate can&apos;t use it.
-        Claude&apos;s own built-in skills aren&apos;t listed.{' '}
+        From your Claude setup. Untick one to block this teammate from using it.{' '}
         <button type="button" className="link" onClick={() => setVersion((v) => v + 1)}>
           Look again
         </button>

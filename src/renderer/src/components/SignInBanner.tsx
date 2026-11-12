@@ -57,12 +57,10 @@ export function SignInBanner({ crew }: { crew: AgentSnapshot[] }): React.JSX.Ele
       <span>
         {error ??
           (problem === 'apikey'
-            ? 'Claude Crew runs on your Claude plan (Pro or Max) only, and this computer is set ' +
-              'up to bill Claude another way, so your crew is paused. Click Sign in and choose ' +
-              '"Claude account with subscription", then close that window and come back here.'
-            : "You're not signed in to Claude, so your crew can't work yet. Click Sign in: a " +
-              'small black window opens; press Return twice, then approve it in your browser. ' +
-              'Close that window and come back here.')}
+            ? 'Your crew is paused: it needs a Pro or Max plan. Click Sign in and choose ' +
+              '"Claude account with subscription".'
+            : 'Sign in to Claude to start. Click Sign in, press Return twice, then approve in ' +
+              'your browser.')}
       </span>
       <span className="setup-banner-actions">
         <button

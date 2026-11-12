@@ -266,7 +266,7 @@ function staffAccent(key: string): number {
   return [...key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7)
 }
 const BRIEFING_PROMPT =
-  'Daily briefing with the CEO and the Owner. Give a 2-3 sentence standup update in plain text: ' +
+  'Daily briefing with the CEO and the Owner. Give a one or two sentence standup update in plain text: ' +
   'what you have done, what is in progress, and any blockers or decisions you need from the ' +
   'Owner. Do not use any tools.'
 const ASK_TIMEOUT_MS = 3 * 60 * 1000

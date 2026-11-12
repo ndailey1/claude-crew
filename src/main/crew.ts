@@ -2210,7 +2210,7 @@ export class Crew {
     })
     const text = await this.ceoSays(
       'The Owner was away and is back. This is what happened in the crew while they were out:\n' +
-        `${lines.join('\n')}\n\nSum it up for them in two or three plain sentences: what got done, ` +
+        `${lines.join('\n')}\n\nSum it up for them in one or two plain sentences: what got done, ` +
         'what was turned down and may need their approval now, and anything that needs their ' +
         'attention. No preamble, no tools.'
     )
@@ -2425,7 +2425,7 @@ export class Crew {
         (briefing.updates.length
           ? await this.ceoSays(
               `Daily briefing. Your managers just gave their updates:\n${said}\n\nSum them up for ` +
-                'the Owner in three or four plain sentences: what got done, what is in progress, and ' +
+                'the Owner in two plain sentences: what got done, what is in progress, and ' +
                 'any decisions or approvals they need to give. No preamble, no tools.'
             )
           : null) ??

@@ -153,6 +153,15 @@ input[type='radio']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* Clamp.tsx: model-written text cut to a few lines (the count is set inline). */
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clamp-toggle {
+  font-size: 12px;
+}
 button.link {
   background: none;
   border: none;
