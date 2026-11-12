@@ -8,19 +8,32 @@
 //              Settings, finish with "Remove", and a restart that must not start the tour again.
 //   MODE=replay  no model calls: copies a finished live run, takes its commit back and resumes
 //              the tour at the website, to redo Review & land and the rest.
+//   MODE=misuse  no model calls: what a beginner does wrong (quitting mid-tour, a small window,
+//              the message box on the Ask the CEO step, Escape and Close on Review & land), on a
+//              demo set up without Claude.
 // userData, the demo folder (CREW_DEMO_DIR) and agent folders all live under TOUR_TMP, and
 // "Open my website" is stubbed so no browser opens.
 //   npx electron-vite build && TOUR_TMP=/some/scratch MODE=live npx tsx scripts/tour-check.mts
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { CrewSnapshot, TourState } from '../src/shared/types'
 
 const root = process.env.TOUR_TMP
 if (!root) throw new Error('Set TOUR_TMP to a scratch folder; refusing to use the real crew')
 const mode =
-  process.env.MODE === 'fail' || process.env.MODE === 'replay' ? process.env.MODE : 'live'
+  process.env.MODE === 'fail' || process.env.MODE === 'replay' || process.env.MODE === 'misuse'
+    ? process.env.MODE
+    : 'live'
 const userData = join(root, `userData-${mode}`)
 const demoBase = join(root, `demo-${mode}`)
 const siteDir = join(demoBase, 'my-first-site')
@@ -46,9 +59,12 @@ if (mode === 'replay') {
     throw new Error('Run MODE=live first; replay copies its crew and website')
   cpSync(from('userData'), userData, { recursive: true })
   cpSync(from('demo'), demoBase, { recursive: true })
-  for (const file of ['crew.json', 'tour.json', 'sessions.json', 'runtime.json']) {
+  // Every crew's files (under crews/<id>/ since there can be several), and tour.json.
+  const files = readdirSync(userData, { recursive: true, encoding: 'utf8' }).filter(
+    (f) => f.endsWith('.json') && !f.includes('Cache')
+  )
+  for (const file of files) {
     const path = join(userData, file)
-    if (!existsSync(path)) continue
     const text = readFileSync(path, 'utf8')
       .split(from('demo'))
       .join(demoBase)
@@ -59,7 +75,7 @@ if (mode === 'replay') {
   const tour = JSON.parse(readFileSync(join(userData, 'tour.json'), 'utf8'))
   writeFileSync(
     join(userData, 'tour.json'),
-    JSON.stringify({ ...tour, done: false, step: 'demo-commit' })
+    JSON.stringify({ ...tour, done: true, step: 'demo-commit' })
   )
   // Take the website's commit back, so there is something to review and commit again.
   execFileSync('git', ['-C', siteDir, 'reset', '-q', '--soft', 'HEAD~1'])
@@ -326,7 +342,8 @@ async function live(): Promise<void> {
   )
   await typed()
   await shoot('demo-working')
-  await read('demo-working', 30_000)
+  // A quick Web Designer may already be asking for approval.
+  if ((await current()) === 'demo-working') await read('demo-working', 30_000)
   await read('demo-approve', 180_000)
   const asked = (await snap()).agents.find((a) => a.agent.id === demo?.agent.id)?.permission
   check('The demo asks for approval', !!asked, `${asked?.toolName} ${asked?.input.file_path}`)
@@ -338,6 +355,14 @@ async function live(): Promise<void> {
   )
   check('The map keeps its own YES/NO out of the tour', !(await page.$('.cam-screen .gb-menu')))
   await shoot('demo-approve')
+  // Allow is on screen and clickable as it is (page.click would scroll it into view itself).
+  const allowShown = await page.evaluate(() => {
+    const b = document.querySelector('.approval button.primary')
+    const r = b?.getBoundingClientRect()
+    const hit = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    return !!hit && !!b?.contains(hit)
+  })
+  check('Allow is on screen without scrolling', allowShown)
   await page.click('.approval button.primary')
   check('Approved from the Comms panel', true)
 
@@ -571,9 +596,138 @@ async function replay(): Promise<void> {
   await quit()
 }
 
+// The tour's Settings entry: pick up the saved step.
+async function resumeTour(): Promise<void> {
+  await page.click('button[aria-label="Settings"]')
+  await page.click('.settings-pop button:text-is("Resume where I left off")')
+}
+
+async function misuse(): Promise<void> {
+  await launch()
+  await read('welcome')
+  await choose('Show me around')
+  await beat('map')
+  await read('camera')
+  // Quitting (or a crash, or a reload) mid-tour: the tour comes back where it was.
+  await quit()
+  await launch()
+  const back = await waitStep('camera', 5000)
+    .then(() => true)
+    .catch(() => false)
+  check('An unfinished tour comes back after a restart', back, String(await current()))
+  if (!back) {
+    await resumeTour()
+    await waitStep('camera')
+  }
+  await read('camera')
+  await page.keyboard.press('z')
+  await read('roster')
+  await page.click('.crew-row[data-agent="designer"]')
+  for (const id of ['comms', 'ceo-comms', 'effort']) await beat(id)
+  await read('demo-intro')
+  await choose('Skip the demo')
+  await beat('approvals')
+
+  // The smallest window: what a step talks about is scrolled into view.
+  await page.setViewportSize({ width: 1180, height: 680 })
+  const shown = async (labels: string[]): Promise<string[]> =>
+    page.evaluate((labels) => {
+      const out: string[] = []
+      for (const label of labels) {
+        const el = document.querySelector(`.config-card[data-section^="${label}"]`)
+        const box = document.querySelector('.config-scroll')?.getBoundingClientRect()
+        const r = el?.getBoundingClientRect()
+        if (!r || !box || r.top < box.top - 1 || r.bottom > box.bottom + 1) out.push(label)
+      }
+      return out
+    }, labels)
+  await read('config')
+  await page.keyboard.press('z')
+  await read('config-access')
+  await page.waitForTimeout(400)
+  let hidden = await shown(['Access', 'Budget'])
+  check('Small window: Access and Budget are in view', !hidden.length, hidden.join())
+  await page.keyboard.press('z')
+  await read('config-rules')
+  await page.waitForTimeout(400)
+  hidden = await shown(['Approval rules', 'Hand-offs'])
+  check('Small window: Approval rules and Hand-offs are in view', !hidden.length, hidden.join())
+  await shoot('misuse-small-config-rules')
+  await page.setViewportSize({ width: SIZES[0][0], height: SIZES[0][1] })
+
+  // Leaving on purpose: the tour stays closed after a restart.
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.tour-layer', { state: 'detached' })
+  await quit()
+  await launch()
+  await page.waitForTimeout(2500)
+  check('A tour left on purpose stays closed after a restart', !(await page.$('.tour-layer')))
+
+  // A demo set up without Claude: the Web Designer and its folder, and the user's answers.
+  const demo = await page.evaluate(() => window.api.tour.prepareDemo())
+  await page.evaluate(
+    (answers) => window.api.tour.save({ done: true, step: 'demo-send', answers }),
+    { name: NAME, bio: BIO, colour: 'teal' }
+  )
+  await quit()
+  await launch()
+  // Leaving puts the CEO's Effort back to Default (the demo set it to Low).
+  await resumeTour()
+  await read('demo-send')
+  await page.click('.tour-bar-inner button:text-is("Skip tour")')
+  await page.waitForSelector('.tour-layer', { state: 'detached' })
+  await page.waitForTimeout(300)
+  const effort = await page.inputValue('.composer label:has-text("Effort") select')
+  check("After the tour the CEO's Effort is Default", effort === '', effort)
+  // Only Send can be pressed: Add to to-do would take the request away and leave Send greyed out.
+  await resumeTour()
+  await read('demo-send')
+  const todo = await page.locator('.composer button:text-is("Add to to-do")').boundingBox()
+  if (todo) await page.mouse.click(todo.x + todo.width / 2, todo.y + todo.height / 2)
+  await page.waitForTimeout(400)
+  const draft = await page.inputValue('.composer textarea')
+  check('Ask the CEO: the request stays in the box', draft.includes(NAME), draft.slice(0, 60))
+  const todos = (await snap()).todos.length
+  check('Ask the CEO: nothing went on the to-do list', todos === 0, `${todos} item(s)`)
+
+  // Review & land on a website written by hand.
+  writeFileSync(join(demo.dir, 'index.html'), `<h1>${NAME}</h1>\n`)
+  await page.evaluate(() => window.api.tour.save({ done: true, step: 'demo-result' }))
+  await quit()
+  await launch()
+  await resumeTour()
+  await read('demo-result')
+  await choose('Next')
+  await read('demo-review')
+  await page.waitForSelector('.review-diff')
+  // Escape asks to leave, and only that: the step stays, and a second Escape says no.
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
+  check('Escape on Review asks without moving on', (await current()) === 'demo-review')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  check('A second Escape on Review stays', (await current()) === 'demo-review')
+  await read('demo-review')
+  await page.keyboard.press('z')
+  await read('demo-commit')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
+  check('Escape on the checkpoint step does not skip it', (await current()) === 'demo-commit')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+  const after = await current()
+  check('Escape never says Saved when nothing was saved', after === 'demo-commit', String(after))
+  const status = execFileSync('git', ['-C', siteDir, 'status', '--porcelain']).toString()
+  check('The website is still not committed', status.includes('index.html'), status.trim())
+  await quit()
+}
+
 try {
   if (mode === 'live') await live()
   else if (mode === 'replay') await replay()
+  else if (mode === 'misuse') await misuse()
   else await fail()
 } catch (err) {
   failures++

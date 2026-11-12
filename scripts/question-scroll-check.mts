@@ -1,6 +1,7 @@
 // A long request in Comms (here the CEO asking four questions at once) scrolls inside its card:
 // on the map it offers SEE QUESTIONS (opens the card) and SKIP, not YES/NO;
-// the mouse wheel over the card reaches its Send answers button, the chat above keeps some
+// its Send answers button is in sight without scrolling (pinned to the card's bottom), the
+// mouse wheel over the card still reaches every question, the chat above keeps some
 // room, at the usual window size and at the smallest one. The question is faked through the
 // main process (no agent runs). Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> npx tsx scripts/question-scroll-check.mts
@@ -93,6 +94,16 @@ for (const [w, h] of [
     `${Math.round(feed?.height ?? 0)}px`
   )
   const send = page.locator('.approval.question button.primary')
+  // The answer buttons are pinned to the card's bottom edge: in sight before any scrolling.
+  const pinned = await send.boundingBox()
+  check(
+    `${w}x${h}: Send answers shows without scrolling`,
+    !!pinned &&
+      !!box &&
+      pinned.y >= box.y - 1 &&
+      pinned.y + pinned.height <= box.y + box.height + 1,
+    pinned ? `button ${Math.round(pinned.y)}–${Math.round(pinned.y + pinned.height)}` : 'no button'
+  )
   // Scroll with the mouse wheel over the card, like a person would.
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400)

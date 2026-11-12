@@ -11,7 +11,7 @@ export interface Rect {
 
 // The part of an element that is actually on screen: clipped by every scrolling or clipping
 // box around it (a long diff inside a dialog, a list inside a panel).
-function measure(selector: string): Rect | null {
+export function measure(selector: string): Rect | null {
   const el = document.querySelector(selector)
   if (!el) return null
   const r = el.getBoundingClientRect()
