@@ -106,6 +106,8 @@ await idle('ceo')
 }
 
 // ---- 3–6. A pending approval: popover Escape, Enter on Deny, inbox "Always allow", map menu
+// On Auto (the default) the command would go through without a card.
+await page.evaluate(() => window.api.updateAgent('ops', { access: 'default' }))
 await page.click('.crew-row[data-agent="ops"]')
 await page.fill(
   '.composer textarea',

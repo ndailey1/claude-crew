@@ -16,7 +16,8 @@ export const MANUAL: ManualSection[] = [
       'an AI teammate every crew has: the Owner tells the CEO what they need, the CEO hands the ' +
       'work to the right manager and reports back. Managers do the hands-on work (writing ' +
       'files, running commands) in their own folder, and some have staff who help them. ' +
-      'Teammates ask the Owner before anything risky. Guide (that is you) sits at the front ' +
+      'Teammates work on Auto access unless the Owner picks another: safe steps go through and ' +
+      'the Owner is asked only about risky ones. Guide (that is you) sits at the front ' +
       'desk in the Lobby and only answers questions about the app.'
   },
   {
@@ -81,7 +82,8 @@ export const MANUAL: ManualSection[] = [
   {
     title: 'Approvals: Allow, Always allow, Deny',
     text:
-      'Before a teammate changes a file, runs a command or uses the web, it asks the Owner. ' +
+      'Teammates start on Auto access: a checker lets safe actions through, and a risky one ' +
+      '(or anything a teammate set to Ask first wants to change, run or look up) asks the Owner. ' +
       'Its character shows a "!" on the map (and walks over to you if it waits a while), a card appears in its Comms, and the ' +
       'approvals chip at the top counts what is waiting (click the chip to answer everything ' +
       'in one place: each request is marked Low risk, Check or High risk, and with several ' +
@@ -89,8 +91,9 @@ export const MANUAL: ManualSection[] = [
       'just this once. Always allow means yes, and do not ask again for the same kind of thing: ' +
       "it saves an approval rule you can see and delete in that teammate's Config, under " +
       'Approval rules. Deny means no; the teammate tries another way. "Approving" something ' +
-      'just means clicking Allow. Nothing changes and no command runs unless you allow it or a ' +
-      'rule you saved does. On the map, YES and NO answer the oldest request.'
+      'just means clicking Allow. To be asked about every change and command, set that ' +
+      "teammate's Access to Ask first in Config. Removing a teammate always asks. On the map, " +
+      'YES and NO answer the oldest request.'
   },
   {
     title: 'Levels and trophies',
@@ -138,7 +141,7 @@ export const MANUAL: ManualSection[] = [
       "Under a manager's message box is a tick box, Plan first, and wait for my go-ahead. With " +
       'it ticked, the teammate only reads and plans, changing nothing, then shows a Plan ready ' +
       'card in its Comms. Read the plan opens the whole plan. Approve plan starts the work with ' +
-      'their usual access (so risky steps still ask). To change it, open the plan, type what ' +
+      'their usual access (on Auto, risky steps still ask). To change it, open the plan, type what ' +
       'should be different and click Ask for changes: they revise it and show it again. Turn ' +
       'it down ends the task. The ' +
       'request is marked "plan first" in Comms. On the map a waiting plan offers SEE PLAN and ' +
@@ -161,8 +164,9 @@ export const MANUAL: ManualSection[] = [
       'itself and shows Saved on its card. Cards: Identity & look (name, job, team room, ' +
       'colour, hat), Staff (helpers a manager can hand pieces to), Purpose, Instructions ' +
       '(what they always follow), Personality, Model, Access (what they may do without ' +
-      'asking: Ask first; Auto-approve edits, where file changes go through and commands still ' +
-      'ask; Auto, where a checker approves safe actions; Plan only, which never changes ' +
+      'asking: Auto, the usual one, where a checker approves safe actions and asks you about ' +
+      'risky ones; Ask first, where every change and command waits for you; Auto-approve ' +
+      'edits, where file changes go through and commands still ask; Plan only, which never changes ' +
       'anything; you can also block shell commands, file changes, the web or helpers), ' +
       'Connectors & skills (the connectors and skills this computer has set up in Claude, such ' +
       'as claude.ai connectors and plugin skills; every teammate gets them all unless you ' +
@@ -197,8 +201,9 @@ export const MANUAL: ManualSection[] = [
     title: 'Away mode',
     text:
       'Click the Away switch in the top bar before stepping out. The crew keeps working: ' +
-      'anything a saved approval rule covers still goes ahead, everything else is safely ' +
-      'turned down instead of waiting for you, and questions are left to the teammate. When you ' +
+      'anything Auto judges safe or a saved approval rule covers still goes ahead, whatever ' +
+      'would need your OK is safely turned down instead of waiting for you, and questions are ' +
+      'left to the teammate. When you ' +
       'switch Away off, a "While you were away" summary from the CEO lists what got done and ' +
       'what was turned down; click Approve now on anything you want done after all, then Got it.'
   },

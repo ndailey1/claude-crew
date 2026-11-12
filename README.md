@@ -13,9 +13,10 @@ login (Pro or Max), not an API key.
 
 - **CEO and managers:** ask the CEO for anything. It delegates to the right manager, follows the
   work and reports back. Managers can also be given tasks directly in Comms.
-- **Approvals:** anything risky (changing files, running commands, using the web) waits for your
-  OK, colour-coded by risk, with Always allow rules and an approvals inbox. Away mode lets the
-  crew carry on safely while you're gone.
+- **Approvals:** teammates work on Auto access by default: safe actions go through and anything
+  risky waits for your OK, colour-coded by risk, with Always allow rules and an approvals inbox.
+  Set a teammate to Ask first to approve every change and command. Away mode lets the crew carry
+  on safely while you're gone.
 - **Several projects:** each project is a crew of its own, shown as a building on the Campus.
 - **Planning and tracking:** Plan first, a Steps checklist, a to-do list routed through the CEO,
   schedules, a queue you can reorder or interrupt with Send now, and searchable History.

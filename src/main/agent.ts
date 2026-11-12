@@ -349,6 +349,8 @@ export class AgentSession {
   // the task ended.
   private started = false
   private sawInit = false
+  // The task was told once that Auto isn't available (see checkAuto).
+  private autoMissing = false
   // The running task is being stopped for a new instruction, not by Stop (see redirect).
   private redirecting = false
   private checklist: ChecklistItem[] = []
@@ -700,7 +702,9 @@ export class AgentSession {
             }),
             ...(coord && {
               mcpServers: { crew: await coord.server() },
-              // Crew tools are approved in canUseTool below (an allowedTools entry would shadow it).
+              // Crew tools never ask and skip Auto's check: allowedTools approves them before
+              // canUseTool is consulted. Removing a teammate asks from its handler (see confirm).
+              allowedTools: [CREW_TOOLS],
               // Board notes (conflicts, other agents' claims) reach the model mid-task.
               hooks: {
                 PostToolUse: [
@@ -738,7 +742,9 @@ export class AgentSession {
               }
             }),
             canUseTool: (toolName, input, { signal, agentID }) =>
-              this.decide(toolName, input, signal, agentID)
+              toolName.startsWith(`${CREW_TOOLS}__`)
+                ? Promise.resolve({ behavior: 'allow', updatedInput: input })
+                : this.decide(toolName, input, signal, agentID)
           }
         })
       const resume = resumeFor(task, this.config, {
@@ -747,6 +753,7 @@ export class AgentSession {
         ownerSessionId: this.ownerSessionId
       })
       this.sawInit = false
+      this.autoMissing = false
       this.steps = 0
       this.listed = false
       try {
@@ -1121,6 +1128,13 @@ export class AgentSession {
     else this.setStatus('running_tool', `Running ${tool.name}`, tool)
   }
 
+  // The Owner's yes or no to one action of the running task, asked whatever the access mode
+  // (removing a teammate). No task running: no.
+  async confirm(toolName: string, input: Record<string, unknown>): Promise<boolean> {
+    if (!this.abort) return false
+    return (await this.decide(toolName, input, this.abort.signal)).behavior === 'allow'
+  }
+
   // Standing rules and one-shot grants first; in away mode anything else is denied, never allowed.
   private decide(
     toolName: string,
@@ -1349,6 +1363,15 @@ export class AgentSession {
     this.setStatus(result.ok ? 'done' : 'failed', 'Wrapping up session…')
   }
 
+  // A teammate set to Auto whose session runs in another mode (Auto isn't offered for every
+  // model or plan): said once per task. A plan-first task is in plan mode on purpose.
+  private checkAuto(mode: string | undefined): void {
+    if (this.config.access !== 'auto' || this.current?.plan || this.autoMissing) return
+    if (!mode || mode === 'auto' || mode === 'plan') return
+    this.autoMissing = true
+    this.notice("Auto isn't available here, so they ask first.")
+  }
+
   private handle(msg: SDKMessage, dayBound = false): void {
     const ts = Date.now()
     switch (msg.type) {
@@ -1369,6 +1392,19 @@ export class AgentSession {
             ...(msg.session_id !== this.info.sessionId && { context: null })
           })
           this.hooks?.changed()
+          this.checkAuto(msg.permissionMode)
+        } else if (msg.subtype === 'status') {
+          this.checkAuto(msg.permissionMode)
+        } else if (msg.subtype === 'permission_denied') {
+          // Refused outright, by Auto's check or by a block rule (a switched-off skill or
+          // connector, in any access mode): it never reached the Owner (see decide).
+          this.push({
+            kind: 'permission',
+            ts,
+            toolName: msg.tool_name,
+            decision: 'deny',
+            by: msg.decision_reason_type === 'classifier' ? 'Auto mode' : 'blocked without asking'
+          })
         } else if (msg.subtype === 'compact_boundary') {
           const { pre_tokens: before, post_tokens: after } = msg.compact_metadata
           const k = (n: number): string => `${Math.round(n / 1000)}K`

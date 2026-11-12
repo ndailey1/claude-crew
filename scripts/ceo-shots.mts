@@ -87,6 +87,8 @@ await page.waitForTimeout(1500)
 await shoot('roster-and-ceo-comms')
 
 // ---- One delegation with an approval ----
+// On Auto (the default) the file would be written without a card.
+await page.evaluate(() => window.api.updateAgent('ops', { access: 'default' }))
 await select('ceo')
 await page.fill(
   '.composer textarea',

@@ -54,8 +54,8 @@ await page.locator('.config-card-head:has-text("Hand-offs")').scrollIntoViewIfNe
 await shot('c-config-handoffs')
 await page.click('.tabs button:has-text("Comms")')
 
-// A live approval card with the rule offer open.
-await page.evaluate(() => window.api.updateAgent('designer', { model: 'haiku' }))
+// A live approval card with the rule offer open (on Auto, the default, no card would come).
+await page.evaluate(() => window.api.updateAgent('designer', { model: 'haiku', access: 'default' }))
 await page.evaluate(() =>
   window.api.run(
     'designer',

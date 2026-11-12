@@ -77,8 +77,8 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
             <div className="popover-head">Approvals</div>
             {count === 0 ? (
               <p className="popover-empty">
-                Nothing needs your approval right now. Teammates ask you before anything risky, even
-                on jobs the CEO handed them.
+                Nothing needs your approval right now. Teammates do safe steps themselves and ask
+                you before anything risky, even on jobs the CEO handed them.
               </p>
             ) : (
               <>
