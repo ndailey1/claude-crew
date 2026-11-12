@@ -3485,7 +3485,19 @@ button.ghost.crew-narrow {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 8px;
+  /* Pinned to the card's top edge (over its padding) so Hide plan is in reach however far
+     the card is scrolled. */
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  margin: -12px 0 2px;
+  padding: 12px 0 6px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+.project-card-links {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
 }
 .project-card-plan {
   white-space: pre-wrap;
