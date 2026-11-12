@@ -113,6 +113,8 @@ if (from === 'start') {
   await beat('first-screen')
 
   // 1. A real job through the CEO: needs a question (which style?) and an approval (writing a file).
+  // On Auto (the default) the file would be written without a card.
+  await page.evaluate(() => window.api.updateAgent('engineer', { access: 'default' }))
   await page.click('.crew-row[data-agent="ceo"]')
   await beat('ceo-comms-empty')
   await send(

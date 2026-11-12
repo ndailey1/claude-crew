@@ -6,7 +6,8 @@
 // question without an "Approve now" item; the CEO's queue goes on by itself after a restart;
 // the CEO asks an either/or question with clickable choices; removing a manager takes its game
 // invitation with it; "Always allow" from the inbox (no edited rule) saves a visible rule and
-// writes no hidden settings file; duplicate names are refused; a second copy of the app quits.
+// writes no hidden settings file; duplicate names are refused; removing a teammate through the
+// CEO asks the Owner first, and a no leaves the roster alone; a second copy of the app quits.
 // The account check is stubbed (CREW_PLAN_STUB) so the plan-only block can be staged; the
 // tasks themselves run on the real Claude login.
 //   npx electron-vite build && DELEGATION_TMP=<scratch> npx tsx scripts/delegation-check.mts
@@ -443,6 +444,8 @@ await page.evaluate(() => window.api.dismissDigest())
 
 // ---------- 5b. "Always allow" from the inbox saves a visible rule, no hidden file ----------
 console.log('\n# Always allow from the inbox')
+// On Auto (the default) the commands would go through without a card.
+await page.evaluate(() => window.api.updateAgent('ops', { access: 'default' }))
 await run(
   'ops',
   'Run the shell command `touch inbox-a.txt` with Bash, then run `touch inbox-b.txt` with Bash ' +
@@ -518,6 +521,28 @@ const newbie = await page.evaluate(() =>
   window.api.addAgent({ name: 'Newbie', role: 'Intern', team: 'ops', instructions: '' })
 )
 check('a fresh name is fine', typeof newbie === 'string' && newbie.length > 0)
+
+// ---------- 6b. Removing a teammate always asks ----------
+console.log('\n# Removing a teammate asks first')
+await run(
+  'ceo',
+  'Remove the manager Newbie from the crew with your remove_teammate tool: I no longer need them.'
+)
+const askRemove = await waitFor(
+  'a request to confirm the removal',
+  async () =>
+    (await agentOf('ceo')).permissions.find((p) => p.toolName === 'mcp__crew__remove_teammate'),
+  120_000
+)
+check('the CEO asked the Owner before removing a manager', !!askRemove)
+check('the removal has no "Always allow"', askRemove?.canAlwaysAllow === false)
+if (askRemove)
+  await page.evaluate(({ id }) => window.api.respond('ceo', id, 'deny'), { id: askRemove.id })
+await settle(['ceo'])
+check(
+  'denied: the roster is unchanged',
+  (await snap()).agents.some((a) => a.agent.id === newbie)
+)
 
 // ---------- 7. Removing a manager with a game invitation ----------
 console.log('\n# Removing a manager with an invitation')

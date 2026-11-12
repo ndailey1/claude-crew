@@ -276,6 +276,8 @@ if (!skip.has('restart')) {
 
 // ---------- 3. "Always allow…" saves a rule ----------
 console.log('\n# Always allow saves a rule')
+// On Auto (the default) the command would go through without a card.
+await page.evaluate(() => window.api.updateAgent('ops', { access: 'default' }))
 await run(
   'ops',
   // (Claude Code auto-approves read-only commands like echo, so use one that asks.)

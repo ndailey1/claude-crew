@@ -184,7 +184,9 @@ writeJson(join(userData, 'briefing.json'), {
 writeJson(join(userData, 'runtime.json'), {
   away: { on: false, since: null, items: [], digest: null },
   handoffs: [],
-  repos: []
+  repos: [],
+  // Already moved to Auto by default (see load in crew.ts): the seeded roster stays as written.
+  rev: 1
 })
 const seededFiles = readdirSync(userData).sort()
 

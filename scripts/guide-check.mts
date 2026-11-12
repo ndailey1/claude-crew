@@ -374,6 +374,8 @@ await launch(old)
     ada.access === 'acceptEdits' && ada.instructions === 'Be neat' && ada.personality === 'terse',
     ada
   )
+  const boss = stored.find((a: { id: string }) => a.id === 'ceo')
+  check('upgraded crew: "Ask first" moved to Auto', boss.access === 'auto', boss)
   check('upgraded crew: Guide on Haiku', guideOf(s)?.settings.model === 'haiku')
 }
 await quit()

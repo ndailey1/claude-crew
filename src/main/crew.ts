@@ -8,6 +8,7 @@ import { claudeBinary, installedClaude } from './claudeBinary'
 import {
   AgentSession,
   PAUSED_RESTART,
+  REMOVE_TOOL,
   type AgentConfig,
   type QueuedTask,
   type StoredSession,
@@ -173,6 +174,8 @@ interface Runtime {
   trophies: string[]
   // The to-do queue (see addTodo).
   todos: Todo[]
+  // Which one-off roster updates this crew has had (see load).
+  rev: number
 }
 
 const DEFAULT_SLOTS = 3
@@ -189,7 +192,8 @@ const emptyRuntime = (): Runtime => ({
   slots: DEFAULT_SLOTS,
   schedules: [],
   todos: [],
-  trophies: []
+  trophies: [],
+  rev: 0
 })
 
 // The automatic daily briefing never starts before this hour (local time).
@@ -246,7 +250,7 @@ const REPORT_PROMPT =
 const SETTING_DEFAULTS = {
   purpose: '',
   model: null,
-  access: 'default',
+  access: 'auto',
   blockedTools: [],
   personality: 'balanced',
   repo: null,
@@ -1751,10 +1755,12 @@ export class Crew {
     return out.message
   }
 
-  // remove_teammate, after the Owner confirmed it on the approval card: a manager (stopped first
-  // if working) or a staff member.
+  // remove_teammate, once the Owner confirms it on the approval card (always asked, whatever the
+  // access mode): a manager (stopped first if working) or a staff member.
   private async removeTeammate(from: BoardAgent, raw: string, reason: string): Promise<string> {
     if (!from.ceo) return 'Only the CEO removes teammates.'
+    if (!(await this.session(CEO_ID).confirm(REMOVE_TOOL, { name: raw, reason })))
+      return 'Not removed: the Owner did not confirm it.'
     const key = (s: string): string => s.trim().toLowerCase().replace(/^the /, '')
     const [boss, member] = String(raw ?? '')
       .split('/')
@@ -3009,7 +3015,8 @@ export class Crew {
         trophies: Array.isArray(stored.trophies)
           ? stored.trophies.filter((t) => typeof t === 'string')
           : [],
-        todos: Array.isArray(stored.todos) ? stored.todos : []
+        todos: Array.isArray(stored.todos) ? stored.todos : [],
+        rev: Number(stored.rev) || 0
       }
       // A digest saved while its headline was still being written (or by an older version)
       // has none; an undefined headline would read as "still writing".
@@ -3018,6 +3025,8 @@ export class Crew {
         this.runtime.away = { ...this.runtime.away, digest: { ...digest, headline: null } }
     } catch (err) {
       console.warn(`Could not read ${this.runtimeFile}`, err)
+      // Unreadable, so nothing says which roster updates ran: none is repeated (see load).
+      this.runtime.rev = 1
     }
   }
 
@@ -3047,6 +3056,15 @@ export class Crew {
         if (!Array.isArray(stored)) throw new Error('not a list of agents')
         if (stored.length) {
           this.ownCeoFolder(stored)
+          // Once per crew: teammates saved on "Ask first", the old default, move to Auto, the
+          // new one. Other picks are kept, and Guide never changes.
+          if (this.runtime.rev < 1) {
+            const asking = stored.filter((a) => a.access === 'default' && !isGuide(a))
+            for (const a of asking) a.access = 'auto'
+            if (asking.length) writeJson(this.file, stored)
+            this.runtime.rev = 1
+            this.saveRuntime()
+          }
           // A crew saved before the CEO was an agent gets one, written first in the roster
           // file with the other agents' data left exactly as it was.
           if (!stored.some(isCeo)) writeJson(this.file, [this.ceoAgent(), ...stored])
@@ -3078,6 +3096,9 @@ export class Crew {
     }
     this.agents = crew
     this.save()
+    // A new crew starts on Auto already: nothing to move over.
+    this.runtime.rev = 1
+    this.saveRuntime()
     return crew
   }
 

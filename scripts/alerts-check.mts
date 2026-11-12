@@ -33,6 +33,8 @@ await page.evaluate(() => {
 await page.waitForFunction(() => '__crewWorld' in window)
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].blur())
 
+// On Auto (the default) the file would be written without a card.
+await page.evaluate(() => window.api.updateAgent('engineer', { access: 'default' }))
 await page.click('.crew-row:has-text("Engineer")')
 await page.fill('.composer textarea', 'Create alerts.txt containing the word ok.')
 await page.click('button:has-text("Send task")')
