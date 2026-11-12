@@ -1284,6 +1284,10 @@ textarea:focus {
 .board-todo .crew-name {
   overflow: visible;
 }
+/* (In a row the status sits at the far end; stacked, that margin would indent it.) */
+.board-todo .briefing-status {
+  margin-left: 0;
+}
 .todo-list ul {
   display: flex;
   flex-direction: column;

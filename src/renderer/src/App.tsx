@@ -114,7 +114,7 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
     "How much of your Claude plan's allowance has been used. It fills up as the crew works and empties again when it resets."
   if (!rateLimit)
     return (
-      <div className="chip" title={`${about} Nothing to show until the first task.`}>
+      <div className="chip usage-chip" title={`${about} Nothing to show until the first task.`}>
         Your plan · no data yet
       </div>
     )
@@ -134,7 +134,7 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
         : 'fine'
   return (
     <div
-      className={`chip usage usage-${rateLimit.status}`}
+      className={`chip usage-chip usage usage-${rateLimit.status}`}
       title={`${about} (${kind} limit${resets ? `, resets at ${resets}` : ''})`}
     >
       <span className="chip-label">Your plan</span>

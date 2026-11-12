@@ -222,9 +222,11 @@ async function read(id: string, timeout = 30_000): Promise<void> {
   }
 }
 
-// Read, screenshot, then move on with Z.
+// Read, screenshot, then move on with Z. Every one of these steps points at something: a ring
+// that is missing means its selector no longer matches the screen.
 async function beat(id: string): Promise<void> {
   await read(id)
+  if (!(await page.$('.tour-ring'))) problems.push(`${id}: nothing is highlighted`)
   await shoot(id)
   await page.keyboard.press('z')
 }
@@ -290,7 +292,22 @@ const rest = [
   'briefing',
   'board',
   'away',
-  'import'
+  'plan-meter',
+  'import',
+  // "Want more?": Z picks the first answer, Show me the rest.
+  'extras',
+  'composer',
+  'plan-first',
+  'queue',
+  'comms-tools',
+  'config-more',
+  'todo',
+  'board-tools',
+  'crews',
+  'shortcuts',
+  'trophies',
+  'office-life',
+  'settings'
 ]
 
 async function live(): Promise<void> {
@@ -655,6 +672,28 @@ async function misuse(): Promise<void> {
   await shoot('misuse-small-config-rules')
   await page.setViewportSize({ width: SIZES[0][0], height: SIZES[0][1] })
 
+  // "Finish here" goes straight to the wrap-up and takes the rest off the count; Back and
+  // "Show me the rest" walk it after all.
+  const count = (): Promise<string> =>
+    page.evaluate(() => document.querySelector('.tour-progress')?.textContent ?? '')
+  await page.keyboard.press('z')
+  for (const id of rest.slice(rest.indexOf('briefing'), rest.indexOf('extras'))) await beat(id)
+  await read('extras')
+  await choose('Finish here')
+  await read('wrapup')
+  const [at, of] = (await count()).split('· ')[1].split('/')
+  check('Finish here: the wrap-up is the last step counted', at === of, await count())
+  await page.click('.tour-bar-inner button:text-is("Back")')
+  for (const id of rest.slice(rest.indexOf('extras'))) await beat(id)
+  await read('wrapup')
+  check('The rest ends at the wrap-up', (await current()) === 'wrapup')
+  const extras = rest.length - rest.indexOf('extras') - 1
+  check(
+    'The whole tour is counted again',
+    (await count()).endsWith(`/${Number(of) + extras}`),
+    await count()
+  )
+
   // Leaving on purpose: the tour stays closed after a restart.
   await page.keyboard.press('Escape')
   await page.waitForSelector('.tour-menu button:text-is("Leave the tour")')
@@ -721,6 +760,17 @@ async function misuse(): Promise<void> {
   check('Escape never says Saved when nothing was saved', after === 'demo-commit', String(after))
   const status = execFileSync('git', ['-C', siteDir, 'status', '--porcelain']).toString()
   check('The website is still not committed', status.includes('index.html'), status.trim())
+
+  // With the Web Designer on the crew, the rest of the tour is shown on them.
+  await page.click('.review-actions button:text-is("Save a checkpoint")')
+  await read('demo-committed', 30_000)
+  await page.keyboard.press('z')
+  for (const id of rest) await beat(id)
+  await read('wrapup')
+  check(
+    'After the demo the whole tour reaches the wrap-up',
+    !!(await page.$('.tour-menu button:text-is("Keep Web Designer")'))
+  )
   await quit()
 }
 

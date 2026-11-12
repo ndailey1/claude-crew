@@ -35,7 +35,9 @@ export const MANUAL: ManualSection[] = [
     text:
       "Top bar, left to right: the CLAUDE CREW name, the crew menu (the current crew's name " +
       'with a ▾, for saved crews), then on the right the approvals chip ("No approvals" or who ' +
-      'needs you), the Away switch, the Your plan meter, the Settings button (sliders icon) and ' +
+      'needs you), the Away switch, At once (how many managers may work at the same time; the ' +
+      'rest wait at their desks with an hourglass), the Your plan meter, the command palette ' +
+      'button, the Settings button (sliders icon) and ' +
       'the ? Help button that opens Guide. Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
       'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
@@ -362,7 +364,10 @@ export const MANUAL: ManualSection[] = [
     text:
       'The Settings button (sliders icon, top right) picks a colour theme (Midnight, Forest, ' +
       'Synthwave, Daylight) and can start the guided tour again. The tour is led by the CEO ' +
-      'and includes a short demo where a Web Designer builds a one-page website for you. If ' +
+      'and includes a short demo where a Web Designer builds a one-page website for you. After ' +
+      'the essentials the CEO asks whether to go on: Show me the rest covers the message box, ' +
+      'Plan first, queues, the to-do list, more of Config, crews, shortcuts and the fun extras ' +
+      '(about three minutes); Finish here ends the tour there. If ' +
       'the app is closed partway through, the tour picks up where it was the next time it ' +
       'opens; Skip tour (or Escape, then Leave the tour) closes it until you start it again, ' +
       'and Settings then offers Resume where I left off.'
