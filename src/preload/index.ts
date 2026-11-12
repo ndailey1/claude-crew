@@ -7,6 +7,7 @@ import type {
   HandoffSpec,
   ImportMode,
   OrgProposal,
+  SetupPath,
   CrewEvent,
   NewAgentInput,
   NewProjectInput,
@@ -151,6 +152,9 @@ const api = {
   project: {
     create: (input: NewProjectInput) => ipcRenderer.invoke('project:new', input),
     hire: () => ipcRenderer.invoke('project:hire'),
+    // Import: the folder's proposed crew goes to the CEO as a draft to set up with the Owner.
+    import: (proposal: OrgProposal, repo: string, mode: ImportMode, path: SetupPath | null) =>
+      ipcRenderer.invoke('project:import', proposal, repo, mode, path),
     defaultParent: (): Promise<string> => ipcRenderer.invoke('project:defaultParent'),
     pickParent: (): Promise<string | null> => ipcRenderer.invoke('project:pickParent'),
     reveal: () => ipcRenderer.invoke('project:reveal')

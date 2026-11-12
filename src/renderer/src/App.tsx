@@ -932,6 +932,10 @@ function App(): React.JSX.Element {
           activity={state.importActivity}
           crewSize={crew.length}
           onClose={() => setImporting(false)}
+          onHandedOver={() => {
+            setImporting(false)
+            setSelected(CEO_ID)
+          }}
         />
       )}
       {adding && (

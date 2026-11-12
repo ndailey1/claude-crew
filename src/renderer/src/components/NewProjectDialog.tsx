@@ -1,7 +1,50 @@
 import { useEffect, useState } from 'react'
-import { TEAMS, type ProjectState } from '../../../shared/types'
+import {
+  PERSONALITIES,
+  TEAMS,
+  type PlannedManager,
+  type ProjectState,
+  type SetupPath
+} from '../../../shared/types'
 import { errorText as message } from './fmt'
 import { Modal } from './Modal'
+
+// How the CEO sets up the new crew, for New project and Import. Left to the CEO, it asks in
+// the chat.
+export function SetupChoice({
+  value,
+  onChange
+}: {
+  value: SetupPath | null
+  onChange: (v: SetupPath | null) => void
+}): React.JSX.Element {
+  const options: [SetupPath | null, string, string][] = [
+    [
+      'session',
+      'Planning session',
+      'The CEO asks detailed questions about the project and your end goal, then walks you through setting up the crew.'
+    ],
+    [
+      'describe',
+      "I'll describe it myself",
+      'Write it in your own words in the chat, and the CEO sets up the crew from that.'
+    ],
+    [null, 'Let the CEO ask', 'Choose in the chat when the CEO starts.']
+  ]
+  return (
+    <div className="radio-list setup-choice" role="radiogroup" aria-label="How to set up the crew">
+      <span className="muted">How should your CEO set up the crew?</span>
+      {options.map(([v, label, hint]) => (
+        <label key={label} className={value === v ? 'on' : ''}>
+          <input type="radio" checked={value === v} onChange={() => onChange(v)} />
+          <span>
+            <strong>{label}</strong> <span className="muted">{hint}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+}
 
 // New project: name an idea, and the app makes an empty folder for it and a new crew whose CEO
 // plans it with you before anyone is hired. The crew you have now is saved.
@@ -15,6 +58,7 @@ export function NewProjectDialog({
   const [name, setName] = useState('')
   const [idea, setIdea] = useState('')
   const [parent, setParent] = useState('')
+  const [path, setPath] = useState<SetupPath | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -29,7 +73,7 @@ export function NewProjectDialog({
     setError(null)
     setBusy(true)
     try {
-      await window.api.project.create({ name, idea, parent })
+      await window.api.project.create({ name, idea, parent, path })
       onClose()
     } catch (err) {
       setError(message(err))
@@ -51,8 +95,8 @@ export function NewProjectDialog({
         }}
       >
         <p>
-          Tell your CEO what you want to make. They ask you a few questions, then suggest a plan and
-          a team. Nobody starts work until you hire them.
+          Tell your CEO what you want to make. They set up a crew for it with you, then suggest a
+          plan and a team. Nobody starts work until you hire them.
         </p>
         <label>
           Project name
@@ -74,6 +118,7 @@ export function NewProjectDialog({
             maxLength={2000}
           />
         </label>
+        <SetupChoice value={path} onChange={setPath} />
         <div className="new-project-where">
           <span>Its folder goes in</span>
           <span className="mono" title={parent}>
@@ -115,6 +160,18 @@ export function NewProjectDialog({
   )
 }
 
+// One line of a proposed manager's settings: personality, model and the limits the CEO set.
+function settings(m: PlannedManager): string {
+  return [
+    PERSONALITIES.find((p) => p.id === m.personality)?.label ?? m.personality,
+    m.model ? m.model.charAt(0).toUpperCase() + m.model.slice(1) : 'Usual model',
+    m.caps.taskUsd ? `up to $${m.caps.taskUsd} a task` : '',
+    m.caps.dayUsd ? `$${m.caps.dayUsd} a day` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 // The CEO's proposed plan and team for a new project, above the CEO's chat until the Owner
 // hires them (or asks for changes in the chat, and a new proposal replaces this one).
 export function ProjectPlanCard({ project }: { project: ProjectState }): React.JSX.Element | null {
@@ -138,9 +195,33 @@ export function ProjectPlanCard({ project }: { project: ProjectState }): React.J
           <li key={m.name}>
             <strong>{m.name}</strong> · {m.role} <span className="muted">({team(m.team)})</span>
             {m.purpose && <div className="muted">{m.purpose}</div>}
+            <div className="muted">{settings(m)}</div>
+            {m.scope.length > 0 && <div className="mono muted">Owns {m.scope.join(', ')}</div>}
+            {m.instructions && (
+              <details>
+                <summary className="muted">Instructions</summary>
+                <div className="project-card-plan">{m.instructions}</div>
+              </details>
+            )}
+            {m.staff.length > 0 && (
+              <div className="import-staff">
+                {m.staff.map((s) => (
+                  <span className="staff-chip" key={s.name} title={s.instructions}>
+                    <strong>{s.name}</strong> {s.role}
+                    {s.readOnly && <em> · read-only</em>}
+                  </span>
+                ))}
+              </div>
+            )}
           </li>
         ))}
       </ul>
+      {plan.notes && (
+        <details>
+          <summary className="project-card-sub">Project notes (CLAUDE.md)</summary>
+          <div className="project-card-plan">{plan.notes}</div>
+        </details>
+      )}
       {error && (
         <div className="import-error" role="alert">
           {error}

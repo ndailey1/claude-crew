@@ -1,16 +1,22 @@
 // New project, live on your Claude plan: the top bar's New project opens the dialog; Start planning
 // makes the project folder (README, git) and a new crew of just the CEO and Guide (the old crew
-// is saved); the CEO asks clickable questions, then proposes a plan and team as a card; Hire
-// this team adds managers who work in the project folder, saves PLAN.md, and the CEO hands out
-// first steps; switching back restores the old crew. Work is stopped once delegated, to keep it
-// cheap. Throwaway userData and projects folder (CREW_PROJECTS_DIR), window off-screen.
-//   npx electron-vite build && PROJECT_TMP=<scratch> npx tsx scripts/project-check.mts
+// is saved). By default the dialog leaves the choice to the CEO, which asks first and is told
+// Planning session: rounds of clickable questions (the first choice is picked each time),
+// then a plan and team, with each manager's settings, as a card. SETUP=describe picks I'll
+// describe it myself in the dialog: the CEO asks for a description, which the check sends,
+// and sets the crew up from it without questions. Hire this team adds managers with those
+// settings who work in the project folder, saves PLAN.md (and the CEO's notes as CLAUDE.md),
+// and the CEO hands out first steps; switching back restores the old crew. Work is stopped once
+// delegated, to keep it cheap. Throwaway userData and projects folder (CREW_PROJECTS_DIR),
+// window off-screen.
+//   npx electron-vite build && PROJECT_TMP=<scratch> [SETUP=describe] npx tsx scripts/project-check.mts
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AgentSnapshot, CrewSnapshot } from '../src/shared/types'
 
+const describe = process.env.SETUP === 'describe'
 const tmp = process.env.PROJECT_TMP
 if (!tmp) throw new Error('Set PROJECT_TMP to a scratch folder; refusing to use the real crew')
 const userData = join(tmp, 'userData')
@@ -80,6 +86,7 @@ await page.fill(
   '.new-project textarea',
   "A one-page website for my kids' lemonade stand: the price, our hours on Saturday, and a cheerful picture made of emoji. Keep it tiny."
 )
+if (describe) await page.click('.setup-choice label:has-text("describe it myself")')
 await page.screenshot({ path: join(shots, '1-dialog.png') })
 await start.click()
 await page.waitForSelector('[role="dialog"][aria-label="New project"]', {
@@ -114,8 +121,27 @@ const gitOk = (() => {
 check('the folder is a git repository with a first commit', gitOk)
 check('the project is in planning', after.project?.stage === 'planning' && !after.project.plan)
 
-// ---- Planning: the CEO's questions, then the plan card ----
+// ---- Setting up: the CEO's questions (or the Owner's description), then the plan card ----
 let answered = 0
+let rounds = 0
+let offered = ''
+const description =
+  'Two pages: the stand itself (price 50 cents, open Saturdays 10 to 2) and a thank-you page. ' +
+  'Bright and silly, for kids. Done when it works on a phone. Spend as little as possible: one ' +
+  'builder on Haiku is plenty, with a tester who only reads.'
+if (describe) {
+  const asked = await waitFor(
+    'the CEO to ask for a description',
+    async () => {
+      const ceo = await agentOf('ceo')
+      if (ceo?.permissions.some((p) => p.toolName === 'AskUserQuestion')) return 'question'
+      return ceo && !ceo.agent.running && ceo.log.some((e) => e.kind === 'text') ? 'text' : null
+    },
+    120_000
+  )
+  check('the CEO asks for a description, not questions', asked === 'text', String(asked))
+  await page.evaluate((text) => window.api.run('ceo', text), description)
+}
 const plan = await waitFor(
   'the CEO to propose a plan',
   async () => {
@@ -123,11 +149,21 @@ const plan = await waitFor(
     const q = ceo?.permissions.find((p) => p.toolName === 'AskUserQuestion')
     if (q) {
       const questions = q.input.questions as { question: string; options: { label: string }[] }[]
-      const answers = Object.fromEntries(questions.map((x) => [x.question, x.options[0].label]))
+      // The first choice, but the path asked about is the Planning session, and stopping early
+      // only once three rounds were answered.
+      const pick = (x: (typeof questions)[number]): string =>
+        (
+          x.options.find((o) => /planning session/i.test(o.label)) ??
+          x.options.find((o) => rounds >= 3 || !/enough/i.test(o.label)) ??
+          x.options[0]
+        ).label
+      const answers = Object.fromEntries(questions.map((x) => [x.question, pick(x)]))
+      if (!rounds) offered = questions[0].options.map((o) => o.label).join(' / ')
       console.log(
         `  (answering ${questions.length} question(s): ${Object.values(answers).join(' / ')})`
       )
       answered += questions.length
+      rounds++
       await page.evaluate(({ id, answers }) => window.api.answer('ceo', id, answers), {
         id: q.id,
         answers
@@ -135,14 +171,44 @@ const plan = await waitFor(
     }
     return (await snap()).project?.plan ?? null
   },
-  300_000
+  600_000
 )
-check('the CEO asked clickable questions first', answered > 0, `${answered} question(s)`)
+if (describe) check('no questions after the description', answered === 0, `${answered}`)
+else {
+  check(
+    'the CEO first offers a planning session or a description',
+    /planning/i.test(offered) && /describe/i.test(offered),
+    offered
+  )
+  check(
+    'the planning session asks several rounds of questions',
+    rounds >= 3 && answered >= 6,
+    `${rounds} round(s), ${answered} question(s)`
+  )
+}
 check(
   'the CEO proposed a plan and one to five managers',
   !!plan && plan.summary.length > 20 && plan.managers.length >= 1 && plan.managers.length <= 5,
   plan ? `${plan.managers.map((m) => `${m.name} (${m.role})`).join(', ')}` : ''
 )
+check(
+  "the plan carries the CEO's settings for each manager",
+  !!plan && plan.managers.every((m) => m.instructions.length > 0) && plan.notes.length > 0,
+  plan
+    ? plan.managers
+        .map(
+          (m) =>
+            `${m.name}: ${m.personality}, ${m.model ?? 'usual'}, staff ${m.staff.length}, caps ${JSON.stringify(m.caps)}`
+        )
+        .join('; ')
+    : ''
+)
+if (describe)
+  check(
+    'it follows the description (Haiku, a read-only tester)',
+    !!plan?.managers.some((m) => m.model === 'haiku') &&
+      !!plan?.managers.some((m) => m.staff.some((s) => s.readOnly))
+  )
 // Let the CEO finish its turn (it tells the Owner to look at the card).
 await waitFor(
   'the CEO to finish its turn',
@@ -175,7 +241,25 @@ check(
       (m) => m.agent.workdir !== dir && existsSync(m.agent.workdir) && m.settings.repo === dir
     )
 )
+check(
+  'each manager got the settings on the card',
+  !!plan &&
+    plan.managers.every((m) => {
+      const a = managers.find((x) => x.agent.name === m.name)?.settings
+      return (
+        !!a &&
+        a.instructions.includes(m.instructions) &&
+        a.personality === m.personality &&
+        a.model === m.model &&
+        a.staff.map((s) => s.name).join() === m.staff.map((s) => s.name).join()
+      )
+    })
+)
 check('PLAN.md is saved in the project', existsSync(join(dir, 'PLAN.md')))
+check(
+  "the CEO's project notes are its CLAUDE.md",
+  readFileSync(join(dir, 'CLAUDE.md'), 'utf8').trim() === plan?.notes.trim()
+)
 const planCommitted = (() => {
   try {
     return execFileSync('git', ['-C', dir, 'log', '--oneline'], { encoding: 'utf8' }).includes(

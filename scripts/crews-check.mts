@@ -247,11 +247,14 @@ async function importRepo(app: ElectronApplication, page: Page, repo: string): P
   await page.click('.head-actions button:has-text("Import")')
   await page.click('.import-modal button:has-text("Choose folder")')
   await page.click('.import-modal button:has-text("Read the folder")')
-  await page.waitForSelector('.import-card')
-  await page.check('.import-mode label:has-text("Start a new crew") input')
+  await page.waitForSelector('.import-modal .project-card-team li')
   await shot(page, `import-${repo.split('/').pop()}`)
-  await page.click('.import-modal button:has-text("Hire")')
-  await page.waitForSelector('.import-modal', { state: 'detached', timeout: 60_000 })
+  await page.click('.import-modal button:has-text("Close")')
+  // Hired straight from the draft: handing it to the CEO would call Claude.
+  await page.evaluate(
+    async (repo) => window.api.importOrg(await window.api.analyzeRepo(repo), repo, 'new'),
+    repo
+  )
 }
 
 // Opens the crew menu and runs a row's button.

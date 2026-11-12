@@ -2305,14 +2305,6 @@ textarea:focus {
   font: 600 15px var(--ui);
   color: var(--accent);
 }
-.import-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--panel-2);
-}
 .import-fields {
   display: flex;
   flex-direction: column;
@@ -2336,19 +2328,6 @@ textarea:focus {
 .import-error .hint {
   display: block;
   margin-top: 2px;
-}
-.import-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.import-row .grow {
-  flex: 1;
-  min-width: 0;
-}
-.import-name {
-  width: 120px;
-  font-weight: 700;
 }
 .import-staff {
   display: flex;
@@ -2374,10 +2353,6 @@ textarea:focus {
   gap: 8px;
   align-items: center;
   font-size: 12px;
-}
-.import-card details textarea {
-  width: 100%;
-  margin-top: 6px;
 }
 
 /* Roster activity + approvals */
@@ -3451,6 +3426,16 @@ textarea:focus {
 }
 .new-project textarea {
   resize: vertical;
+}
+.setup-choice {
+  font-size: 12px;
+}
+.new-project .setup-choice label,
+.setup-choice label {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
 }
 .new-project-where {
   display: flex;

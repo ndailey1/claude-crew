@@ -332,7 +332,7 @@ export class Board {
       ),
       tool(
         'propose_team',
-        "Only while planning a new project with the Owner: show them your plan and the team you'd hire for it, as a card they approve. Call it again to replace the proposal after they ask for changes. After calling it, tell the Owner in one or two sentences to look at the card, and end your turn.",
+        "Only while setting up a crew for a new or imported project with the Owner: show them your plan and the team you'd hire for it, with each manager's settings, as a card they approve. Call it again to replace the proposal after they ask for changes. After calling it, tell the Owner in one or two sentences to look at the card, and end your turn.",
         {
           plan: z
             .string()
@@ -342,17 +342,69 @@ export class Board {
           managers: z
             .array(
               z.object({
-                name: z.string().describe('A short job title used as their name, e.g. "Builder"'),
+                name: z
+                  .string()
+                  .describe('A short job title used as their name, one word, e.g. "Builder"'),
                 team: z.enum(['engineering', 'research', 'product', 'ops', 'design']),
                 role: z.string().describe('Two to four words, e.g. "Writes the website"'),
-                purpose: z.string().describe('One sentence: what they own in this project')
+                purpose: z.string().describe('One sentence: what they own in this project'),
+                instructions: z
+                  .string()
+                  .optional()
+                  .describe('How they should work: conventions, what to check, what to avoid'),
+                personality: z
+                  .enum(['balanced', 'terse', 'friendly', 'thorough', 'bold'])
+                  .optional(),
+                model: z
+                  .enum(['haiku', 'sonnet', 'opus'])
+                  .optional()
+                  .describe('Leave out for the usual model'),
+                scope: z
+                  .array(z.string())
+                  .optional()
+                  .describe('Imported projects: the repo paths they own'),
+                staff: z
+                  .array(
+                    z.object({
+                      name: z.string().describe('One word, e.g. "Tester"'),
+                      role: z.string(),
+                      instructions: z.string(),
+                      readOnly: z.boolean().describe('True when they only need to read')
+                    })
+                  )
+                  .max(4)
+                  .optional()
+                  .describe('Helpers for focused, repeated work in their area'),
+                taskUsd: z.number().optional().describe('Spend limit for one task, in dollars'),
+                dayUsd: z.number().optional().describe('Spend limit per day, in dollars')
               })
             )
             .min(1)
-            .max(5)
-            .describe('One to five managers, each with a clear part of the work')
+            .max(10)
+            .describe('The managers, each with a clear part of the work'),
+          notes: z
+            .string()
+            .optional()
+            .describe(
+              "New projects: the project's CLAUDE.md, what everyone on the team should know"
+            )
         },
-        async ({ plan, managers }) => text(this.hooks.proposeTeam({ summary: plan, managers }))
+        async ({ plan, managers, notes }) =>
+          text(
+            this.hooks.proposeTeam({
+              summary: plan,
+              notes: notes ?? '',
+              managers: managers.map(({ taskUsd, dayUsd, ...m }) => ({
+                instructions: '',
+                personality: 'balanced',
+                model: null,
+                scope: [],
+                staff: [],
+                ...m,
+                caps: { taskUsd, dayUsd }
+              }))
+            })
+          )
       ),
       tool(
         'read_todos',
