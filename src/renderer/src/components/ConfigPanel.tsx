@@ -568,7 +568,7 @@ export function ConfigPanel({
                   ? 'Claude picks its usual model. Faster models are cheaper; smarter ones handle harder jobs.'
                   : 'Loading models…')}
               {ceo &&
-                ' The CEO only routes work and writes short reports; Sonnet is the default, and a faster model keeps it cheaper still.'}
+                ' The CEO routes work and does the small jobs itself; Sonnet is the default, and a faster model keeps it cheaper still.'}
             </p>
           </Section>
 
