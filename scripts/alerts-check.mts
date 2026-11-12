@@ -39,7 +39,7 @@ await page.click('.crew-row:has-text("Engineer")')
 await page.fill('.composer textarea', 'Create alerts.txt containing the word ok.')
 await page.click('button:has-text("Send task")')
 await page.waitForSelector('.approvals-chip.active', { timeout: 60_000 })
-console.log('[a1] chip:', (await page.locator('.approvals-chip').innerText()).replace(/\s+/g, ' '))
+console.log('[a1] chip:', (await page.locator('.inbox-chip').innerText()).replace(/\s+/g, ' '))
 console.log(
   '[a1] roster activity:',
   await page.locator('.crew-row:has-text("Engineer") .crew-activity').innerText()
@@ -68,7 +68,7 @@ console.log(
 )
 
 await page.click('.crew-row:has-text("Researcher")')
-await page.click('.approvals-chip')
+await page.click('.inbox-chip')
 await page.waitForTimeout(1500)
 console.log('[a4] after chip click:', await page.locator('.comms-name').innerText())
 const centred = await page.evaluate(() => {

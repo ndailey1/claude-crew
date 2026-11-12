@@ -138,8 +138,10 @@ check('it was approved', rec?.status === 'hired')
 // Stop everyone (the CEO may start handing the new manager a task).
 for (let i = 0; i < 8; i++) {
   for (const a of (await snap()).agents)
-    if (a.agent.running || a.agent.queued)
+    if (a.agent.running || a.agent.queued) {
+      await page.evaluate((id) => window.api.clearQueue(id), a.agent.id)
       await page.evaluate((id) => window.api.stop(id), a.agent.id)
+    }
   await page.waitForTimeout(1500)
   if ((await snap()).agents.every((a) => !a.agent.running && !a.agent.queued)) break
 }

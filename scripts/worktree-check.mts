@@ -103,8 +103,10 @@ check(
 // The CEO starts on first steps as soon as the team is hired; stop it (and anything it started).
 for (let i = 0; i < 8; i++) {
   for (const a of (await snap()).agents)
-    if (a.agent.running || a.agent.queued)
+    if (a.agent.running || a.agent.queued) {
+      await page.evaluate((id) => window.api.clearQueue(id), a.agent.id)
       await page.evaluate((id) => window.api.stop(id), a.agent.id)
+    }
   await page.waitForTimeout(1500)
   if ((await snap()).agents.every((a) => !a.agent.running && !a.agent.queued)) break
 }

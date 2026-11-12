@@ -93,6 +93,8 @@ export interface BoardHooks {
   hire(from: BoardAgent, decision: Decision): Promise<string>
   // The CEO removes a manager or a staff member, once the Owner has approved it.
   removeTeammate(from: BoardAgent, name: string, reason: string): Promise<string>
+  // The CEO stops a manager's running task, or everyone's; returns what stop_work answers.
+  stopWork(manager?: string): string
 }
 
 // One agent's handle on the board: its MCP tools, its task context and notes waiting for it.
@@ -450,6 +452,14 @@ export class Board {
           reason: z.string().describe('One line: why, for the Owner to read before confirming')
         },
         async ({ name, reason }) => text(await this.hooks.removeTeammate(me(), name, reason))
+      ),
+      tool(
+        'stop_work',
+        'Stop what a manager is doing right now, or every manager when no name is given. Only when the Owner asked for it. Their queued tasks are kept, on hold, until the Owner resumes or clears them.',
+        {
+          manager: z.string().optional().describe("The manager's name; leave out to stop everyone")
+        },
+        async ({ manager }) => text(this.hooks.stopWork(manager))
       )
     ]
     const claimTools = [
