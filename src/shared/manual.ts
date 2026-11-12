@@ -118,8 +118,8 @@ export const MANUAL: ManualSection[] = [
       'them unasked). To add one, type it in any message box and click Add to to-do instead of ' +
       'Send, or hover something a teammate said and click + To-do. You can also just tell the ' +
       'CEO to put something on the list. The whole list is at the top of the Board tab, one ' +
-      'line per item (click an item to read its details); a long entry of yours gets a ' +
-      "one-line summary from the CEO. Each manager's own items, in full, are behind the To-do " +
+      'line per item (click an item to read its details); a long entry of yours shows ' +
+      "its first words. Each manager's own items, in full, are behind the To-do " +
       "button in their Comms. An item added in the CEO's Comms belongs to nobody yet: the CEO " +
       'picks who does it. To carry one out, click Start now (the CEO hands it to its manager ' +
       'right away; if they are busy it joins their queue) or When free (it starts by itself ' +
@@ -293,8 +293,8 @@ export const MANUAL: ManualSection[] = [
   {
     title: 'Slash commands, saved prompts and @mentions',
     text:
-      'Typing / at the start of the message box lists commands: /follow-up (continue the last ' +
-      'conversation with the text after it), /stop, /clear, /review, and /save. /save followed ' +
+      'Typing / at the start of the message box lists commands: /stop, /clear, /review, and ' +
+      '/save. /save followed ' +
       'by a prompt keeps it, named after its first words; typing /its-name later (it is in the ' +
       'same list) puts it back in the box to send or change. Saved prompts work in every crew; ' +
       'Settings (the sliders icon) lists them, with × to delete one. Typing @ lists the other ' +

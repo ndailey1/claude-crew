@@ -34,10 +34,9 @@ import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
-// Slash commands: the composer's own buttons, typed at the start of the box. /follow-up takes
-// the text to send after it; the others run on Enter.
+// Slash commands: the composer's own buttons, typed at the start of the box. /save takes the
+// text to keep after it; the others run on Enter.
 const SLASH = [
-  { name: 'follow-up', hint: 'Continue the last conversation with the text after it', text: true },
   { name: 'stop', hint: 'Stop the current task' },
   { name: 'clear', hint: 'Clear the draft and attached files' },
   { name: 'review', hint: 'See what changed; checkpoint, catch up, publish' },
@@ -117,6 +116,9 @@ const withFiles = (text: string, files: string[]): string =>
 
 interface Props {
   snapshot: AgentSnapshot
+  // Whose request waits for an answer here: this teammate's own or, in the CEO's chat, the
+  // oldest one anybody has.
+  asker?: AgentSnapshot
   palette: Palette
   onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
   tabs: React.ReactNode
@@ -144,6 +146,7 @@ interface Props {
 
 export function Comms({
   snapshot,
+  asker,
   palette,
   onDecide,
   tabs,
@@ -161,7 +164,8 @@ export function Comms({
   todos,
   crew
 }: Props): React.JSX.Element {
-  const { agent, log, permission } = snapshot
+  const { agent, log } = snapshot
+  const permission = asker?.permission
   // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
   const ceo = agent.id === CEO_ID
   // Guide's Comms is for questions about the app: no model, effort, hand-offs or Remove.
@@ -239,7 +243,6 @@ export function Comms({
   // end offers the folder's files (fetched when it opens). Escape hides a menu until the box
   // changes; arrows move, Enter or Tab picks.
   const offered: Record<SlashName, boolean> = {
-    'follow-up': !ceo && !guide,
     stop: busy,
     clear: true,
     review: canReview,
@@ -384,16 +387,18 @@ export function Comms({
       ) {
         setDrafts((d) => ({ ...d, [agent.id]: '' }))
         setAttached((m) => ({ ...m, [agent.id]: [] }))
+        setTaskModels((m) => ({ ...m, [agent.id]: '' }))
+        setEfforts((m) => ({ ...m, [agent.id]: '' }))
       }
     } finally {
       setSending(false)
     }
   }
 
-  // A task starts a fresh conversation; Follow up continues the last one. A starter question
-  // (text) goes as it is; what was typed takes the attached files along.
-  const submit = async (text?: string, followUp = false): Promise<void> => {
-    let typedText = (text ?? draft).trim()
+  // A task continues the conversation with this teammate (Start fresh begins a new one). A
+  // starter question (text) goes as it is; what was typed takes the attached files along.
+  const submit = async (text?: string): Promise<void> => {
+    const typedText = (text ?? draft).trim()
     const typed = text === undefined && /^\/(\S+)\s*([\s\S]*)$/.exec(typedText)
     // "/stop", "/clear" and "/review" are commands only on their own: "/clear the cache and
     // rebuild" is a message, sent as typed.
@@ -403,7 +408,7 @@ export function Comms({
       return
     }
     if (cmd && !('text' in cmd)) return runSlash(cmd.name)
-    if (typed && cmd && cmd.name === 'save') {
+    if (typed && cmd) {
       const id = agent.id
       const body = typed[2]
       await attempt(async () => {
@@ -420,14 +425,6 @@ export function Comms({
       setDraft(saved.text)
       return
     }
-    if (cmd) {
-      if (!agent.sessionId) {
-        setFailure({ id: agent.id, text: 'Nothing to follow up yet: send a task first' })
-        return
-      }
-      typedText = typed[2].trim()
-      followUp = true
-    }
     const sent = text === undefined ? files : []
     const prompt = withFiles(typedText, sent)
     if (!prompt || sending) return
@@ -442,7 +439,7 @@ export function Comms({
             handoff,
             taskModel || undefined,
             planFirst && text === undefined,
-            followUp,
+            false,
             crewId
           )
         )
@@ -453,6 +450,9 @@ export function Comms({
         }
         setHandoffs((h) => ({ ...h, [agent.id]: null }))
         setPlanning((m) => ({ ...m, [agent.id]: false }))
+        // Model and Effort are picked for one request: the next goes back to the defaults.
+        setTaskModels((m) => ({ ...m, [agent.id]: '' }))
+        setEfforts((m) => ({ ...m, [agent.id]: '' }))
         // From a manager's Comms, @mentioned managers (or @everyone) get the same request.
         const copies = ceo || guide || text !== undefined ? [] : mentioned(typedText, mates)
         if (copies.length) {
@@ -478,7 +478,7 @@ export function Comms({
     }
   }
 
-  const runSlash = (name: Exclude<SlashName, 'follow-up'>): void => {
+  const runSlash = (name: Exclude<SlashName, 'save'>): void => {
     if (name === 'clear') {
       setFailure(null)
       setDraft('')
@@ -736,16 +736,17 @@ export function Comms({
           setDrafts((d) => ({ ...d, [agent.id]: [d[agent.id], text].filter(Boolean).join('\n') }))
         }
       />
-      {permission && (
+      {asker && permission && (
         <ApprovalPanel
+          key={permission.id}
           request={permission}
-          workdir={agent.workdir}
+          workdir={asker.agent.workdir}
           onDecide={onDecide}
           onAnswer={onAnswer}
-          framing={ceoFraming(snapshot, permission)}
+          framing={ceoFraming(asker, permission)}
           palette={palette}
           onRevise={(note) =>
-            void attempt(() => window.api.revisePlan(agent.id, permission.id, note))
+            void attempt(() => window.api.revisePlan(asker.agent.id, permission.id, note))
           }
         />
       )}
@@ -861,7 +862,7 @@ export function Comms({
                     : 'Ask your CEO for anything, e.g. "Have Engineer add tests to the login page"… (Enter to send)'
                   : busy
                     ? `Queue a request for ${agent.name}… (Enter to send)`
-                    : `Give a task to ${agent.name}… (Enter to send; Follow up continues the last one)`
+                    : `Give a task to ${agent.name}… (Enter to send)`
             }
             rows={3}
           />
@@ -961,17 +962,6 @@ export function Comms({
                 title="Stops the current task; anything queued waits until you resume or clear it."
               >
                 Stop
-              </button>
-            )}
-            {!ceo && !guide && (
-              <button
-                type="button"
-                className="follow-up"
-                disabled={(!draft.trim() && !files.length) || sending || !agent.sessionId}
-                onClick={() => void submit(undefined, true)}
-                title="Continue the last conversation instead of starting a fresh one"
-              >
-                Follow up
               </button>
             )}
             {busy && !guide && (

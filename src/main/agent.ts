@@ -66,8 +66,8 @@ export interface AgentConfig {
   // Other folders it may also read and change (see AgentSettings.extraDirs).
   extraDirs: string[]
   model: string | null
-  // Which conversation a task continues: 'task' starts each one fresh (Follow up continues the
-  // last), 'day' keeps one for the local day; absent, every task continues the last one.
+  // Which conversation a task continues: 'task' starts each one fresh (what the Owner types continues
+  // the last), 'day' keeps one for the local day; absent, every task continues the last one.
   conversation?: 'task' | 'day'
   access: AccessMode
   blockedTools: string[]
@@ -107,7 +107,7 @@ export interface QueuedTask {
   grant?: { toolName: string; key: string }
   // Interrupted by an app restart; resumed with a note to continue.
   resumed?: boolean
-  // The Owner's Follow up: continues the Owner's last conversation with this teammate instead of
+  // What the Owner typed: continues the Owner's last conversation with this teammate instead of
   // starting a fresh one.
   followUp?: boolean
   // The conversation this task continues, whatever else ran since: the one it started itself
@@ -120,6 +120,8 @@ export interface QueuedTask {
   // The message a wake-up carries in its prompt: if the task is thrown out of the queue before
   // it runs, this still reaches the agent, as a note for its next turn.
   note?: string
+  // Its bubble is already in the chat: a task held back after it began isn't shown twice.
+  shown?: boolean
 }
 
 // What survives an app restart.
@@ -127,7 +129,7 @@ export interface StoredSession {
   sessionId: string | null
   // The local day the conversation started (see AgentConfig.conversation).
   sessionDay?: string | null
-  // The conversation of the Owner's own last task, which Follow up continues.
+  // The conversation of the Owner's own last task, which what they type next continues.
   ownerSessionId?: string | null
   // How full that conversation's context was after its last reply.
   context?: { used: number; window: number } | null
@@ -196,9 +198,9 @@ export const PAUSED_RESTART = 'Paused after the app restarted'
 const PAUSED_STOP = 'Stopped'
 
 // The conversation a task continues, or undefined for a fresh one. A task that names its own
-// (one restarted after it began, or an Approve now) goes back to it; a Follow up continues the
-// Owner's last; otherwise it is as the member's conversation setting says. Other work that ran
-// in between (a DM, a delegated task) doesn't move a Follow up or an Approve now elsewhere.
+// (one restarted after it began, or an Approve now) goes back to it; what the Owner types continues
+// their last; otherwise it is as the member's conversation setting says. Other work that ran
+// in between (a DM, a delegated task) doesn't move the Owner's chat or an Approve now elsewhere.
 export function resumeFor(
   task: Pick<QueuedTask, 'resumeId' | 'followUp'>,
   config: Pick<AgentConfig, 'conversation'>,
@@ -409,7 +411,7 @@ export class AgentSession {
       // A task cut off by quitting goes back to the front, marked to carry on. Tasks saved
       // before the CEO became an agent called the Owner's requests 'ceo'.
       this.queue = [
-        ...(restored.current ? [{ ...restored.current, resumed: true }] : []),
+        ...(restored.current ? [{ ...restored.current, resumed: true, shown: false }] : []),
         ...(restored.queue ?? [])
       ].map((t) => ((t.source as string) === 'ceo' ? { ...t, source: 'owner' as const } : t))
       this.info = {
@@ -521,7 +523,7 @@ export class AgentSession {
     this.log = past?.log ?? []
     this.queue = []
     this.totals = past?.totals ?? null
-    // A conversation picked up from History is the one Follow up continues.
+    // A conversation picked up from History is the one the Owner's next message continues.
     this.ownerSessionId = past?.sessionId ?? null
     this.subs.clear()
     this.emitSubs()
@@ -619,6 +621,20 @@ export class AgentSession {
     this.outcome = null
     this.update({ running: true, paused: null, queued: this.queue.length })
     this.setStatus('thinking', 'Starting session…')
+    // The request shows in the chat at once, before the session is up.
+    if (!task.shown) {
+      task.shown = true
+      const shown = task.display ?? task.prompt
+      this.push({
+        kind: 'task',
+        ts: Date.now(),
+        text: task.resumed ? `${shown}\n\n(Resumed after a restart.)` : shown,
+        effort: task.effort,
+        ...(task.from && { from: task.from }),
+        ...(task.source === 'delegated' && { delegated: true }),
+        ...(task.plan && { plan: true })
+      })
+    }
     this.hooks?.changed()
     // Why the task ended without a result (the SDK threw), for the report to the CEO.
     let failure: string | null = null
@@ -650,16 +666,6 @@ export class AgentSession {
       }
       this.started = true
       if (task.grant) this.grants.push(task.grant)
-      const shown = task.display ?? task.prompt
-      this.push({
-        kind: 'task',
-        ts: Date.now(),
-        text: task.resumed ? `${shown}\n\n(Resumed after a restart.)` : shown,
-        effort: task.effort,
-        ...(task.from && { from: task.from }),
-        ...(task.source === 'delegated' && { delegated: true }),
-        ...(task.plan && { plan: true })
-      })
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const coord = this.coord
       let notes: string | null = null
@@ -1388,11 +1394,12 @@ export class AgentSession {
         if (msg.subtype === 'init') {
           this.sawInit = true
           if (msg.session_id !== this.info.sessionId) this.sessionDay = dayKey()
-          // The task now has a conversation of its own to come back to; the Owner's own task
-          // is also the one a Follow up continues.
+          // The task now has a conversation of its own to come back to; one the Owner typed
+          // (not one sent for them, like a schedule) is also what their next message continues.
           if (this.current) {
             this.current.resumeId = msg.session_id
-            if (this.current.source === 'owner') this.ownerSessionId = msg.session_id
+            if (this.current.source === 'owner' && !this.current.from)
+              this.ownerSessionId = msg.session_id
           }
           // A new conversation starts empty; a continued one keeps its last reading.
           this.update({

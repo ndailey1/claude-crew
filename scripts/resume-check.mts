@@ -1,5 +1,5 @@
 // Which conversation a task continues (resumeFor in src/main/agent.ts), without the app: a
-// Follow up continues the Owner's own last conversation and an Approve now the one it was
+// message the Owner types continues their own last conversation and an Approve now the one it was
 // denied in, even when a DM or a delegated task ran in between; a task restarted after it
 // began goes back to its own; otherwise the member's setting decides.
 // Usage: npx tsx scripts/resume-check.mts
@@ -18,12 +18,12 @@ const task = { conversation: 'task' as const }
 
 check('a new task starts fresh', resumeFor({}, task, last, today), undefined)
 check(
-  'Follow up continues the Owner’s conversation, not the DM’s',
+  'what the Owner types continues their conversation, not the DM’s',
   resumeFor({ followUp: true }, task, last, today),
   'owner'
 )
 check(
-  'Follow up with no Owner conversation yet: the last one',
+  'what the Owner types with no Owner conversation yet: the last one',
   resumeFor({ followUp: true }, task, { ...last, ownerSessionId: null }, today),
   'dm'
 )

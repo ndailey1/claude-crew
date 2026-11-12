@@ -4,8 +4,8 @@
 // a manager's To-do shows theirs in full; When free keeps an item waiting while its manager
 // has work on; Done, Reopen and Remove work; the list is saved; a removed teammate's items
 // stay for the CEO to route.
-// With LIVE=1 (a few small tasks on your Claude plan, in a scratch folder): a long entry gets
-// a one-line summary from the CEO; a teammate adds a suggestion with its own tool; and Start
+// With LIVE=1 (a few small tasks on your Claude plan, in a scratch folder): a long entry is
+// summed up by its own first words; a teammate adds a suggestion with its own tool; and Start
 // now goes through the CEO to the item's manager and is marked done when the work is back.
 // Usage: TODO_TMP=<scratch dir> [LIVE=1] npx tsx scripts/todo-check.mts (after a build)
 import { _electron as electron } from 'playwright'
@@ -306,21 +306,16 @@ if (process.env.LIVE === '1') {
         await page.evaluate(([id, req]) => window.api.respond(id, req, 'allow'), [a.agent.id, p.id])
   }
 
-  // A long entry: its first words at once, then the CEO's one line.
+  // A long entry: its first words are its summary, and stay it (nobody is asked for one).
   const long =
     'When someone opens the reports page with more than a thousand rows it takes several ' +
     'seconds to draw and the browser freezes while it does, so the table needs to load its ' +
     'rows in pages and show a small spinner while the next page is on its way.'
   const longId = await page.evaluate((text) => window.api.todos.add(text, null), long)
-  let summary = ''
-  for (let i = 0; i < 120; i++) {
-    summary = (await todo((t) => t.id === longId))?.summary ?? ''
-    if (!long.startsWith(summary.replace(/…$/, ''))) break
-    await page.waitForTimeout(500)
-  }
+  const summary = (await todo((t) => t.id === longId))?.summary ?? ''
   check(
-    'live: a long entry gets a one-line summary from the CEO',
-    summary.length > 0 && summary.length <= 90 && !long.startsWith(summary.replace(/…$/, '')),
+    'live: a long entry keeps its first words as its summary',
+    summary.length > 0 && summary.length <= 90 && long.startsWith(summary.replace(/…$/, '')),
     summary
   )
 
@@ -376,6 +371,10 @@ if (process.env.LIVE === '1') {
     (await researcher()).log.some((e) => e.kind === 'task' && e.delegated)
   )
   check('live: the work was done', existsSync(file), file)
+  check(
+    'live: the long entry still has its first words as its summary',
+    (await todo((t) => t.id === longId))?.summary === summary
+  )
   check(
     'live: the item is marked done by itself',
     (await todo((t) => t.id === jobId))?.status === 'done',

@@ -1,5 +1,5 @@
-// End-to-end check of the agent-management features: a fresh conversation per task (Follow up
-// continues, the CEO keeps the day), restart keeps sessions and queues,
+// End-to-end check of the agent-management features: a manager's chat continues until Start
+// fresh (the CEO keeps the day), restart keeps sessions and queues,
 // "Always allow" saves a rule, rules auto-allow, away mode denies and the digest lists it,
 // budget caps stop tasks, hand-offs queue (and a loop is cut off), at most N managers at once,
 // paused / waiting-for-a-slot on the map, review & land, orphan cleanup.
@@ -131,12 +131,8 @@ async function settle(ids: string[], ms = 240_000): Promise<void> {
   )
 }
 
-const run = (id: string, prompt: string, followUp = false): Promise<number> =>
-  page.evaluate(
-    ({ id, prompt, followUp }) =>
-      window.api.run(id, prompt, undefined, undefined, undefined, undefined, followUp),
-    { id, prompt, followUp }
-  )
+const run = (id: string, prompt: string): Promise<number> =>
+  page.evaluate(({ id, prompt }) => window.api.run(id, prompt), { id, prompt })
 type MapState = { action: string; emote: string | null } | null
 // What a character does on the map and the bubble it shows.
 const mapState = (id: string): Promise<MapState> =>
@@ -169,9 +165,13 @@ await launch()
 for (const id of ['ceo', 'engineer', 'ops', 'researcher', 'product', 'designer'])
   await page.evaluate(({ id, m }) => window.api.updateAgent(id, { model: m }), { id, m: MODEL })
 
-// ---------- 1. A fresh conversation per task; Follow up; the CEO's day ----------
+// ---------- 1. A manager's chat continues; Start fresh; the CEO's day ----------
 console.log('\n# Conversations')
 await run('engineer', 'Remember the codeword PINEAPPLE-7 for later. Reply with just OK.')
+check(
+  'the request shows in the chat at once',
+  (await agentOf('engineer')).log.some((e) => e.kind === 'task' && /PINEAPPLE-7/.test(e.text))
+)
 await settle(['engineer'])
 let eng = await agentOf('engineer')
 const s1 = eng.agent.sessionId
@@ -181,14 +181,15 @@ check(
   eng.usage.today.costUsd > 0 && eng.usage.today.tasks === 1 && !!eng.usage.lastTask,
   `today $${eng.usage.today.costUsd.toFixed(4)}, ${eng.usage.today.inputTokens + eng.usage.today.cacheReadTokens + eng.usage.today.cacheWriteTokens} in-tokens`
 )
-await run('engineer', 'What was the codeword? Reply with just the codeword.', true)
+await run('engineer', 'What was the codeword? Reply with just the codeword.')
 await settle(['engineer'])
 eng = await agentOf('engineer')
 check(
-  'Follow up continues the same conversation',
+  'the next task continues the same conversation',
   eng.agent.sessionId === s1 && /PINEAPPLE-7/.test(lastResult(eng.log)?.result.text ?? ''),
   lastResult(eng.log)?.result.text?.slice(0, 60)
 )
+await page.evaluate(() => window.api.reset('engineer'))
 await run(
   'engineer',
   'What codeword did I ask you to remember? If you were never told one, reply with just UNKNOWN.'
@@ -196,7 +197,7 @@ await run(
 await settle(['engineer'])
 eng = await agentOf('engineer')
 check(
-  'a new task starts a fresh conversation',
+  'after Start fresh a task starts a new conversation',
   eng.agent.sessionId !== s1 && !/PINEAPPLE/.test(lastResult(eng.log)?.result.text ?? ''),
   `${eng.agent.sessionId?.slice(0, 8)} vs ${s1?.slice(0, 8)}: ${lastResult(eng.log)?.result.text?.slice(0, 40)}`
 )

@@ -906,7 +906,7 @@ export function World({
     const [fx, fy] = pointer(e)
     const hit = engine.characterAt(fx, fy)
     if (hit?.id === OWNER_ID) return onView({ mode: 'play' })
-    if (hit) return onSelect(hit.parentId ?? hit.id, hit.id)
+    if (hit) return onSelect(hit.parentId ?? hit.id, hit.id, 'comms')
     const act = thingAction(engine.thingAt(fx, fy))
     if (act) return act.run()
     if (view.mode !== 'map') return onView({ mode: 'map' })

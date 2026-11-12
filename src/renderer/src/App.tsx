@@ -372,6 +372,8 @@ function App(): React.JSX.Element {
   const asking = pending[0]
   const askingId = asking?.agent.id
   const askingRequest = asking?.permission ?? null
+  // Whose request the open chat answers: its own teammate's or, in the CEO's chat, anybody's.
+  const asker = current?.permission ? current : current?.agent.id === CEO_ID ? asking : undefined
 
   const decideFor = useCallback(
     (agentId: string, requestId: string) => (d: PermissionDecision, rule?: RuleSuggestion) =>
@@ -876,12 +878,13 @@ function App(): React.JSX.Element {
           ) : current ? (
             <Comms
               snapshot={current}
+              asker={asker}
               todos={state.todos}
               crew={team}
               palette={palette}
               tabs={tabs}
-              onDecide={decideFor(current.agent.id, current.permission?.id ?? '')}
-              onAnswer={answerFor(current.agent.id, current.permission?.id ?? '')}
+              onDecide={decideFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
+              onAnswer={answerFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
               drafts={drafts}
               setDrafts={setDrafts}
               attached={attached}
