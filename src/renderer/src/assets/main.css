@@ -1064,6 +1064,15 @@ textarea:focus {
   gap: 8px;
   margin-top: 10px;
 }
+/* A card squeezed into a short Comms scrolls inside itself; its answer buttons stay pinned
+   to its bottom edge (over the card's padding) so they are never scrolled out of sight. */
+.approval > .approval-actions {
+  position: sticky;
+  bottom: -12px;
+  margin: 2px 0 -12px;
+  padding: 8px 0 12px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+}
 
 /* Composer */
 .composer {

@@ -140,7 +140,7 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'The office',
     say: () =>
-      'This map is our office. Each manager has a room, and this one is mine.\n' +
+      'This map is our office. Each manager has a room; mine is the one labelled CEO OFFICE.\n' +
       'When teammates work, they walk to their desks. When they need your OK, they come and ' +
       'find you, wherever you are.',
     target: () => ['.cam-screen'],
@@ -154,7 +154,7 @@ export const STEPS: Step[] = [
       'These buttons move the camera. Map shows the whole office. Follow jumps to whoever is ' +
       'busy.\n' +
       'Walk the office lets you stroll around as yourself with the arrow keys. Build lets ' +
-      'you move the rooms.',
+      'you move and resize the rooms.',
     target: () => ['.cam-panel .seg']
   },
   {
@@ -162,8 +162,8 @@ export const STEPS: Step[] = [
     section: 'basics',
     title: 'The crew',
     say: (c) =>
-      "This list is the crew. You're at the top, then me, then the managers; some have staff " +
-      'who help them.\n' +
+      "This list is the crew. You're at the top, then me, then Guide, who answers questions " +
+      'about the app, then the managers; some have staff who help them.\n' +
       'Under each name it says what they are up to: Idle means free, Working means busy, and ' +
       'Needs you means they are waiting for your OK.' +
       (c.pick ? `\nTry it: click ${upper(c.pick.agent.name)} in the list.` : ''),
@@ -197,7 +197,7 @@ export const STEPS: Step[] = [
     say: () =>
       "And this is my chat, the easy way to get things done. Tell me what you need and I'll " +
       'hand it to the right teammates and report back here.\n' +
-      'I only route work and write short reports, so my part of a job is quick and uses ' +
+      'I only hand out work and write short reports, so my part of a job is quick and uses ' +
       'very little of your Claude plan.',
     target: () => ['.comms-panel'],
     enter: (_, host) => showCeo(host)
@@ -262,7 +262,8 @@ export const STEPS: Step[] = [
       'I wrote your request to me in the chat box. Have a read, then click Send. ' +
       "That's how you ask for anything: tell me, and I hand it out.",
     target: () => ['.composer button[type="submit"]', '.composer'],
-    clickable: () => ['.composer'],
+    // Only Send: Add to to-do or an emptied box would take the request away and grey Send out.
+    clickable: () => ['.composer button[type="submit"]'],
     camera: () => ({ room: 'ceo' }),
     enter: (c, host) => {
       showCeo(host)
@@ -464,8 +465,8 @@ export const STEPS: Step[] = [
     title: 'Access & budget',
     say: () =>
       'Access decides what they may do without asking you first.\n' +
-      'Budget sets a spending limit for each task and each day. It protects your Claude ' +
-      'plan from a job that runs too long.',
+      'Budget caps how much work one task, or one day, may take, so a job that runs too ' +
+      "long can't use up your Claude plan.",
     target: () => ['.config-card[data-section="Access"]', '.config-card[data-section="Budget"]'],
     enter: (_, host) => host.setTab('config'),
     skip: (c) => !configAgent(c)
@@ -502,7 +503,7 @@ export const STEPS: Step[] = [
     title: 'The Board',
     say: () =>
       "The Board is the crew's notice board. Teammates post what they're working on and " +
-      "claim files, so two of them don't change the same thing at once.\n" +
+      "say which files they're changing, so two of them don't change the same file at once.\n" +
       'If they bump into each other, a warning pops up at the top.',
     target: () => ['.comms-panel'],
     camera: () => ({ room: 'hangout' }),
@@ -528,12 +529,19 @@ export const STEPS: Step[] = [
   {
     id: 'import',
     section: 'more',
-    title: 'Hiring & import',
+    title: 'Hiring & new crews',
     say: () =>
-      '+ Agent hires a new teammate. Import is for later, when you have a folder with code ' +
-      'that already uses git (most projects do).\n' +
-      'Import reads that folder and suggests a whole crew for it.',
-    target: () => ['.crew-panel .head-actions']
+      '+ Agent hires one new teammate. For a whole new crew, click + New project at the top ' +
+      'for a fresh idea, or Import for code you already have.\n' +
+      'Either way I set the crew up with you: a planning session of questions you click, or ' +
+      'your own description. Nobody is hired until you click Hire this team.\n' +
+      'The « button folds this list into a strip of faces; » brings it back.',
+    // (Campus shares the button style; only it has aria-pressed.)
+    target: () => [
+      '.crew-panel .head-actions',
+      '.new-project-button:not([aria-pressed])',
+      '.crew-narrow'
+    ]
   },
   {
     id: 'wrapup',

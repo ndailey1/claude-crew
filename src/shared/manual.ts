@@ -362,7 +362,10 @@ export const MANUAL: ManualSection[] = [
     text:
       'The Settings button (sliders icon, top right) picks a colour theme (Midnight, Forest, ' +
       'Synthwave, Daylight) and can start the guided tour again. The tour is led by the CEO ' +
-      'and includes a short demo where a Web Designer builds a one-page website for you.'
+      'and includes a short demo where a Web Designer builds a one-page website for you. If ' +
+      'the app is closed partway through, the tour picks up where it was the next time it ' +
+      'opens; Skip tour (or Escape, then Leave the tour) closes it until you start it again, ' +
+      'and Settings then offers Resume where I left off.'
   },
   {
     title: 'Guide',

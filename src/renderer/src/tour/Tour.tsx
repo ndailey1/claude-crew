@@ -23,7 +23,7 @@ import {
   type DemoWatch,
   type Failure
 } from './demo'
-import { contains, intersects, useRects, useViewport, type Rect } from './geometry'
+import { contains, intersects, measure, useRects, useViewport, type Rect } from './geometry'
 import { Spotlight } from './Spotlight'
 import {
   STEPS,
@@ -447,6 +447,8 @@ export function Tour({
     host.guide(null)
     host.setView({ mode: 'map' })
     host.setTab('comms')
+    // The demo's request went on Low; the Owner's own next one shouldn't.
+    host.setEffort(CEO_ID, '')
     onClose()
   }
 
@@ -567,7 +569,16 @@ export function Tour({
       host.guide(null)
       host.setView({ mode: 'map' })
     }
-    void window.api.tour.save({ step: stepId })
+    // Not done until it is finished or left: a tour cut short by a quit resumes on the next start.
+    void window.api.tour.save({ step: stepId, done: false })
+    // In a small window what the step talks about may be scrolled right out of sight (Config's
+    // lower cards): bring it in, last first, so the first stays in view when they all fit. One
+    // already partly on screen stays put (a tall approval card keeps its buttons in view).
+    const timer = setTimeout(() => {
+      for (const sel of [...(s.target?.(ctxRef.current) ?? [])].reverse())
+        if (!measure(sel)) document.querySelector(sel)?.scrollIntoView({ block: 'nearest' })
+    }, 150)
+    return () => clearTimeout(timer)
   }, [stepId, host])
 
   // A waiting step that drags on: after a few minutes the CEO offers to keep waiting or skip.
@@ -640,6 +651,8 @@ export function Tour({
       if (typing) return
       if (e.key === 'Escape') {
         stop()
+        // Only the tour hears it: Review & land's own Escape would close the dialog and move on.
+        e.stopImmediatePropagation()
         // Not straight out: Escape asks first, and a second Escape answers no.
         if (!e.repeat) setLeaving((l) => !l)
         return
