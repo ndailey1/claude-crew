@@ -3,14 +3,17 @@
 //     and haiku;
 // (b) whether a tool of an SDK server covered by allowedTools ever reaches canUseTool, and
 //     whether a canUseTool refusal comes back as a permission_denied message;
-// (c) the mode after ExitPlanMode is approved with setMode: 'auto'.
+// (c) the mode after ExitPlanMode is approved with setMode: 'auto';
+// (d) whether a picture sent as an image block in a one-message prompt is seen, and whether the
+//     session then ends by itself as it does for a plain text prompt.
 // Run: npx tsx scripts/phase0-sdk.mts
 import {
   createSdkMcpServer,
   query,
   tool,
   type Options,
-  type SDKMessage
+  type SDKMessage,
+  type SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -19,7 +22,11 @@ const workdir = resolve('sandbox/phase0')
 mkdirSync(workdir, { recursive: true })
 
 // Runs one session and prints every permission mode it reports and every outright denial.
-async function run(label: string, prompt: string, options: Options): Promise<void> {
+async function run(
+  label: string,
+  prompt: string | AsyncIterable<SDKUserMessage>,
+  options: Options
+): Promise<void> {
   console.log(`\n--- ${label}`)
   try {
     for await (const msg of query({
@@ -38,7 +45,10 @@ async function run(label: string, prompt: string, options: Options): Promise<voi
         for (const block of msg.message.content)
           if (block.type === 'tool_use') console.log(`[tool_use] ${block.name}`)
       } else if (msg.type === 'result')
-        console.log(`[result] ${msg.subtype} turns=${msg.num_turns}`)
+        console.log(
+          `[result] ${msg.subtype} turns=${msg.num_turns}` +
+            (msg.subtype === 'success' ? ` text=${msg.result.slice(0, 80)}` : '')
+        )
     }
   } catch (err) {
     console.log(`[error] ${String(err instanceof Error ? err.message : err)}`)
@@ -107,3 +117,36 @@ await run(
     }
   }
 )
+
+// (d) A 32 by 32 picture of plain red, sent the way the app sends a pasted screenshot.
+const RED_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAAAjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC'
+const started = Date.now()
+await run(
+  '(d) a one-message prompt with an image block',
+  (async function* (): AsyncGenerator<SDKUserMessage> {
+    yield {
+      type: 'user',
+      session_id: '',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'What single colour fills the attached picture? One word.' },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: RED_PNG } }
+        ]
+      }
+    }
+  })(),
+  {
+    permissionMode: 'auto',
+    model: 'sonnet',
+    maxTurns: 1,
+    mcpServers: { listed: server('listed', 'ping') },
+    canUseTool: async (toolName) => {
+      console.log(`[canUseTool] ${toolName} -> deny`)
+      return { behavior: 'deny', message: 'Not in this probe.' }
+    }
+  }
+)
+console.log(`[ended] after ${Math.round((Date.now() - started) / 1000)}s`)

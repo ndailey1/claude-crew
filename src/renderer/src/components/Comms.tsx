@@ -335,7 +335,8 @@ export function Comms({
     }
   }
 
-  // A file from disk is sent as where it is; a pasted one (a screenshot) is saved first.
+  // A file from disk is sent as where it is; a pasted one (a screenshot) is saved first, and
+  // so is a picture of a kind the teammate can be shown (see imagePrompt in attachments.ts).
   // Files that look like secrets (keys, .env, credentials) are refused.
   const attach = async (picked: Iterable<File>): Promise<void> => {
     const id = agent.id
@@ -347,7 +348,7 @@ export function Comms({
           secretContentProblem(file.name, await file.slice(0, 256 * 1024).text())
         if (problem) throw new Error(problem)
         const path =
-          where ||
+          (!/^image\/(png|jpeg|gif|webp)$/.test(file.type) && where) ||
           (await window.api.saveAttachment(file.name, new Uint8Array(await file.arrayBuffer())))
         setAttached((m) => ({ ...m, [id]: [...new Set([...(m[id] ?? []), path])] }))
       })

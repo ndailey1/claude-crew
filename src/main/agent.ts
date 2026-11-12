@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { attachmentsDir } from './attachments'
+import { attachmentsDir, imagePrompt } from './attachments'
 import { claudeBinary } from './claudeBinary'
 import type {
   AgentDefinition,
@@ -675,10 +675,10 @@ export class AgentSession {
         notes = coord.drainNotes()
         if (notes) this.push({ kind: 'board', ts: Date.now(), text: notes })
       }
-      // Each attempt gets its own crew MCP server instance.
+      // Each attempt gets its own crew MCP server instance, and its own copy of any pictures.
       const start = async (resume: string | undefined): Promise<ReturnType<typeof query>> =>
         query({
-          prompt,
+          prompt: imagePrompt(prompt),
           options: {
             ...claudeBinary(),
             cwd: this.config.workdir,
