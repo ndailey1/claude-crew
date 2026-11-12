@@ -216,6 +216,16 @@ check(
   saved
 )
 await chip.locator('button').click()
+// A picture picked from disk is saved too, so it can be shown to the teammate.
+await page.locator('.composer input[type=file]').setInputFiles(resolve('resources/icon.png'))
+await chip.waitFor()
+const copied = (await chip.getAttribute('title')) ?? ''
+check(
+  'a picked picture is saved to the attachments folder',
+  copied.startsWith(join(userData, 'attachments')) && copied.endsWith('icon.png'),
+  copied
+)
+await chip.locator('button').click()
 
 // Furniture: sweep the map for the tooltips, then click a whiteboard and a desk.
 await page.locator('.seg button', { hasText: 'Map' }).click()
