@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { RunnableCode } from './RunnableCode'
 import { localUrls } from '../previewUrls'
@@ -115,6 +115,8 @@ export function Feed({
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new entries only while the reader is at (or near) the bottom.
   const atBottom = useRef(true)
+  // Scrolled up to read back: offer a way down to the newest message.
+  const [up, setUp] = useState(false)
   const first = useRef(true)
   const results = useMemo(() => {
     const map = new Map<string, ToolResult>()
@@ -153,6 +155,7 @@ export function Feed({
       onScroll={(e) => {
         const el = e.currentTarget
         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+        setUp(!atBottom.current)
       }}
     >
       {entries}
@@ -165,6 +168,22 @@ export function Feed({
             <Markdown remarkPlugins={[remarkGfm]}>{live.text}</Markdown>
           </div>
         </div>
+      )}
+      {up && (
+        <button
+          className="feed-latest"
+          onClick={(e) => {
+            // A chat replaced by one too short to scroll sends no scroll event to take this away.
+            const feed = e.currentTarget.parentElement
+            if (feed && feed.scrollHeight <= feed.clientHeight) {
+              atBottom.current = true
+              setUp(false)
+            }
+            endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+          }}
+        >
+          ↓ Latest
+        </button>
       )}
       <div ref={endRef} />
     </div>

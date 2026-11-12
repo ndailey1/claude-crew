@@ -34,6 +34,8 @@ import { Checklist } from './Checklist'
 import { ReviewButton } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
+// Whether the block under the teammate's name is folded, kept between launches.
+const META_KEY = 'crew.commsMeta'
 // Slash commands: the composer's own buttons, typed at the start of the box. /save takes the
 // text to keep after it; the others run on Enter.
 const SLASH = [
@@ -176,6 +178,14 @@ export function Comms({
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
   const [details, setDetails] = useState(false)
+  // The folder, usage and buttons under the name fold away to leave the chat more room.
+  const [metaOpen, setMetaOpen] = useState(() => {
+    try {
+      return localStorage.getItem(META_KEY) !== 'closed'
+    } catch {
+      return true
+    }
+  })
   const [history, setHistory] = useState(false)
   const [terminal, setTerminal] = useState(false)
   const running = useRunsOf(agent.id, agent.workdir).filter((r) => r.endedAt === null).length
@@ -542,141 +552,156 @@ export function Comms({
         </span>
       </div>
 
-      <div className="comms-meta">
-        {guide ? (
-          log.length === 0 && (
-            <span className="hint">
-              Ask me how anything in Claude Crew works. I can&apos;t do work or change anything; for
-              that, ask the CEO.
-            </span>
-          )
-        ) : ceo ? (
-          // The explanation is for the first visit; once there is a conversation it only repeats.
-          log.length === 0 && (
-            <span className="hint">Ask for anything. Risky steps still come to you first.</span>
-          )
-        ) : (
-          <button
-            className="link mono"
-            onClick={() => window.api.openPath(agent.workdir)}
-            title={SHOW_IN_FOLDER}
-          >
-            {agent.workdir}
-          </button>
-        )}
-        {gitNow && (
-          <div className="git-line">
-            {gitNow.status ? (
-              <>
-                <span
-                  title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
-                >
-                  {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'} since
-                  the last checkpoint
-                </span>
-                <span
-                  title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
-                >
-                  {gitNow.status.ahead} checkpoint{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
-                  {gitNow.status.base}
-                  {gitNow.status.behind ? ` · ${gitNow.status.behind} behind` : ''}
-                </span>
-              </>
-            ) : (
-              <span className="composer-error">{gitNow.error ?? "Couldn't read the folder"}</span>
-            )}
-            <button className="link" onClick={refreshGit} title="Check again">
-              ↻
+      <details
+        className="comms-fold"
+        open={metaOpen}
+        onToggle={(e) => {
+          const open = e.currentTarget.open
+          setMetaOpen(open)
+          try {
+            localStorage.setItem(META_KEY, open ? 'open' : 'closed')
+          } catch {
+            // storage unavailable; the choice just won't persist
+          }
+        }}
+      >
+        <summary>Info and actions</summary>
+        <div className="comms-meta">
+          {guide ? (
+            log.length === 0 && (
+              <span className="hint">
+                Ask me how anything in Claude Crew works. I can&apos;t do work or change anything;
+                for that, ask the CEO.
+              </span>
+            )
+          ) : ceo ? (
+            // The explanation is for the first visit; once there is a conversation it only repeats.
+            log.length === 0 && (
+              <span className="hint">Ask for anything. Risky steps still come to you first.</span>
+            )
+          ) : (
+            <button
+              className="link mono"
+              onClick={() => window.api.openPath(agent.workdir)}
+              title={SHOW_IN_FOLDER}
+            >
+              {agent.workdir}
             </button>
-          </div>
-        )}
-        <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} details={details} />
-        {agent.context && !guide && (
-          <ContextMeter
-            used={agent.context.used}
-            window={agent.context.window}
-            busy={busy}
-            onCompact={() => void attempt(() => window.api.compact(agent.id))}
-          />
-        )}
-        <div className="comms-actions">
-          {canReview && (
-            <ReviewButton
-              agentId={agent.id}
-              agentName={agent.name}
-              hasRepo
+          )}
+          {gitNow && (
+            <div className="git-line">
+              {gitNow.status ? (
+                <>
+                  <span
+                    title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
+                  >
+                    {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'}{' '}
+                    since the last checkpoint
+                  </span>
+                  <span
+                    title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
+                  >
+                    {gitNow.status.ahead} checkpoint{gitNow.status.ahead === 1 ? '' : 's'} not yet
+                    in {gitNow.status.base}
+                    {gitNow.status.behind ? ` · ${gitNow.status.behind} behind` : ''}
+                  </span>
+                </>
+              ) : (
+                <span className="composer-error">{gitNow.error ?? "Couldn't read the folder"}</span>
+              )}
+              <button className="link" onClick={refreshGit} title="Check again">
+                ↻
+              </button>
+            </div>
+          )}
+          <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} details={details} />
+          {agent.context && !guide && (
+            <ContextMeter
+              used={agent.context.used}
+              window={agent.context.window}
               busy={busy}
-              open={reviewOpen}
-              onOpen={setReviewOpen}
+              onCompact={() => void attempt(() => window.api.compact(agent.id))}
             />
           )}
-          <button
-            disabled={busy}
-            onClick={() => {
-              if (
-                !confirm(
-                  `Start fresh with ${agent.name}? They start a new conversation; this one is kept in History, where you can read it or pick it up again. Their files stay as they are.`
+          <div className="comms-actions">
+            {canReview && (
+              <ReviewButton
+                agentId={agent.id}
+                agentName={agent.name}
+                hasRepo
+                busy={busy}
+                open={reviewOpen}
+                onOpen={setReviewOpen}
+              />
+            )}
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (
+                  !confirm(
+                    `Start fresh with ${agent.name}? They start a new conversation; this one is kept in History, where you can read it or pick it up again. Their files stay as they are.`
+                  )
                 )
-              )
-                return
-              void attempt(() => window.api.reset(agent.id))
-            }}
-            title="Starts a new conversation; this one is kept in History"
-          >
-            Start fresh
-          </button>
-          <button
-            onClick={() => setHistory(true)}
-            title="Past conversations: search them, read them, pick one up again"
-          >
-            History
-          </button>
-          {!guide && (
-            <button
-              onClick={() => setTerminal(true)}
-              title="Every command they ran, and every one you ran from a Run button, with the output"
+                  return
+                void attempt(() => window.api.reset(agent.id))
+              }}
+              title="Starts a new conversation; this one is kept in History"
             >
-              Terminal{running ? ` (${running} running)` : ''}
+              Start fresh
             </button>
-          )}
-          {!guide && (
             <button
-              disabled={!snapshot.log.length}
-              onClick={() => void attempt(() => window.api.exportConversation(agent.id))}
-              title="Save this conversation as a Markdown file"
+              onClick={() => setHistory(true)}
+              title="Past conversations: search them, read them, pick one up again"
             >
-              Export
+              History
             </button>
-          )}
-          {!ceo && !guide && (
+            {!guide && (
+              <button
+                onClick={() => setTerminal(true)}
+                title="Every command they ran, and every one you ran from a Run button, with the output"
+              >
+                Terminal{running ? ` (${running} running)` : ''}
+              </button>
+            )}
+            {!guide && (
+              <button
+                disabled={!snapshot.log.length}
+                onClick={() => void attempt(() => window.api.exportConversation(agent.id))}
+                title="Save this conversation as a Markdown file"
+              >
+                Export
+              </button>
+            )}
+            {!ceo && !guide && (
+              <button
+                onClick={() => setListing(true)}
+                title="Their to-do list: what you sent here for later and what they suggested, in full"
+              >
+                To-do{mine ? ` (${mine})` : ''}
+              </button>
+            )}
+            {!ceo && !guide && (
+              <button className="danger" disabled={busy} onClick={remove}>
+                Remove
+              </button>
+            )}
+            {details && (
+              <span className="mono muted comms-session">
+                {agent.model ?? 'model —'} · session{' '}
+                {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
+              </span>
+            )}
             <button
-              onClick={() => setListing(true)}
-              title="Their to-do list: what you sent here for later and what they suggested, in full"
+              className="link feed-details-toggle"
+              aria-pressed={details}
+              onClick={() => setDetails((d) => !d)}
+              title="Also show the technical side: each step's tool and input, board bookkeeping, tokens and turns"
             >
-              To-do{mine ? ` (${mine})` : ''}
+              {details ? 'Hide details' : 'Show details'}
             </button>
-          )}
-          {!ceo && !guide && (
-            <button className="danger" disabled={busy} onClick={remove}>
-              Remove
-            </button>
-          )}
-          {details && (
-            <span className="mono muted comms-session">
-              {agent.model ?? 'model —'} · session{' '}
-              {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
-            </span>
-          )}
-          <button
-            className="link feed-details-toggle"
-            aria-pressed={details}
-            onClick={() => setDetails((d) => !d)}
-            title="Also show the technical side: each step's tool and input, board bookkeeping, tokens and turns"
-          >
-            {details ? 'Hide details' : 'Show details'}
-          </button>
+          </div>
         </div>
-      </div>
+      </details>
 
       {terminal && (
         <TerminalDialog
