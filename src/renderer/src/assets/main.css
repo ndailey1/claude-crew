@@ -805,6 +805,21 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   font-size: 11px;
 }
+/* The fold around it: closed, only its one-line summary shows and the chat gets the room. */
+.comms-fold {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+.comms-fold > summary {
+  padding: 6px 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.comms-fold > .comms-meta {
+  padding-top: 2px;
+  border-bottom: 0;
+}
 .comms-actions {
   display: flex;
   flex-wrap: wrap;
@@ -831,6 +846,15 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+/* Shown while scrolled up: stays at the bottom of the chat and jumps to the newest message. */
+.feed-latest {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
+  align-self: center;
+  font-size: 11px;
+  padding: 3px 10px;
 }
 .feed.empty {
   align-items: center;
@@ -1357,7 +1381,7 @@ textarea:focus {
 }
 .entry-todo {
   margin-left: 8px;
-  opacity: 0;
+  opacity: 0.45;
 }
 .entry:hover .entry-todo,
 .entry-todo:focus-visible {
@@ -1372,6 +1396,11 @@ textarea:focus {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* While something waits for an answer, the steps and the queue shrink to their one-line titles. */
+.comms-panel:has(> .approval) :is(.checklist, .queue-list) > ol {
+  display: none;
 }
 
 /* The steps of the work in hand (components/Checklist.tsx) */
