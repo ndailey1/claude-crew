@@ -8,6 +8,7 @@ import type {
   Effort,
   ImportMode,
   OrgProposal,
+  SetupPath,
   GitStatus,
   ModelOption,
   NewAgentInput,
@@ -185,6 +186,13 @@ interface CrewApi {
   project: {
     create(input: NewProjectInput): Promise<void>
     hire(): Promise<void>
+    /** Import: the folder's proposed crew goes to the CEO as a draft to set up with the Owner. */
+    import(
+      proposal: OrgProposal,
+      repo: string,
+      mode: ImportMode,
+      path: SetupPath | null
+    ): Promise<void>
     defaultParent(): Promise<string>
     pickParent(): Promise<string | null>
     reveal(): Promise<void>

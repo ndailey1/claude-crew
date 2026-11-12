@@ -1,14 +1,8 @@
 import { useState } from 'react'
-import {
-  MAX_STAFF,
-  TEAMS,
-  type ImportMode,
-  type OrgProposal,
-  type ProposedManager,
-  type TeamId
-} from '../../../shared/types'
+import { TEAMS, type ImportMode, type OrgProposal, type SetupPath } from '../../../shared/types'
 import { errorText as message } from './fmt'
 import { Modal } from './Modal'
+import { SetupChoice } from './NewProjectDialog'
 
 type Step = 'pick' | 'analyzing' | 'review' | 'creating'
 
@@ -31,15 +25,21 @@ interface Props {
   activity: string
   crewSize: number
   onClose: () => void
+  // The CEO has the draft: Comms should show the CEO.
+  onHandedOver: () => void
 }
 
-export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.Element {
+export function ImportDialog({
+  activity,
+  crewSize,
+  onClose,
+  onHandedOver
+}: Props): React.JSX.Element {
   const [step, setStep] = useState<Step>('pick')
   const [repo, setRepo] = useState<string | null>(null)
   const [proposal, setProposal] = useState<OrgProposal | null>(null)
   const [mode, setMode] = useState<ImportMode>('add')
-  // Raw text of each manager's paths field, so commas and spaces survive typing.
-  const [scopeText, setScopeText] = useState<Record<number, string>>({})
+  const [path, setPath] = useState<SetupPath | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const pick = async (): Promise<void> => {
@@ -70,18 +70,13 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
     setError(null)
     setStep('creating')
     try {
-      await window.api.importOrg(proposal, repo, mode)
-      onClose()
+      await window.api.project.import(proposal, repo, mode, path)
+      onHandedOver()
     } catch (err) {
       setError(message(err))
       setStep('review')
     }
   }
-
-  const setManager = (i: number, patch: Partial<ProposedManager>): void =>
-    setProposal((p) =>
-      p ? { ...p, managers: p.managers.map((m, j) => (j === i ? { ...m, ...patch } : m)) } : p
-    )
 
   const help = error ? plain(error) : null
 
@@ -102,7 +97,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
         <span className="muted">
           {step === 'pick' && '1 · Choose a folder'}
           {step === 'analyzing' && '2 · Reading it'}
-          {(step === 'review' || step === 'creating') && '3 · Review the crew'}
+          {(step === 'review' || step === 'creating') && '3 · Hand it to your CEO'}
         </span>
       </header>
 
@@ -111,8 +106,9 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
           <>
             <p>
               Pick a folder with code that already uses git (most projects do). Claude reads it
-              without changing anything and suggests a crew: departments, managers who each own part
-              of the code, and their staff. You can edit everything before anyone is hired.
+              without changing anything and drafts a crew: departments, managers who each own part
+              of the code, and their staff. Your CEO then sets the crew up with you, and nobody is
+              hired until you say so.
             </p>
             <div className="row-actions">
               <button onClick={() => void pick()}>
@@ -148,109 +144,19 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
               <p className="muted">{proposal.summary}</p>
             </div>
 
-            {proposal.managers.map((m, i) => (
-              <section className="import-card" key={i}>
-                <div className="import-row">
-                  <input
-                    className="import-name"
-                    maxLength={12}
-                    value={m.name}
-                    onChange={(e) => setManager(i, { name: e.target.value })}
-                  />
-                  <select
-                    value={m.team}
-                    onChange={(e) => setManager(i, { team: e.target.value as TeamId })}
-                  >
-                    {TEAMS.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="grow"
-                    value={m.role}
-                    onChange={(e) => setManager(i, { role: e.target.value })}
-                  />
-                  <button
-                    className="danger"
-                    onClick={() => {
-                      setScopeText({})
-                      setProposal({
-                        ...proposal,
-                        managers: proposal.managers.filter((_, j) => j !== i)
-                      })
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-                <textarea
-                  rows={2}
-                  value={m.purpose}
-                  onChange={(e) => setManager(i, { purpose: e.target.value })}
-                  placeholder="Purpose"
-                />
-                <input
-                  className="mono"
-                  value={scopeText[i] ?? m.scope.join(', ')}
-                  onChange={(e) => {
-                    const text = e.target.value
-                    setScopeText((t) => ({ ...t, [i]: text }))
-                    setManager(i, {
-                      scope: text
-                        .split(',')
-                        .map((x) => x.trim())
-                        .filter(Boolean)
-                    })
-                  }}
-                  placeholder="Folders and files they own, comma separated"
-                />
-                <details>
-                  <summary className="muted">Instructions</summary>
-                  <textarea
-                    rows={4}
-                    value={m.instructions}
-                    onChange={(e) => setManager(i, { instructions: e.target.value })}
-                  />
-                </details>
-                <div className="import-staff">
-                  {m.staff.map((s, j) => (
-                    <span className="staff-chip" key={j} title={s.instructions}>
-                      <strong>{s.name}</strong> {s.role}
-                      {s.readOnly && <em> · read-only</em>}
-                      <button
-                        className="link"
-                        onClick={() => setManager(i, { staff: m.staff.filter((_, k) => k !== j) })}
-                        aria-label={`Remove ${s.name}`}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                  {m.staff.length < MAX_STAFF && (
-                    <button
-                      className="link"
-                      onClick={() =>
-                        setManager(i, {
-                          staff: [
-                            ...m.staff,
-                            {
-                              name: `Staff${m.staff.length + 1}`,
-                              role: 'Assistant',
-                              instructions: '',
-                              readOnly: false
-                            }
-                          ]
-                        })
-                      }
-                    >
-                      + staff
-                    </button>
-                  )}
-                </div>
-              </section>
-            ))}
+            <div className="project-card-sub">Drafted crew</div>
+            <ul className="project-card-team">
+              {proposal.managers.map((m, i) => (
+                <li key={i}>
+                  <strong>{m.name}</strong> · {m.role}{' '}
+                  <span className="muted">
+                    ({TEAMS.find((t) => t.id === m.team)?.name ?? m.team}
+                    {m.staff.length ? `, ${m.staff.length} staff` : ''})
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <SetupChoice value={path} onChange={setPath} />
 
             {crewSize > 0 && (
               <div className="radio-list import-mode">
@@ -300,9 +206,7 @@ export function ImportDialog({ activity, crewSize, onClose }: Props): React.JSX.
             disabled={step === 'creating' || !proposal.managers.length}
             onClick={() => void create()}
           >
-            {step === 'creating'
-              ? 'Hiring and setting up their folders…'
-              : `Hire ${proposal.managers.length} manager${proposal.managers.length === 1 ? '' : 's'}`}
+            {step === 'creating' ? 'Handing it over…' : 'Hand it to your CEO'}
           </button>
         )}
       </footer>

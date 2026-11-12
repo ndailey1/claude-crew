@@ -88,6 +88,8 @@ import {
   type HandoffEvent,
   type HandoffSpec,
   type HireSpec,
+  type PlannedManager,
+  type SetupPath,
   type HiringState,
   type OrphanItem,
   type PastConversation,
@@ -206,6 +208,9 @@ const SAVE_DELAY_MS = 1000
 const POLICY_KEYS = ['caps', 'rules', 'handoffs'] as const
 // What a manager may spend until the Owner sets its own limits in Config.
 const MANAGER_CAPS: BudgetCaps = { taskTurns: 40, taskUsd: 2, dayUsd: 10 }
+
+// A setup path from the window: anything else means the CEO asks which.
+const setupPath = (v: unknown): SetupPath | null => (v === 'session' || v === 'describe' ? v : null)
 
 const policyOf = (a: StoredAgent): AgentPolicy => ({
   caps: a.caps ?? (isCeo(a) ? EMPTY_CAPS : MANAGER_CAPS),
@@ -1524,20 +1529,57 @@ export class Crew {
     )
     this.host
       .create(name, [this.ceoAgent(), this.guideAgent()])
-      .beginProject({ name, dir, idea, git, stage: 'planning', plan: null })
+      .beginProject({ name, dir, idea, git, stage: 'planning', plan: null }, setupPath(input?.path))
   }
 
-  // A crew just made by newProject: the CEO plans the project with the Owner.
-  beginProject(project: ProjectState): void {
+  // Import: the folder analysis's proposal goes to the CEO as a draft, who sets the crew up with
+  // the Owner (in a new crew, or this one) and proposes it on the card like New project.
+  async importProject(
+    raw: OrgProposal,
+    repo: string,
+    mode: ImportMode,
+    path: SetupPath | null
+  ): Promise<void> {
+    const root = await repoRoot(repo)
+    if (!root) throw new Error('That folder is not inside a git repository')
+    if (mode === 'add' && this.runtime.project?.stage === 'planning')
+      throw new Error(
+        'Your CEO is still setting up a project in this crew. Hire that team first, or start a ' +
+          'new crew for this one.'
+      )
+    const draft = cleanProposal(raw)
+    const name = cleanName(draft.project) || basename(root)
+    const crew =
+      mode === 'new' ? this.host.create(name, [this.ceoAgent(), this.guideAgent()]) : this
+    crew.knowRepo(root)
+    crew.beginProject(
+      {
+        name,
+        dir: root,
+        idea: draft.summary,
+        git: true,
+        stage: 'planning',
+        plan: null,
+        imported: true
+      },
+      setupPath(path),
+      draft
+    )
+  }
+
+  // A crew just made by newProject (or given an import): the CEO sets it up with the Owner.
+  beginProject(project: ProjectState, path: SetupPath | null, draft?: OrgProposal): void {
     this.runtime = { ...this.runtime, project }
     this.saveRuntime()
     this.emit({ type: 'project', project })
     this.session(CEO_ID).enqueue({
-      prompt: planningPrompt(project),
+      prompt: planningPrompt(project, path, draft),
       effort: 'low',
       source: 'owner',
       request: randomUUID(),
-      display: `New project "${project.name}": ${project.idea}`
+      display: draft
+        ? `Set up a crew for "${project.name}"`
+        : `New project "${project.name}": ${project.idea}`
     })
   }
 
@@ -1546,7 +1588,11 @@ export class Crew {
     const p = this.runtime.project
     if (!p || p.stage !== 'planning')
       return 'Not shown: there is no new project being planned. Hand work out with delegate.'
-    const plan = cleanPlan(raw, [this.ceoAgent().name, this.guideAgent().name])
+    const plan = cleanPlan(
+      raw,
+      [...this.agents, this.guideAgent()].map((a) => a.name),
+      p.imported ? 10 : 5
+    )
     if (!plan.managers.length || !plan.summary)
       return 'Not shown: give a plan and at least one manager with a name.'
     this.runtime = { ...this.runtime, project: { ...p, plan } }
@@ -1565,8 +1611,9 @@ export class Crew {
     const p = this.runtime.project
     if (!p?.plan || p.stage !== 'planning') throw new Error('There is no proposed team to hire')
     if (!existsSync(p.dir)) throw new Error(`The project folder is gone: ${p.dir}`)
-    // Saved (and committed) first, so every worktree starts with PLAN.md in it.
-    await writePlan(p)
+    // Saved (and committed) first, so every worktree starts with PLAN.md in it. An imported
+    // repo is the Owner's own and is left as it is.
+    if (!p.imported) await writePlan(p)
     const root = p.git ? await repoRoot(p.dir) : null
     const added = await this.createManagers(p.plan.managers, { name: p.name, dir: p.dir, root })
     const project: ProjectState = { ...p, stage: 'hired' }
@@ -1587,7 +1634,7 @@ export class Crew {
   // is one (so nobody overwrites anybody), else in the shared folder. Used by hireTeam and
   // hireOne. The roster only changes once every worktree exists, so a failure leaves it as it was.
   private async createManagers(
-    specs: HireSpec[],
+    specs: (HireSpec & Partial<PlannedManager>)[],
     where: { name: string; dir: string | null; root: string | null },
     caps?: BudgetCaps
   ): Promise<StoredAgent[]> {
@@ -1603,6 +1650,19 @@ export class Crew {
       taken.add(id)
       const look = autoLook(id, worn)
       worn.push({ look })
+      // Limits the CEO set on the card, with the usual ones for the rest.
+      const own = m.caps && Object.keys(m.caps).length ? { ...MANAGER_CAPS, ...m.caps } : caps
+      const scope = m.scope?.length ? `You own these parts of the repo: ${m.scope.join(', ')}.` : ''
+      const intro = root
+        ? `You work on the project "${where.name}" (folder ${where.dir}) together with the rest of the ` +
+          `team. You have your own worktree on branch ${branchFor(id)}, so commit there and ` +
+          'nobody overwrites your work. Claim the files you change anyway, so others know ' +
+          'what you are on.'
+        : where.dir
+          ? `You work on the project "${where.name}" in its folder ${where.dir}, together with ` +
+            'the rest of the team, who work in the same folder. Claim the files you change so ' +
+            "nobody overwrites each other's work."
+          : ''
       return {
         ...SETTING_DEFAULTS,
         id,
@@ -1612,22 +1672,15 @@ export class Crew {
         accent: accent++,
         look,
         purpose: m.purpose,
-        instructions: root
-          ? `You work on the project "${where.name}" (folder ${where.dir}) together with the rest of the ` +
-            `team. You have your own worktree on branch ${branchFor(id)}, so commit there and ` +
-            'nobody overwrites your work. Claim the files you change anyway, so others know ' +
-            'what you are on.'
-          : where.dir
-            ? `You work on the project "${where.name}" in its folder ${where.dir}, together with ` +
-              'the rest of the team, who work in the same folder. Claim the files you change so ' +
-              "nobody overwrites each other's work."
-            : '',
+        instructions: [intro, scope, m.instructions].filter(Boolean).join(' '),
         repo: root,
         workdir: root
           ? worktreePath(this.worktreeRoot, root, id)
           : (where.dir ?? this.defaultWorkdir(id)),
-        staff: [],
-        ...(caps && { caps })
+        staff: cleanStaff((m.staff ?? []).map((st) => ({ ...st, key: '', model: null }))),
+        ...(m.personality && { personality: m.personality }),
+        ...(m.model && { model: m.model }),
+        ...(own && { caps: own })
       }
     })
     const made: string[] = []

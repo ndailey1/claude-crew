@@ -300,14 +300,23 @@ export const MANUAL: ManualSection[] = [
       'so on) to fill the form in. The CEO can also remove a manager, or a staff member, when ' +
       'you ask it to or when it suggests it: either way you are asked to confirm first, and ' +
       "it is never automatic (not even while you're away). " +
-      'Import is for a folder of code that already uses git: it reads the folder and suggests ' +
-      'a whole crew for it, which you can add to this crew or start as a new crew. + New ' +
-      'project (top bar, next to the crew name) starts from nothing: name your idea, and the ' +
-      'app makes an empty folder for it (in a Claude Crew Projects folder, unless you pick ' +
-      'another place) and a new crew of just the CEO and Guide. The CEO asks you a few ' +
-      'clickable questions, then shows a card with a plan and a team; click Hire this team, ' +
-      'or tell the CEO what to change. The plan is saved as PLAN.md in the folder and the CEO ' +
-      'hands out the first steps. Every crew keeps working at the same time; one is on ' +
+      'Import is for a folder of code that already uses git: it reads the folder without ' +
+      'changing it and drafts a crew, which you hand to your CEO, for this crew or a new one. ' +
+      '+ New project (top bar, next to the crew name) starts from nothing: name your idea, and ' +
+      'the app makes an empty folder for it (in a Claude Crew Projects folder, unless you pick ' +
+      'another place) and a new crew of just the CEO and Guide. Either way the CEO then sets ' +
+      'up the crew with you, one of two ways (pick it in the dialog, or the CEO asks in the ' +
+      'chat): a Planning session, where the CEO asks rounds of clickable questions about the ' +
+      'project and your end goal and then walks you through the crew (who does what, staff, ' +
+      "the model, spend limits, how they come across); pick That's enough, propose the crew " +
+      "to stop early. Or I'll describe it myself: write about the project in the message box " +
+      'in your own words, and the CEO picks all of that for you. Either way the CEO shows a ' +
+      "card with the plan and each manager's settings; click Hire this team, or tell the CEO " +
+      'what to change. Nobody is hired before you click it, and you can change any of it in ' +
+      'Config later. For a new project the plan is saved as PLAN.md in the folder, with the ' +
+      "CEO's project notes as its CLAUDE.md, and the CEO hands out the first steps; for an " +
+      'imported one the folder is left as it is, and the CEO suggests a first step for you to ' +
+      'OK. Every crew keeps working at the same time; one is on ' +
       'screen. The crew menu (the crew name at the top left) lists them with who is working ' +
       'and how many requests wait for you (a number next to the crew name counts the ones ' +
       'waiting in other crews). Switch to any crew at any time, or rename it; a crew can be ' +

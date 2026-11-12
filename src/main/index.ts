@@ -30,6 +30,7 @@ import type {
   CrewEvent,
   NewAgentInput,
   NewProjectInput,
+  SetupPath,
   OfficeLayout,
   PermissionDecision,
   RuleSuggestion,
@@ -356,7 +357,10 @@ function registerIpc(): void {
   handle('schedule:run', (_, id: string) => crew().runScheduleNow(String(id)))
   handle('crew:capabilities', (_, id: string) => crew().capabilities(String(id)))
   handle('crew:git', (_, id: string) => crew().gitStatus(id))
-  handle('crew:analyze', (_, repo: string) => crew().analyze(repo))
+  // The crew that read the folder is the one its import goes to, even if another crew is on
+  // screen by the time the Owner hands it over.
+  let importing: Crew | null = null
+  handle('crew:analyze', (_, repo: string) => (importing = crew()).analyze(repo))
   handle('crew:cancelAnalysis', () => crew().cancelAnalysis())
   handle('crew:import', (_, proposal: OrgProposal, repo: string, mode: ImportMode) =>
     crew().importOrg(proposal, repo, mode === 'new' ? 'new' : 'add')
@@ -366,6 +370,11 @@ function registerIpc(): void {
   handle('crews:remove', (_, id: string) => fleet.remove(String(id)))
   handle('project:new', (_, input: NewProjectInput) => crew().newProject(input))
   handle('project:hire', () => crew().hireTeam())
+  handle(
+    'project:import',
+    (_, proposal: OrgProposal, repo: string, mode: ImportMode, path: SetupPath | null) =>
+      (importing ?? crew()).importProject(proposal, repo, mode === 'new' ? 'new' : 'add', path)
+  )
   handle('hiring:set', (_, patch: { enabled?: boolean; cap?: number }) => crew().setHiring(patch))
   handle('hiring:remove', (_, hireId: string) => crew().removeHire(String(hireId)))
   handle('project:defaultParent', () => defaultParent())

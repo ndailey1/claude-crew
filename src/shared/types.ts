@@ -279,9 +279,19 @@ export interface OrgProposal {
 // A project started from scratch (New project): its folder, the Owner's idea, and the plan and
 // team the CEO proposes while planning it with the Owner. 'planning' until the Owner hires the
 // proposed team, 'hired' after.
+// A proposed manager with the settings the CEO chose for them. caps holds only the limits the
+// CEO set; the usual manager limits fill in the rest.
+export interface PlannedManager extends ProposedManager {
+  personality: Personality
+  model: string | null
+  caps: { taskUsd?: number; dayUsd?: number }
+}
+
 export interface ProjectPlan {
   summary: string
-  managers: { name: string; team: TeamId; role: string; purpose: string }[]
+  managers: PlannedManager[]
+  // The project notes (CLAUDE.md) the team gets; New project only.
+  notes: string
 }
 
 export interface ProjectState {
@@ -291,13 +301,20 @@ export interface ProjectState {
   git: boolean
   stage: 'planning' | 'hired'
   plan: ProjectPlan | null
+  // Set up with Import: an existing repo, which the app doesn't write PLAN.md or CLAUDE.md in.
+  imported?: boolean
 }
+
+// How the CEO sets up a new crew: a planning session of detailed questions, or from the
+// Owner's own description. null: the CEO asks which.
+export type SetupPath = 'session' | 'describe'
 
 export interface NewProjectInput {
   name: string
   idea: string
   // The folder the project's own folder is made in.
   parent: string
+  path?: SetupPath | null
 }
 
 // 'new' starts another crew for the project and puts it on screen; the current one keeps working.
