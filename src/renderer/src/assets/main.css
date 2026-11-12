@@ -3527,7 +3527,7 @@ textarea:focus {
   white-space: nowrap;
 }
 
-/* Files attached from the composer: a drop target, chips, and the + and mic buttons. */
+/* Files attached from the composer: a drop target, chips, and the + button. */
 .composer.dropping {
   outline: 2px dashed var(--border);
   outline-offset: -4px;
