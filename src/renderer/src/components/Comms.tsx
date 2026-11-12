@@ -908,15 +908,6 @@ export function Comms({
                   e.target.value = ''
                 }}
               />
-              <button
-                type="button"
-                className="mic"
-                title="Dictate: with the cursor in the box, press the microphone key on your keyboard (or Edit › Start Dictation). The words land here."
-                aria-label="Dictate"
-                onClick={() => textBox.current?.focus()}
-              >
-                🎤
-              </button>
             </div>
           )}
           {!guide && choices.length > 0 && (
