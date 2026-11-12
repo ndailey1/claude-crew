@@ -337,7 +337,7 @@ export class Board {
           plan: z
             .string()
             .describe(
-              'The plan in plain words for a beginner: what will be made, the main parts, and the first steps, as short lines'
+              'The plan in plain words for a beginner: what will be made, the main parts, and the first steps, in three to five short lines'
             ),
           managers: z
             .array(

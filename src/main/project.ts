@@ -199,8 +199,9 @@ export function planningPrompt(
       : path === 'describe'
         ? DESCRIBE
         : `${CHOOSE}\n${SESSION}\n${DESCRIBE}`,
-    'Then call propose_team with a short plan in plain words (what gets made, the main parts, ' +
-      `the first steps) and ${draft ? 'the managers' : 'one to five managers (a small project needs one or two)'}` +
+    'Then call propose_team with a short plan in plain words, three to five short lines ' +
+      '(what gets made, the main parts, the first steps) and ' +
+      `${draft ? 'the managers' : 'one to five managers (a small project needs one or two)'}` +
       ', each owning a clear part of the work, with the settings you chose: instructions, ' +
       `personality, model, staff, spend limits${draft ? ' and the repo paths they own' : ''}. ` +
       (draft

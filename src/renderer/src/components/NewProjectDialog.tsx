@@ -6,6 +6,7 @@ import {
   type ProjectState,
   type SetupPath
 } from '../../../shared/types'
+import { Clamp } from './Clamp'
 import { errorText as message } from './fmt'
 import { Modal } from './Modal'
 
@@ -22,12 +23,12 @@ export function SetupChoice({
     [
       'session',
       'Planning session',
-      'The CEO asks detailed questions about the project and your end goal, then walks you through setting up the crew.'
+      'The CEO asks about your goal, then helps you set up the crew.'
     ],
     [
       'describe',
       "I'll describe it myself",
-      'Write it in your own words in the chat, and the CEO sets up the crew from that.'
+      'Describe it in the chat; the CEO sets up the crew from that.'
     ],
     [null, 'Let the CEO ask', 'Choose in the chat when the CEO starts.']
   ]
@@ -95,8 +96,8 @@ export function NewProjectDialog({
         }}
       >
         <p>
-          Tell your CEO what you want to make. They set up a crew for it with you, then suggest a
-          plan and a team. Nobody starts work until you hire them.
+          Tell your CEO what to make. They&apos;ll suggest a plan and a team. Nobody starts until
+          you hire them.
         </p>
         <label>
           Project name
@@ -138,9 +139,8 @@ export function NewProjectDialog({
           </button>
         </div>
         <p className="hint">
-          This starts a new crew for the project. Your current crew
-          {crewSize ? ` of ${crewSize}` : ''} is saved: switch back to it any time from the crew
-          menu at the top left.
+          Your current crew{crewSize ? ` of ${crewSize}` : ''} is saved. Switch back from the crew
+          menu (top left).
         </p>
         {error && (
           <div className="import-error" role="alert">
@@ -188,7 +188,9 @@ export function ProjectPlanCard({ project }: { project: ProjectState }): React.J
           Open folder
         </button>
       </div>
-      <div className="project-card-plan">{plan.summary}</div>
+      <Clamp lines={4} className="project-card-plan">
+        {plan.summary}
+      </Clamp>
       <div className="project-card-sub">The team</div>
       <ul className="project-card-team">
         {plan.managers.map((m) => (

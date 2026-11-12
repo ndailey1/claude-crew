@@ -191,8 +191,8 @@ function ReviewTab({
       {info && info.files.length > 0 && (
         <p className="review-intro">
           {uncommitted.length
-            ? `This is what ${agentName} changed and hasn't saved yet. Keep it? Save a checkpoint to keep this version; you can always go back to it.`
-            : `Everything ${agentName} changed is saved in checkpoints. Catch up with ${base} brings in the latest ${base}; Publish for review shares the work with others.`}
+            ? `${agentName} changed this and hasn't saved it. Keep it? Save a checkpoint.`
+            : `All saved. Catch up pulls in the latest ${base}; Publish shares the work.`}
         </p>
       )}
       {busy && (
@@ -266,8 +266,7 @@ function ReviewTab({
               Publish
             </button>
             <span className="hint">
-              The checkpoints must be uploaded to the shared copy online first (in git terms: the
-              branch is pushed). Claude Crew never does that by itself; click Run below to do it.
+              Upload the checkpoints first: click Run below. Claude Crew never uploads by itself.
             </span>
           </div>
           {info && (
@@ -380,9 +379,7 @@ function CleanupTab({ onChange }: { onChange?: () => void }): React.JSX.Element 
   return (
     <div className="review-body">
       <p className="hint">
-        Working copies and crew/… branches that no teammate uses any more (in git terms: crew
-        worktrees and branches). Copies with changes not saved in a checkpoint are never removed;
-        branches only once everything in them is in the main copy.
+        Copies no teammate uses any more. Anything with unsaved changes is never removed.
       </p>
       {out && <Output out={out} />}
       {items === null && <p className="hint">Looking…</p>}

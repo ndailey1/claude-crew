@@ -105,9 +105,8 @@ function Caps({
         </span>
       )}
       <p className="hint">
-        A task that hits a limit stops with a note in the chat. When the day&apos;s spending limit
-        is reached, waiting tasks pause until tomorrow or until you raise it. Spending is an
-        estimate of what the work would cost by the hour; it&apos;s covered by your plan.
+        A task stops at its limit. At the daily limit, tasks wait until tomorrow. Costs are
+        estimates; your plan covers them.
       </p>
     </div>
   )
@@ -193,9 +192,8 @@ function Handoffs({
       </div>
       {error && <div className="composer-error">{error}</div>}
       <p className="hint">
-        When {agentName} finishes a task, its final summary is queued as a task for the other
-        teammate. A chain of hand-offs stops after 3 steps, so teammates can&apos;t loop. You can
-        also pick a one-off hand-off when sending a task.
+        When {agentName} finishes, the summary goes to this teammate as their next task. Chains stop
+        after 3 steps.
       </p>
     </div>
   )

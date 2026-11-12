@@ -3,6 +3,7 @@ import remarkGfm from 'remark-gfm'
 import type { Briefing } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
+import { Clamp } from './Clamp'
 
 interface Props {
   briefing: Briefing | null
@@ -99,9 +100,9 @@ export function BriefingPanel({ briefing, palette, tabs, auto }: Props): React.J
               <span className="briefing-status">{STATUS[u.status]}</span>
             </div>
             {u.text && (
-              <div className="prose">
+              <Clamp lines={3} className="prose">
                 <Markdown remarkPlugins={[remarkGfm]}>{u.text}</Markdown>
-              </div>
+              </Clamp>
             )}
           </div>
         ))}

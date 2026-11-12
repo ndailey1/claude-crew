@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { TEAMS, type ImportMode, type OrgProposal, type SetupPath } from '../../../shared/types'
+import { Clamp } from './Clamp'
 import { errorText as message } from './fmt'
 import { Modal } from './Modal'
 import { SetupChoice } from './NewProjectDialog'
@@ -105,10 +106,8 @@ export function ImportDialog({
         {step === 'pick' && (
           <>
             <p>
-              Pick a folder with code that already uses git (most projects do). Claude reads it
-              without changing anything and drafts a crew: departments, managers who each own part
-              of the code, and their staff. Your CEO then sets the crew up with you, and nobody is
-              hired until you say so.
+              Pick a code folder that uses git. Claude reads it (changes nothing) and suggests a
+              crew. Nobody is hired until you say so.
             </p>
             <div className="row-actions">
               <button onClick={() => void pick()}>
@@ -116,10 +115,7 @@ export function ImportDialog({
               </button>
               {repo && <span className="mono">{repo}</span>}
             </div>
-            <p className="hint">
-              Claude reads the folder once. Each manager then gets a working copy of it (in git
-              terms: a worktree on a crew/… branch), so they can&apos;t overwrite each other.
-            </p>
+            <p className="hint">Each manager gets their own copy, so nobody overwrites anyone.</p>
           </>
         )}
 
@@ -141,7 +137,9 @@ export function ImportDialog({
                 value={proposal.project}
                 onChange={(e) => setProposal({ ...proposal, project: e.target.value })}
               />
-              <p className="muted">{proposal.summary}</p>
+              <Clamp lines={2} className="muted">
+                {proposal.summary}
+              </Clamp>
             </div>
 
             <div className="project-card-sub">Drafted crew</div>

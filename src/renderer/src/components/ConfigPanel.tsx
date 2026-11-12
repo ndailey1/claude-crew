@@ -748,10 +748,8 @@ export function ConfigPanel({
                 </button>
               </div>
               <p className="hint">
-                Connected to a code folder, the teammate gets a working copy of it (in git terms: a
-                worktree on the crew/{id} branch), so several managers can share one project without
-                overwriting each other. Any other folder applies right away and disconnects them
-                from the code folder.
+                With a code folder, each teammate gets their own copy, so nobody overwrites anyone.
+                Picking any other folder disconnects them.
               </p>
               <div className="config-label">Unused working copies</div>
               <button

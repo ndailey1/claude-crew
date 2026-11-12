@@ -15,7 +15,7 @@ Then propose an organisation:
 - Give managers 0 to 4 subordinates for focused, repeatable work in their area (e.g. a test writer, a code reviewer, a docs writer). Mark subordinates read-only when they only need to read.
 - Size the org to the project: a small repo needs a small crew.
 
-Also give the project a short name and a 2-3 sentence summary of what it is.`
+Also give the project a short name and a one-sentence summary of what it is, under 20 words, written for a person rather than as a technical overview (no file paths or tech stack).`
 
 const SCHEMA = {
   type: 'object',
@@ -79,7 +79,7 @@ export function cleanProposal(raw: unknown, taken: string[] = []): OrgProposal {
   }
   return {
     project: str(p.project, 80) || 'Project',
-    summary: str(p.summary, 600),
+    summary: str(p.summary, 200),
     managers: managers.map((m: Record<string, unknown>, i) => {
       const team = TEAMS.some((t) => t.id === m.team) ? (m.team as TeamId) : 'engineering'
       const staffNames = new Set<string>()

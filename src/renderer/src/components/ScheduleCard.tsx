@@ -170,9 +170,8 @@ export function ScheduleCard({ agentId, name, schedules, paused }: Props): React
       </div>
       {error && <div className="composer-error">{error}</div>}
       <p className="hint">
-        Sent as if you had typed it, so anything risky still asks you (or follows your approval
-        rules while you are Away). A run missed while the app was closed is sent once when it opens;
-        a paused queue keeps it waiting.
+        Sent as if you typed it, so risky steps still ask you. A run missed while the app was closed
+        is sent once it opens.
       </p>
     </>
   )

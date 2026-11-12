@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AwayItem, AwayState } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
+import { Clamp } from './Clamp'
 import { describe, inputOf } from './describe'
 import { clock, errorText } from './fmt'
 import { useEscape } from './useEscape'
@@ -108,11 +109,14 @@ export function AwayDigest({
             <div className="ceo-note digest-headline">
               <Avatar accent={0} look="ceo" palette={palette} size={28} />
               <span>
-                <strong>CEO:</strong>{' '}
                 {digest.headline === undefined ? (
-                  <span className="hint">Writing you a summary…</span>
+                  <>
+                    <strong>CEO:</strong> <span className="hint">Writing you a summary…</span>
+                  </>
                 ) : (
-                  digest.headline
+                  <Clamp lines={3}>
+                    <strong>CEO:</strong> {digest.headline}
+                  </Clamp>
                 )}
               </span>
             </div>

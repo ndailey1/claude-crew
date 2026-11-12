@@ -552,10 +552,7 @@ export function Comms({
         ) : ceo ? (
           // The explanation is for the first visit; once there is a conversation it only repeats.
           log.length === 0 && (
-            <span className="hint">
-              Ask for anything here. The CEO hands the work to the right teammates and reports back;
-              anything risky still comes to you for approval.
-            </span>
+            <span className="hint">Ask for anything. Risky steps still come to you first.</span>
           )
         ) : (
           <button
@@ -726,7 +723,7 @@ export function Comms({
         onTodo={guide ? undefined : onTodo}
         empty={
           ceo
-            ? "Tell your CEO what you need below. They'll hand it to the right teammates and report back here. Lost? Ask Guide (the ? at the top right)."
+            ? 'Tell your CEO what you need below. Stuck? Click ? at the top right.'
             : guide
               ? 'Ask me anything about the app below, or pick a question to start.'
               : undefined
