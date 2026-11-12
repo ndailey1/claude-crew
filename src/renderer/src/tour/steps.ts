@@ -535,7 +535,7 @@ export const STEPS: Step[] = [
       'for a fresh idea, or Import for code you already have.\n' +
       'Either way I set the crew up with you: a planning session of questions you click, or ' +
       'your own description. Nobody is hired until you click Hire this team.\n' +
-      'The « button folds this list into a strip of faces; » brings it back.',
+      '« Collapse at the bottom of this list folds it into a strip of faces; » brings it back.',
     // (Campus shares the button style; only it has aria-pressed.)
     target: () => [
       '.crew-panel .head-actions',

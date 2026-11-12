@@ -38,7 +38,7 @@ export const MANUAL: ManualSection[] = [
       'needs you), the Away switch, the Your plan meter, the Settings button (sliders icon) and ' +
       'the ? Help button that opens Guide. Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
-      'are at its top, with a « button that collapses the list to a narrow strip of faces ' +
+      'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
       '(each with a status dot, and a "!" on anyone who needs you; click a face to select ' +
       'them, » brings the full list back). Middle: the office map. Right column: four tabs, Comms, Config, Briefing ' +
       'and Board, showing whoever is selected in the crew list.'

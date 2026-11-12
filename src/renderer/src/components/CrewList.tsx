@@ -180,16 +180,6 @@ export function CrewList({
     <aside className={`panel crew-panel ${narrow ? 'narrow' : ''}`}>
       <header className="panel-head">
         <span>Crew</span>
-        <button
-          type="button"
-          className="ghost crew-narrow"
-          onClick={toggleNarrow}
-          aria-expanded={!narrow}
-          aria-label={narrow ? 'Expand the crew bar' : 'Collapse the crew bar'}
-          title={narrow ? 'Expand the crew bar' : 'Collapse the crew bar to a strip of faces'}
-        >
-          {narrow ? '»' : '«'}
-        </button>
         <span className="head-actions">
           <button className="ghost" onClick={onImport} title="Build a crew from a folder of code">
             Import
@@ -265,6 +255,16 @@ export function CrewList({
           )
         })}
       </div>
+      <button
+        type="button"
+        className="ghost crew-narrow"
+        onClick={toggleNarrow}
+        aria-expanded={!narrow}
+        aria-label={narrow ? 'Expand the crew bar' : 'Collapse the crew bar'}
+        title={narrow ? 'Expand the crew bar' : 'Collapse the crew bar to a strip of faces'}
+      >
+        {narrow ? '»' : '« Collapse'}
+      </button>
       <footer className="panel-foot crew-foot">
         <span>
           <span className={`dot ${working ? 'on' : ''}`} /> {working} working

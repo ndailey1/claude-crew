@@ -3157,33 +3157,24 @@ textarea:focus {
 
 /* Roster: the whole bar collapsed to a strip of faces, each with its status dot (and the "!"
    of anyone who needs you) */
-/* One more button than the head had: keep it all on one line at the bar's narrowest. */
-.crew-panel .panel-head {
-  gap: 4px;
-  padding: 8px;
-  white-space: nowrap;
-}
-.crew-narrow {
-  margin-left: auto;
-  padding: 1px 6px;
+/* The collapse button: full width at the bottom of the bar, easy to find and to hit. */
+button.ghost.crew-narrow {
+  width: 100%;
+  padding: 10px 8px;
+  border-radius: 0;
+  border-top-color: var(--border);
+  font: 600 14px/1.3 var(--ui);
 }
 .layout:has(> .crew-panel.narrow) {
   --crew-w: 54px;
 }
-.crew-panel.narrow .panel-head {
-  justify-content: center;
-  padding: 8px 0;
-}
-.crew-panel.narrow .panel-head > span,
+.crew-panel.narrow .panel-head,
 .crew-panel.narrow .crew-meta,
 .crew-panel.narrow .crew-level,
 .crew-panel.narrow .crew-steps,
 .crew-panel.narrow .crew-queued,
 .crew-panel.narrow .crew-foot {
   display: none;
-}
-.crew-panel.narrow .crew-narrow {
-  margin: 0;
 }
 .crew-panel.narrow .crew-row,
 .crew-panel.narrow .crew-row.sub,
