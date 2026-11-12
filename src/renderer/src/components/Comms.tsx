@@ -958,6 +958,7 @@ export function Comms({
                 type="button"
                 className="danger"
                 onClick={() => void attempt(() => window.api.stop(agent.id))}
+                title="Stops the current task; anything queued waits until you resume or clear it."
               >
                 Stop
               </button>

@@ -156,6 +156,8 @@ export interface TaskOutcome {
   text: string
   // The task's usage, when it ended with a result.
   usage?: Usage
+  // Stopped by hand (Stop, Send now, the CEO's stop_work) rather than finished or failed.
+  stopped?: boolean
 }
 
 // What the session needs from the crew around it.
@@ -168,8 +170,7 @@ export interface SessionHooks {
   planReady(): Promise<void>
   // Something worth persisting changed.
   changed(): void
-  // `dropped`: tasks still queued behind the one that ended, thrown away with it (Stop).
-  taskEnded(task: QueuedTask, outcome: TaskOutcome, dropped: QueuedTask[]): void
+  taskEnded(task: QueuedTask, outcome: TaskOutcome): void
   // Queued tasks thrown away without running (the queue was cleared, the session reset or
   // the agent removed).
   dropped(tasks: QueuedTask[], why: string): void
@@ -192,6 +193,7 @@ export interface SessionHooks {
 }
 
 export const PAUSED_RESTART = 'Paused after the app restarted'
+const PAUSED_STOP = 'Stopped'
 
 // The conversation a task continues, or undefined for a fresh one. A task that names its own
 // (one restarted after it began, or an Approve now) goes back to it; a Follow up continues the
@@ -805,17 +807,25 @@ export class AgentSession {
             : this.info.status === 'failed'
               ? 'Task failed'
               : this.info.activity
-        // Stop drops the queue too; the crew tells the CEO about delegated work in it. An
-        // interruption (see redirect) keeps it: the new instruction is at its front.
-        const dropped = aborted && !this.redirecting ? this.queue : []
-        if (dropped.length) this.queue = []
+        // Stop keeps the queue, on hold until the Owner resumes or clears it. An interruption
+        // (see redirect) lets it run on: the new instruction is at its front.
+        const hold = aborted && !this.redirecting && this.queue.length > 0
         this.redirecting = false
-        this.update({ running: false, activity: finished, queued: this.queue.length })
+        this.update({
+          running: false,
+          activity: finished,
+          queued: this.queue.length,
+          ...(hold && { paused: PAUSED_STOP })
+        })
         const outcome = this.outcome ?? {
           ok: false,
           text: aborted ? 'Stopped' : failure ? `Session error: ${failure}` : 'Session error'
         }
-        this.hooks?.taskEnded(task, { ...outcome, ok: outcome.ok && !aborted }, dropped)
+        this.hooks?.taskEnded(task, {
+          ...outcome,
+          ok: outcome.ok && !aborted,
+          ...(aborted && { stopped: true })
+        })
         this.hooks?.changed()
         this.next()
       }

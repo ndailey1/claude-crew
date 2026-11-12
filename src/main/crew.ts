@@ -492,6 +492,8 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
           : 'There is no project folder yet, so hand any change to a file to a manager. ') +
         'Anything bigger, anything with parts that can run side by side, and anything a ' +
         'manager is already on goes to the managers with delegate.',
+      'When the Owner asks you to stop a manager, or everyone, use stop_work: it ends what they ' +
+        'are doing at once, and what was queued for them waits for the Owner.',
       'Answer the Owner yourself when no work is needed: a greeting, thanks, small talk, or a ' +
         'question about the crew (who does what, who is busy, what something cost; look with ' +
         'list_crew or read_board). Never delegate those.',
@@ -625,7 +627,8 @@ export class Crew {
         proposeTeam: (plan) => this.proposeTeam(plan),
         requestHire: (from, spec, why) => this.requestHire(from, spec, why),
         hire: (from, d) => this.hire(from, d),
-        removeTeammate: (from, name, reason) => this.removeTeammate(from, name, reason)
+        removeTeammate: (from, name, reason) => this.removeTeammate(from, name, reason),
+        stopWork: (name) => this.stopWork(name)
       }
     )
     this.loadRuntime()
@@ -1053,7 +1056,8 @@ export class Crew {
   // Waiting items whose manager is free now start, one per manager at a time. Called when a
   // task ends and with the schedules' minute tick.
   startWaitingTodos(): void {
-    if (this.frozen) return
+    // A to-do goes to the CEO as an Owner's request, which would set a held queue going again.
+    if (this.frozen || this.sessions.get(CEO_ID)?.paused) return
     for (const todo of this.runtime.todos)
       if (todo.status === 'waiting' && this.freeFor(todo)) this.sendTodo(todo)
   }
@@ -1797,6 +1801,22 @@ export class Crew {
     return `Removed ${manager.name} from the crew (${reason}). Their folder stays; their to-do items are yours to route.`
   }
 
+  // stop_work: the CEO stops one manager's running task, or every manager's. Never its own:
+  // that is the turn answering the Owner.
+  private stopWork(name?: string): string {
+    const key = name?.trim().toLowerCase().replace(/^the /, '')
+    const stopped = this.managers().filter(
+      (a) => this.session(a.id).busy && (!key || a.name.toLowerCase() === key || a.id === key)
+    )
+    for (const a of stopped) this.session(a.id).stop()
+    if (!stopped.length)
+      return key ? `Nothing stopped: no manager named "${name}" is working.` : 'Nobody is working.'
+    return (
+      `Stopped ${stopped.map((a) => a.name).join(', ')}. Anything queued for them waits until ` +
+      'the Owner resumes or clears it in their Comms.'
+    )
+  }
+
   setHiring(patch: { enabled?: boolean; cap?: number }): void {
     const h = this.runtime.hiring
     if (patch.enabled !== undefined) h.enabled = !!patch.enabled
@@ -1908,16 +1928,10 @@ export class Crew {
 
   // ---- Hand-offs ----
 
-  private taskEnded(
-    id: string,
-    task: QueuedTask,
-    outcome: TaskOutcome,
-    dropped: QueuedTask[]
-  ): void {
+  private taskEnded(id: string, task: QueuedTask, outcome: TaskOutcome): void {
     const source = this.agents.find((a) => a.id === id)
     // Guide's answers are for the Owner alone: no hand-offs, away digest or CEO report.
     if (!source || isGuide(source)) return
-    this.unqueued(id, dropped)
     // The CEO finished with a to-do item without handing any of it out (it asked the Owner
     // something, say): the item is open again rather than under way for ever.
     if (isCeo(source)) {
@@ -1928,7 +1942,7 @@ export class Crew {
         this.patchTodo(todo.id, { status: 'open', request: undefined })
     }
     const handed = this.handOff(source, task, outcome)
-    this.reportToCeo(source, task, outcome, handed, dropped)
+    this.reportToCeo(source, task, outcome, handed)
     if (task.source === 'delegated') this.todoTaskEnded(task.request, outcome.ok)
     // Once this task is really over, anything waiting for a free team can start.
     setTimeout(() => this.startWaitingTodos(), TODO_START_DELAY_MS)
@@ -2034,43 +2048,43 @@ export class Crew {
   }
 
   // A delegated task's result (or that of a hand-off that followed one) goes back to the CEO,
-  // which is woken to tell the Owner, together with delegated work cancelled with it (Stop
-  // drops the queue). A task the Owner gave a manager directly is only noted, for the CEO's
-  // next turn.
+  // which is woken to tell the Owner. A task the Owner gave a manager directly is only noted,
+  // for the CEO's next turn, and so is one that was stopped by hand: whoever stopped it knows.
   private reportToCeo(
     source: StoredAgent,
     task: QueuedTask,
     outcome: TaskOutcome,
-    handed: string[],
-    dropped: QueuedTask[] = []
+    handed: string[]
   ): void {
     if (isCeo(source) || !this.sessions.has(CEO_ID)) return
     const summary = clip(outcome.text.replace(/\s+/g, ' ').trim() || '(no summary)', 3000)
-    const result = outcome.ok ? 'finished' : 'FAILED'
+    const result = outcome.stopped ? 'was stopped on' : outcome.ok ? 'finished' : 'FAILED'
     const passedOn = handed.length
       ? ` Their result was handed on to ${handed.join(' and ')} as a new task (a hand-off rule).`
       : ''
-    const cancelled = dropped.filter((t) => this.forCeo(t))
     if (this.forCeo(task)) {
       const what =
         task.source === 'delegated'
           ? 'the task you delegated'
           : 'the hand-off that followed a task you delegated'
+      if (outcome.stopped) {
+        this.board.deliver(
+          CEO_ID,
+          `${source.name} ${result} ${what}, before finishing it: "${clip(task.prompt, 300)}".`
+        )
+        return
+      }
       this.emit({ type: 'visit', from: source.id, to: CEO_ID, why: 'report' })
-      const also = cancelled.length
-        ? ` Cancelled with it, before starting: ${this.taskList(cancelled)}.`
-        : ''
       this.board.deliver(
         CEO_ID,
         `${source.name} ${result} ${what}: "${clip(task.prompt, 300)}". ` +
-          `Their summary: ${summary}${passedOn}${also}`,
+          `Their summary: ${summary}${passedOn}`,
         {
           prompt: REPORT_PROMPT,
           from: source.name,
           display:
             `${source.name} reported back${outcome.ok ? '' : ' (failed)'}: ` +
-            clip(firstLine(outcome.text, 200) || task.prompt, 200) +
-            (cancelled.length ? ` · ${cancelled.length} queued task(s) cancelled` : ''),
+            clip(firstLine(outcome.text, 200) || task.prompt, 200),
           request: task.request
         }
       )
@@ -2081,14 +2095,13 @@ export class Crew {
         CEO_ID,
         `${source.name} ${result} the Owner's direct request "${clip(task.prompt, 200)}": ${clip(summary, 400)}${passedOn}`
       )
-    if (cancelled.length) this.droppedTasks(source.id, cancelled, 'the agent was stopped')
   }
 
   private taskList(tasks: QueuedTask[]): string {
     return tasks.map((t) => `"${clip(firstLine(t.prompt, 160), 160)}"`).join('; ')
   }
 
-  // Tasks thrown out of a queue before they ran (Stop, Clear queue, Start fresh, Remove): a
+  // Tasks thrown out of a queue before they ran (Clear queue, Start fresh, Remove): a
   // to-do item one was for is open again, like one whose task failed, and what one was to tell
   // the agent (a manager's report to the CEO, say) waits as a note for its next turn.
   private unqueued(id: string, tasks: QueuedTask[]): void {
@@ -2098,7 +2111,7 @@ export class Crew {
     }
   }
 
-  // Delegated work thrown away from a queue without running (Stop, Clear queue, Reset,
+  // Delegated work thrown away from a queue without running (Clear queue, Reset,
   // Remove): the CEO is told, so it never reports it as in motion or done.
   private droppedTasks(id: string, tasks: QueuedTask[], why: string): void {
     this.unqueued(id, tasks)
@@ -2862,7 +2875,7 @@ export class Crew {
           planBlock: () => planBlock(),
           planReady: () => planReady(),
           changed: () => this.scheduleSave(),
-          taskEnded: (task, outcome, dropped) => this.taskEnded(id, task, outcome, dropped),
+          taskEnded: (task, outcome) => this.taskEnded(id, task, outcome),
           dropped: (tasks, why) => this.droppedTasks(id, tasks, why),
           denied: (toolName, summary, agentName, key, sessionId) =>
             this.addAwayItem({

@@ -248,7 +248,9 @@ if (process.env.LIVE === '1') {
   // A fresh start: the app above had its Send now call swapped for a recorder.
   await app.close()
   ;[app, page] = await launch()
-  await page.evaluate(() => window.api.updateAgent('researcher', { model: 'haiku' }))
+  await page.evaluate(() =>
+    window.api.updateAgent('researcher', { model: 'haiku', access: 'default' })
+  )
   const researcher = (): Promise<CrewSnapshot['agents'][number]> => agent('researcher')
   const dir = (await researcher()).agent.workdir
   const files = (): string[] => (existsSync(dir) ? readdirSync(dir) : [])

@@ -287,15 +287,17 @@ check('the CEO hands out the first steps', !!delegated)
 await page.waitForTimeout(3000)
 await page.screenshot({ path: join(shots, '3-hired.png') })
 
-// Stop everyone to keep the check cheap (a stop wakes the CEO to report it, so repeat until
-// all are idle), then switch back.
+// Stop everyone to keep the check cheap (Stop keeps a queue on hold, so clear it first, and
+// repeat until all are idle), then switch back.
 await waitFor(
   'everyone to stop',
   async () => {
     const s = await snap()
     for (const a of s.agents)
-      if (a.agent.running || a.agent.queued)
+      if (a.agent.running || a.agent.queued) {
+        await page.evaluate((id) => window.api.clearQueue(id), a.agent.id)
         await page.evaluate((id) => window.api.stop(id), a.agent.id)
+      }
     await page.waitForTimeout(1500)
     return (await snap()).agents.every((a) => !a.agent.running && !a.agent.queued)
   },

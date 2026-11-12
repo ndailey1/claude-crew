@@ -61,7 +61,7 @@ export function CrewSpend({ agents }: { agents: AgentSnapshot[] }): React.JSX.El
   )
 }
 
-// Shown in Comms while the queue is on hold (after a restart or a budget stop).
+// Shown in Comms while the queue is on hold (after a restart, a budget stop or Stop).
 export function QueueNotice({ agent }: { agent: AgentInfo }): React.JSX.Element | null {
   if (!agent.paused) return null
   return (

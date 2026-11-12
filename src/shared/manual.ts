@@ -361,11 +361,11 @@ export const MANUAL: ManualSection[] = [
       'moves a request to the front, Remove takes it out, and Edit takes one you typed back ' +
       'into the message box to change it. To change course without waiting, type the new ' +
       'instruction and click Send now: they stop what they are doing and take it up, and the ' +
-      'rest of the queue stays. Stop ends the current task and clears the queue; a report or ' +
-      'message that was waiting in it is not lost, they read it at the start of their next ' +
-      'task. If the app was closed while work was ' +
-      'waiting, a banner offers Resume all or Clear. A paused queue shows Resume and Clear in ' +
-      "that teammate's Comms."
+      'rest of the queue stays. Stop ends the current task and keeps the queue, on hold until ' +
+      'you click Resume or Clear, or send them something new; Stop all in the top bar does ' +
+      'that for everyone at once, and you can also ask the CEO to stop a manager. If the app ' +
+      'was closed while work was waiting, a banner offers Resume all or Clear. A paused queue ' +
+      "shows Resume and Clear in that teammate's Comms."
   },
   {
     title: 'Settings and the tour',

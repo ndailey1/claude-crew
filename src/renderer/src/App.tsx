@@ -495,6 +495,9 @@ function App(): React.JSX.Element {
   }
   // The tour walks through the office, so the campus waits until it is over.
   const onCampus = campus && !tour.running
+  // Stop all: every running task ends at once, with no model call (each queue is kept, on hold).
+  const working = crew.filter((a) => a.agent.running)
+  const stopAll = (): void => working.forEach((a) => void window.api.stop(a.agent.id))
   const commands: Command[] = [
     ...(askingRequest && yesOrNo(askingRequest)
       ? [
@@ -546,6 +549,7 @@ function App(): React.JSX.Element {
         label: `Stop ${a.agent.name}`,
         run: () => void window.api.stop(a.agent.id)
       })),
+    ...(working.length ? [{ label: 'Stop all', run: stopAll }] : []),
     { label: 'Open Comms', run: () => setTab('comms') },
     { label: 'Open Config', run: () => setTab('config') },
     { label: 'Open Briefing', run: () => setTab('briefing') },
@@ -632,6 +636,15 @@ function App(): React.JSX.Element {
             >
               <span className="approvals-count">{unseen.length}</span>
               {unseen.length === 1 ? 'work conflict' : 'work conflicts'}
+            </button>
+          )}
+          {working.length > 0 && (
+            <button
+              className="chip approvals-chip"
+              onClick={stopAll}
+              title="Stops everyone's current task; anything queued waits until you resume or clear it."
+            >
+              Stop all
             </button>
           )}
           <AwayToggle away={state.away} />
