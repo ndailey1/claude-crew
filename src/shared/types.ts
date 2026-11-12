@@ -806,7 +806,7 @@ export interface SavedPrompt {
   text: string
 }
 // The composer's own slash commands, which a saved prompt can't be named.
-export const RESERVED_SLASH = ['follow-up', 'stop', 'clear', 'review', 'save']
+export const RESERVED_SLASH = ['stop', 'clear', 'review', 'save']
 
 export interface PastConversation extends PastSummary {
   log: LogEntry[]

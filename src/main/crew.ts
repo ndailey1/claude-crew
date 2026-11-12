@@ -984,21 +984,7 @@ export class Crew {
       .slice(0, 6000)
     if (!details) throw new Error('Say what there is to do')
     const owner = this.managers().find((a) => a.id === agentId)
-    const brief = firstLine(details, TODO_SUMMARY)
-    const id = this.addTodo(brief, details, owner?.id ?? null, null, 'You')
-    // A long entry gets a proper one-line summary from the CEO, in place of its first words.
-    if (details.length > TODO_SUMMARY || details.includes('\n'))
-      void this.ceoSays(
-        'Sum this to-do item up in one plain line of at most 12 words, for a list. Reply with ' +
-          `that line only, no quotes.\n\n${clip(details, 3000)}`
-      )
-        .then((line) => {
-          const summary = firstLine(line ?? '', TODO_SUMMARY)
-          if (summary)
-            this.setTodos(this.runtime.todos.map((t) => (t.id === id ? { ...t, summary } : t)))
-        })
-        .catch(() => undefined)
-    return id
+    return this.addTodo(firstLine(details, TODO_SUMMARY), details, owner?.id ?? null, null, 'You')
   }
 
   private addTodo(
@@ -1380,7 +1366,8 @@ export class Crew {
     from?: string,
     // Plan first: nothing changes until the Owner approves the teammate's plan.
     plan?: boolean,
-    // The Owner's Follow up: continues the last conversation instead of starting a fresh one.
+    // Continues the last conversation with a manager. What the Owner types always does; a
+    // request sent for them (a schedule) starts a fresh one unless this says otherwise.
     followUp = false
   ): Promise<number> {
     if (!prompt.trim()) throw new Error('Empty request')
@@ -1427,7 +1414,7 @@ export class Crew {
       from,
       handoff: spec,
       plan: !!plan,
-      ...(followUp && { followUp: true })
+      ...((followUp || !from) && { followUp: true })
     })
     if (this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -1887,7 +1874,7 @@ export class Crew {
       // The model and effort picked in the composer, as for a request sent the usual way.
       ...(model && { model }),
       ...(effort && { effort }),
-      ...(isCeo(agent) && { request: randomUUID() })
+      ...(isCeo(agent) ? { request: randomUUID() } : { followUp: true })
     })
     if (!isCeo(agent) && this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -2794,8 +2781,8 @@ export class Crew {
       extraDirs: isCeo(a) ? this.projectDirs() : (a.extraDirs ?? []),
       workdir: a.workdir,
       model: a.model,
-      // A fresh conversation per task (Follow up continues the last); the CEO keeps one per
-      // day; Guide keeps its own going.
+      // A fresh conversation per task (what the Owner types continues the last); the CEO keeps
+      // one per day; Guide keeps its own going.
       conversation: isCeo(a) ? 'day' : isGuide(a) ? undefined : 'task',
       access: isCeo(a) ? 'auto' : a.access,
       // Switched-off connectors and skills are deny rules like any blocked tool: a call to
