@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { PermissionRequest } from '../../../shared/types'
 import { questionsOf, type Question } from './questions'
 import type { Palette } from '../world/palette'
@@ -32,7 +32,16 @@ export function QuestionPanel({
     const typed = other[q.question]?.trim()
     return [...(picked[q.question] ?? []), ...(typed ? [typed] : [])].join(', ')
   }
-  const complete = questions.length > 0 && questions.every((q) => answerFor(q))
+  const card = useRef<HTMLDivElement>(null)
+  // The card scrolls inside itself, so later questions can sit out of sight under the pinned
+  // buttons. Until every one is answered the button leads to the next open one instead of
+  // sitting there disabled with no reason given.
+  const open = questions.findIndex((q) => !answerFor(q))
+  const complete = questions.length > 0 && open < 0
+  const showOpen = (): void =>
+    card.current
+      ?.querySelectorAll('.question-block')
+      [open]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   const send = (): void =>
     onAnswer(Object.fromEntries(questions.map((q) => [q.question, answerFor(q)])))
   const choose = (q: Question, label: string): void => {
@@ -48,7 +57,7 @@ export function QuestionPanel({
     })
   }
   return (
-    <div className="approval question" role="alertdialog" aria-label="Question for you">
+    <div ref={card} className="approval question" role="alertdialog" aria-label="Question for you">
       {framing && palette && (
         <div className="ceo-note">
           <Avatar accent={0} look="ceo" palette={palette} size={22} />
@@ -101,9 +110,15 @@ export function QuestionPanel({
         </div>
       ))}
       <div className="approval-actions">
-        <button className="primary" onClick={send} disabled={!complete}>
-          {single ? 'Send answer' : 'Send answers'}
-        </button>
+        {single || complete ? (
+          <button className="primary" onClick={send} disabled={!complete}>
+            {single ? 'Send answer' : 'Send answers'}
+          </button>
+        ) : (
+          <button className="primary" onClick={showOpen} disabled={!questions.length}>
+            Question {open + 1} of {questions.length} still needs an answer
+          </button>
+        )}
         <button onClick={onSkip} title="They'll pick the most sensible option themselves">
           Skip
         </button>

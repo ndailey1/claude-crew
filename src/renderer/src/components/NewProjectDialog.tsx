@@ -172,22 +172,11 @@ function settings(m: PlannedManager): string {
     .join(' · ')
 }
 
-// The CEO's proposed plan and team for a new project, above the CEO's chat until the Owner
-// hires them (or asks for changes in the chat, and a new proposal replaces this one).
-export function ProjectPlanCard({ project }: { project: ProjectState }): React.JSX.Element | null {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  if (project.stage !== 'planning' || !project.plan) return null
-  const { plan } = project
+// The plan card's foldable part: the summary, each proposed manager and the project notes.
+function PlanBody({ plan }: { plan: NonNullable<ProjectState['plan']> }): React.JSX.Element {
   const team = (id: string): string => TEAMS.find((t) => t.id === id)?.name ?? id
   return (
-    <section className="project-card" aria-label="The CEO's plan">
-      <div className="project-card-head">
-        <strong>Plan for {project.name}</strong>
-        <button className="link" onClick={() => void window.api.project.reveal()}>
-          Open folder
-        </button>
-      </div>
+    <>
       <Clamp lines={4} className="project-card-plan">
         {plan.summary}
       </Clamp>
@@ -224,6 +213,33 @@ export function ProjectPlanCard({ project }: { project: ProjectState }): React.J
           <div className="project-card-plan">{plan.notes}</div>
         </details>
       )}
+    </>
+  )
+}
+
+// The CEO's proposed plan and team for a new project, above the CEO's chat until the Owner
+// hires them (or asks for changes in the chat, and a new proposal replaces this one).
+export function ProjectPlanCard({ project }: { project: ProjectState }): React.JSX.Element | null {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Folded, the card is just its title and the Hire button, so the chat under it has room.
+  const [folded, setFolded] = useState(false)
+  if (project.stage !== 'planning' || !project.plan) return null
+  const { plan } = project
+  return (
+    <section className="project-card" aria-label="The CEO's plan">
+      <div className="project-card-head">
+        <strong>Plan for {project.name}</strong>
+        <span className="project-card-links">
+          <button className="link" onClick={() => void window.api.project.reveal()}>
+            Open folder
+          </button>
+          <button className="link" aria-expanded={!folded} onClick={() => setFolded((f) => !f)}>
+            {folded ? 'Show plan' : 'Hide plan'}
+          </button>
+        </span>
+      </div>
+      {!folded && <PlanBody plan={plan} />}
       {error && (
         <div className="import-error" role="alert">
           {error}
