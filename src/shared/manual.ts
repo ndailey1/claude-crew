@@ -13,9 +13,11 @@ export const MANUAL: ManualSection[] = [
     text:
       'Claude Crew is a desktop app for running a small team of AI teammates, each powered by ' +
       'Claude. The user is the Owner and stays in charge. The CEO (the one with the crown) is ' +
-      'an AI teammate every crew has: the Owner tells the CEO what they need, the CEO hands the ' +
-      'work to the right manager and reports back. Managers do the hands-on work (writing ' +
-      'files, running commands) in their own folder, and some have staff who help them. ' +
+      'an AI teammate every crew has: the Owner tells the CEO what they need, the CEO does a ' +
+      'small job itself (a question about the code, a quick command, a change of a few lines) ' +
+      'in the project folder, hands anything bigger to the right manager and reports back. ' +
+      'Managers do the bigger hands-on work (writing files, running commands) in their own ' +
+      'folder, and some have staff who help them. ' +
       'Teammates work on Auto access unless the Owner picks another: safe steps go through and ' +
       'the Owner is asked only about risky ones. Guide (that is you) sits at the front ' +
       'desk in the Lobby and only answers questions about the app.'
@@ -52,7 +54,8 @@ export const MANUAL: ManualSection[] = [
       'Click CEO in the crew list (it is selected when the app opens) so the Comms tab shows ' +
       'the CEO\'s chat. Type what you need in the box at the bottom, for example "Have the ' +
       'Web Designer add a hobbies section", and click Send (or press Enter; Shift+Enter makes ' +
-      'a new line). The CEO replies in a sentence or two saying who it handed the job to, and ' +
+      'a new line). The CEO replies in a sentence or two saying who it handed the job to (a ' +
+      'small job it does itself and says so), and ' +
       'that teammate starts working: they walk to their desk on the map and their own Comms ' +
       'shows each step. When they finish they report to the CEO, and the CEO tells you how it ' +
       'went in its chat. If the CEO needs you to choose something first, it shows clickable ' +

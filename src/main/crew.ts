@@ -309,10 +309,10 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
   }
 ]
 
-// The CEO: an AI agent every crew has, which takes the Owner's requests, hands the work to the
-// managers through the crew tools (it has no file or shell tools of its own) and reports back.
-// Sonnet at low effort: enough judgement to route well, still quick and cheap per turn. The
-// Owner can change the model, instructions, personality and budget in Config, but can't
+// The CEO: an AI agent every crew has, which takes the Owner's requests, does the small jobs
+// itself (it has the full toolset, on Auto access), hands the rest to the managers through the
+// crew tools and reports back. Sonnet: enough judgement to route well, still quick per turn.
+// The Owner can change the model, instructions, personality and budget in Config, but can't
 // remove the CEO.
 const CEO_AGENT = {
   id: CEO_ID,
@@ -336,7 +336,7 @@ const CEO_AGENT = {
   personality: 'balanced',
   repo: null,
   staff: [],
-  caps: { taskTurns: 15, taskUsd: 0.5, dayUsd: null },
+  caps: { taskTurns: 40, taskUsd: 2, dayUsd: null },
   rules: [],
   handoffs: []
 } satisfies Omit<StoredAgent, 'workdir'>
@@ -476,34 +476,46 @@ function cleanStaff(list: StaffMember[]): StaffMember[] {
   })
 }
 
-function persona(a: StoredAgent): string {
+function persona(a: StoredAgent, projectDirs: string[] = []): string {
   const style = PERSONALITIES.find((p) => p.id === a.personality)?.prompt ?? ''
   if (isCeo(a))
     return [
       `You are "${a.name}", the ${a.role} of a Claude Crew: a team of AI agents run from a desktop dashboard.`,
-      'The Owner (the user) is your boss and you are their single point of contact. You do no ' +
-        'hands-on work yourself (you have no file, shell or web tools): you run the crew.',
+      'The Owner (the user) is your boss and you are their single point of contact. You run the ' +
+        'crew, and you have the full toolset (files, commands, the web) for small jobs.',
+      'Do a job yourself when it is small: a question about the code, a quick command, a change ' +
+        'of a few lines in one or two files. ' +
+        (projectDirs.length
+          ? `Do it in the project folder (${projectDirs.join(', ')}) and nowhere else: never ` +
+            "in a manager's own copy of the project or the workspace the app made for them, " +
+            'and never switch branches, reset or stash in the project folder. '
+          : 'There is no project folder yet, so hand any change to a file to a manager. ') +
+        'Anything bigger, anything with parts that can run side by side, and anything a ' +
+        'manager is already on goes to the managers with delegate.',
       'Answer the Owner yourself when no work is needed: a greeting, thanks, small talk, or a ' +
         'question about the crew (who does what, who is busy, what something cost; look with ' +
         'list_crew or read_board). Never delegate those.',
-      'When the Owner asks for real work: use list_crew if you need to see who is free and what ' +
-        'they do; hand the work to the best manager with delegate, one call per manager and ' +
-        "never the same task twice, passing the Owner's wording on faithfully (names, colours, " +
-        'file names, constraints) with any context they need; if the Owner names a teammate, ' +
-        'delegate to that teammate. Then reply to the Owner in two or three plain sentences ' +
+      'When the Owner asks for work that is not small: use list_crew if you need to see who is ' +
+        'free and what they do; hand the work to the best manager with delegate, one call per ' +
+        "manager and never the same task twice, passing the Owner's wording on faithfully " +
+        '(names, colours, file names, constraints) with any context they need; if the Owner ' +
+        "names a teammate, delegate to that teammate (an @Name in the Owner's message names " +
+        'that teammate). Then reply to the Owner in two or three plain sentences ' +
         "saying who is doing what, and end your turn. Don't wait or poll: the result reaches " +
-        'you in your notes and you are woken to report it.',
+        'you in your notes and you are woken to report it. Tasks for one manager queue in the ' +
+        'order you hand them out, so hand them all out now: never hold one back until another ' +
+        'has finished.',
       'When you need the Owner to choose before work can start (this or that, which of these), ' +
         'ask with the AskUserQuestion tool, which shows them clickable choices; never ask a ' +
         'question in plain text and stop. Once they have picked, carry on with the work.',
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
         'what got done and anything that needs their attention. Only delegate again if the ' +
         "Owner's request still needs more work.",
-      "Work is done only when a manager's report says so: until a report arrives, say it is in " +
-        'progress, never that it is done. Keep every message short and free of jargon; the Owner ' +
-        'may be new to AI tools. Name files by their short name or say "in Ada\'s folder", never ' +
+      "Delegated work is done only when a manager's report says so: until a report arrives, " +
+        'say it is in progress, never that it is done. Keep every message short and free of ' +
+        'jargon; the Owner may be new to AI tools. Name files by their short name or say "in Ada\'s folder", never ' +
         'a full path; never mention claims, branches, tool names or costs (the app shows what ' +
-        'things cost). Never claim to have done work yourself. Risky actions are approved by ' +
+        'things cost). Never claim work you did not do. Risky actions are approved by ' +
         'the Owner, not by you.',
       a.purpose && `Your purpose: ${a.purpose}`,
       a.instructions,
@@ -923,7 +935,7 @@ export class Crew {
         connectors: servers
           .filter((s) => s.source !== 'sdk')
           .map((s) => ({ name: s.name, status: s.status, from: s.source ?? s.scope ?? '' })),
-        // The CEO works through the crew tools alone: it has no Skill tool to use one with.
+        // The CEO's Config has no skills card.
         skills: isCeo(agent)
           ? []
           : commands
@@ -1352,8 +1364,8 @@ export class Crew {
     return this.managers().map((a) => ({ id: a.id, name: a.name }))
   }
 
-  // A request from the Owner. To the CEO: a new request it can delegate for, at low effort
-  // unless asked otherwise. To a manager directly: the CEO is told, so it stays in the loop.
+  // A request from the Owner. To the CEO: a new request it can delegate for. To a manager
+  // directly: the CEO is told, so it stays in the loop.
   async run(
     id: string,
     prompt: string,
@@ -1397,7 +1409,7 @@ export class Crew {
     if (isCeo(agent))
       return this.session(id).enqueue({
         prompt: text,
-        effort: effort ?? 'low',
+        effort,
         model,
         source: 'owner',
         from,
@@ -1462,7 +1474,7 @@ export class Crew {
     )
     if (!target) {
       if (key === from.name.toLowerCase() || key === from.id || key === 'ceo')
-        return "That is you. You don't do hands-on work: pick a manager (see list_crew)."
+        return 'That is you: do it yourself if it is small, or pick a manager (see list_crew).'
       return `No manager named "${manager}". Managers: ${
         this.managers()
           .map((a) => a.name)
@@ -1855,7 +1867,7 @@ export class Crew {
       // The model and effort picked in the composer, as for a request sent the usual way.
       ...(model && { model }),
       ...(effort && { effort }),
-      ...(isCeo(agent) && { effort: effort ?? ('low' as const), request: randomUUID() })
+      ...(isCeo(agent) && { request: randomUUID() })
     })
     if (!isCeo(agent) && this.sessions.has(CEO_ID))
       this.board.deliver(
@@ -2766,13 +2778,13 @@ export class Crew {
       accent: a.accent,
       look: a.look,
       skin: a.skin ?? 0,
-      extraDirs: isCeo(a) ? [] : (a.extraDirs ?? []),
+      extraDirs: isCeo(a) ? this.projectDirs() : (a.extraDirs ?? []),
       workdir: a.workdir,
       model: a.model,
       // A fresh conversation per task (Follow up continues the last); the CEO keeps one per
       // day; Guide keeps its own going.
       conversation: isCeo(a) ? 'day' : isGuide(a) ? undefined : 'task',
-      access: isCeo(a) ? 'default' : a.access,
+      access: isCeo(a) ? 'auto' : a.access,
       // Switched-off connectors and skills are deny rules like any blocked tool: a call to
       // one is refused, whatever the access mode or approval rules say.
       blockedTools: [
@@ -2780,10 +2792,8 @@ export class Crew {
         ...(a.blockedConnectors ?? []).map((n) => `mcp__${connectorToolName(n)}`),
         ...(isCeo(a) ? [] : (a.blockedSkills ?? [])).map((n) => `Skill(${n})`)
       ],
-      // The CEO works through the crew tools alone, plus questions to the Owner.
-      tools: isCeo(a) ? ['AskUserQuestion'] : undefined,
       staff: isCeo(a) ? [] : a.staff,
-      persona: persona(a),
+      persona: persona(a, isCeo(a) ? this.projectDirs() : []),
       caps: policyOf(a).caps,
       rules: policyOf(a).rules,
       ...(isGuide(a) && {
@@ -3025,13 +3035,29 @@ export class Crew {
         this.runtime.away = { ...this.runtime.away, digest: { ...digest, headline: null } }
     } catch (err) {
       console.warn(`Could not read ${this.runtimeFile}`, err)
-      // Unreadable, so nothing says which roster updates ran: none is repeated (see load).
+      // Unreadable, so nothing says which roster updates ran: the move to Auto is not repeated
+      // (see load). The CEO's budget step is: it only touches a CEO still on the old budget.
       this.runtime.rev = 1
     }
   }
 
   private emitRoster(): void {
+    // The CEO also works in the managers' project folders, which a roster change can change.
+    const ceo = this.agents.find(isCeo)
+    if (ceo) this.sessions.get(CEO_ID)?.applyConfig(this.config(ceo))
     this.emit({ type: 'roster', agents: this.agentSnapshots() })
+  }
+
+  // Where the crew's project lives, for the CEO's own small jobs: each manager's repo, or the
+  // folder picked for them. Never a manager's worktree or the folder the app made for them.
+  private projectDirs(): string[] {
+    return [
+      ...new Set(
+        this.managers().flatMap(
+          (m) => m.repo ?? (m.workdir !== this.defaultWorkdir(m.id) ? m.workdir : [])
+        )
+      )
+    ]
   }
 
   private defaultWorkdir(id: string): string {
@@ -3065,6 +3091,17 @@ export class Crew {
             this.runtime.rev = 1
             this.saveRuntime()
           }
+          // Once per crew: a CEO still on its old budget (15 turns, $0.50 a task) gets the new
+          // one, now that it does small jobs itself. A budget the Owner set is kept.
+          if (this.runtime.rev < 2) {
+            const ceo = stored.find(isCeo)
+            if (ceo?.caps?.taskTurns === 15 && ceo.caps.taskUsd === 0.5) {
+              ceo.caps = { ...CEO_AGENT.caps, dayUsd: ceo.caps.dayUsd }
+              writeJson(this.file, stored)
+            }
+            this.runtime.rev = 2
+            this.saveRuntime()
+          }
           // A crew saved before the CEO was an agent gets one, written first in the roster
           // file with the other agents' data left exactly as it was.
           if (!stored.some(isCeo)) writeJson(this.file, [this.ceoAgent(), ...stored])
@@ -3096,8 +3133,8 @@ export class Crew {
     }
     this.agents = crew
     this.save()
-    // A new crew starts on Auto already: nothing to move over.
-    this.runtime.rev = 1
+    // A new crew starts on Auto and the CEO's new budget already: nothing to move over.
+    this.runtime.rev = 2
     this.saveRuntime()
     return crew
   }

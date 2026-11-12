@@ -672,6 +672,13 @@ export class Board {
   }
 
   private touch(agent: BoardAgent, raw: string): void {
+    // The CEO's small jobs happen in a manager's project folder, not its own: its edit counts
+    // as one made there, so it is checked against what the managers hold in that folder.
+    const home =
+      agent.ceo &&
+      isAbsolute(raw) &&
+      this.agents().find((o) => !o.ceo && !isAbsolute(this.normalize(o, raw)))
+    if (home) agent = { ...agent, workdir: scopeOf(home), repo: home.repo }
     const path = this.normalize(agent, raw)
     const scope = scopeOf(agent)
     this.state.touches = [

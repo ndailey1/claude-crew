@@ -71,8 +71,7 @@ export interface AgentConfig {
   conversation?: 'task' | 'day'
   access: AccessMode
   blockedTools: string[]
-  // The built-in tools the session may use; absent means Claude Code's usual set. The CEO
-  // gets none: it works through the crew tools alone.
+  // The built-in tools the session may use; absent means Claude Code's usual set.
   tools?: string[]
   staff: StaffMember[]
   caps: BudgetCaps
@@ -1760,10 +1759,11 @@ export class AgentSession {
   }
 
   // A task that turns out to take several steps, with no checklist yet: one reminder, after
-  // the third tool call. A quick task never sees it. Managers only: the CEO (which works
-  // through its own few tools) has no checklist tool.
+  // the third tool call. A quick task never sees it. Managers only: the CEO and Guide have no
+  // checklist tool.
   private checklistNudge(): string | null {
-    if (this.config.tools || this.listed || ++this.steps !== CHECKLIST_NUDGE_AT) return null
+    if (this.config.conversation !== 'task' || this.listed || ++this.steps !== CHECKLIST_NUDGE_AT)
+      return null
     return (
       'The Owner follows your progress on a checklist and you have not made one for this ' +
       'task. Call the checklist tool now with every step (done ones as completed), and keep ' +
