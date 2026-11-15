@@ -149,7 +149,7 @@ export function AwayDigest({
             }
           />
           <Group
-            title="Stopped by a spending limit"
+            title="Stopped by the plan's usage limit"
             items={of('budget')}
             render={(i) =>
               i.kind === 'budget' && (
