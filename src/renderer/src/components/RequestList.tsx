@@ -26,7 +26,12 @@ export function RequestList({
             {r.tasks.map((t, i) => (
               <p key={i} className={t.status === 'failed' ? 'handoff-skipped' : ''}>
                 {name(t.agentId)}: {t.task.split('\n')[0]}
-                <span className="hint"> · {TASK_STATUS[t.status]}</span>
+                <span className="hint">
+                  {' · '}
+                  {t.status === 'waiting' && t.waitingOn?.length
+                    ? `Waiting for ${[...new Set(t.waitingOn.map(name))].join(' and ')}`
+                    : TASK_STATUS[t.status]}
+                </span>
               </p>
             ))}
           </div>

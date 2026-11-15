@@ -7,11 +7,13 @@ export function requestCounts(tasks: RequestTask[]): string {
   if (n('done')) parts.push(`${n('done')} done`)
   if (n('failed')) parts.push(`${n('failed')} failed`)
   if (n('working')) parts.push(`${n('working')} working`)
+  if (n('waiting')) parts.push(`${n('waiting')} waiting`)
   return parts.join(' · ')
 }
 
 export const TASK_STATUS: Record<RequestTask['status'], string> = {
   working: 'Working on it',
+  waiting: 'Waiting to start',
   done: 'Done',
   failed: 'Failed or stopped'
 }

@@ -505,7 +505,9 @@ export interface RequestTask {
   task: string
   // working: queued or running. done: the manager reported it finished.
   // failed: it failed, or was stopped or thrown out of the queue before it finished.
-  status: 'working' | 'done' | 'failed'
+  // waiting: held back until the managers in waitingOn finish their tasks.
+  status: 'working' | 'done' | 'failed' | 'waiting'
+  waitingOn?: string[]
 }
 
 // What the CEO delegated for one request of the Owner's, newest request first.

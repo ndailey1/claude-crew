@@ -20,7 +20,8 @@ import {
   FAILURE_RULE,
   reportText,
   writeJson,
-  type BoardAgent
+  type BoardAgent,
+  type Settled
 } from './board'
 import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
@@ -253,6 +254,12 @@ const NOT_FINISHED_PROMPT =
   'That is the report above, and the work is NOT finished. Tell the Owner in two or three ' +
   'plain sentences what was still running and what that means. Start nothing that needs ' +
   "that work's result, and do not call it done; offer to send it out again."
+
+// What the CEO is told to do when a task it held back (delegate's `after`) can't start.
+const NOT_STARTED_PROMPT =
+  'That is the note above. Tell the Owner in two or three plain sentences which task did ' +
+  'not start and why (the work it waited for did not finish OK), and offer to send it out ' +
+  'again once that is sorted. Start nothing unless they ask.'
 
 // What the CEO is told to do when the Owner stopped a manager's delegated task.
 const STOPPED_PROMPT =
@@ -520,11 +527,10 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
         'you in your notes and you are woken to report it. Tasks for one manager queue in the ' +
         'order you hand them out, and work that does not depend on other work goes out ' +
         'together. But when step B needs the result of step A (a review of a pre-check, a ' +
-        'test of a build), never hand out B in the same turn as A: a manager starts at once ' +
-        'when free, so B would run before A is done. Hand out A, say what is in motion, end ' +
-        'your turn, and hand out B when the report on A arrives and says A really finished ' +
-        '(a report that says checks are still running, or says NOT FINISHED, is not that: ' +
-        'wait, or ask the manager).',
+        'test of a build), hand out A first, then B in the same turn with `after` naming the ' +
+        "manager doing A: B starts only when A's task finishes OK, with A's report added, and " +
+        "you're woken if A fails. Never hand out B without `after` in the same turn as A: a " +
+        'manager starts at once when free, so B would run before A is done.',
       CEO_ASK_RULE,
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
         'what got done and anything that needs their attention. Only delegate again if the ' +
@@ -653,7 +659,8 @@ export class Crew {
           return true
         },
         crewReport: () => this.crewReport(),
-        delegate: (from, manager, task, context) => this.delegate(from, manager, task, context),
+        delegate: (from, manager, task, context, after) =>
+          this.delegate(from, manager, task, context, after),
         proposeTeam: (plan) => this.proposeTeam(plan),
         saveBackground: (summary) => this.saveBackground(summary),
         requestHire: (from, spec, why) => this.requestHire(from, spec, why),
@@ -1502,7 +1509,13 @@ export class Crew {
   // delegate: the CEO hands a task to a manager on the Owner's behalf. Loops are kept out:
   // only the CEO has the tool and it can't delegate to itself. There is no limit on how many
   // tasks a request may hand out: the Owner's stop button and plan usage limit end the work.
-  private delegate(from: BoardAgent, manager: string, task: string, context: string): string {
+  private delegate(
+    from: BoardAgent,
+    manager: string,
+    task: string,
+    context: string,
+    after: string[] = []
+  ): string {
     if (!from.ceo) return 'Only the CEO delegates; do the work yourself or message_agent them.'
     if (!task) return 'Not delegated: the task was empty.'
     const key = manager.trim().toLowerCase()
@@ -1538,6 +1551,25 @@ export class Crew {
         'request, and it is queued, running or finished (a failed or stopped one can be sent ' +
         'again). Check read_board or their report, tell the Owner and end your turn.'
       )
+    // `after`: the open tasks of the named managers for this request that this one waits for.
+    const waitFor: string[] = []
+    for (const name of after) {
+      const key = name.trim().toLowerCase().replace(/^the /, '')
+      const dep = this.managers().find((a) => a.name.toLowerCase() === key || a.id === key)
+      if (!dep) return `Not delegated: no manager named "${name}" to wait for (see list_crew).`
+      if (dep.id === target.id)
+        return (
+          `Not delegated: ${dep.name} is also the manager for this task. Tasks for one manager ` +
+          'already run in the order you hand them out, so leave `after` out.'
+        )
+      const open = this.board.openFor(request, dep.id)
+      if (!open.entries.length && !open.finished)
+        return (
+          `Not delegated: ${dep.name} has no task from you for this request to wait for. ` +
+          'Delegate that task first (in an earlier call), then this one with `after`.'
+        )
+      waitFor.push(...open.entries.filter((e) => !waitFor.includes(e)))
+    }
     // What else is under way for this request, for the manager's brief (before this one is added).
     const others = this.board.active(request).map((d) => {
       const id = d.split('\n')[0]
@@ -1554,6 +1586,24 @@ export class Crew {
     const ownerRequest = this.ownerRequests.get(request)
     const prompt = delegationBrief(task, context, ownerRequest, others)
     const session = this.session(target.id)
+    if (waitFor.length) {
+      const who = [...new Set(waitFor.map((e) => this.nameOf(e.split('\n')[0])))].join(' and ')
+      this.board.hold({
+        id: randomUUID(),
+        request,
+        entry: delegation,
+        managerId: target.id,
+        prompt,
+        from: from.name,
+        after: waitFor
+      })
+      session.notice(`A task from the CEO waits for ${who} to finish before it starts.`)
+      return (
+        `Held: ${target.name} starts this when ${who} finish OK, with their reports added to ` +
+        "the brief. If one fails or is stopped, you're woken instead and it does not start. " +
+        "Tell the Owner what's in motion and end your turn."
+      )
+    }
     const pos = session.enqueue({
       prompt,
       source: 'delegated',
@@ -2038,10 +2088,18 @@ export class Crew {
         else this.todoSettle(task.request, task)
       }
     }
-    if (task.source === 'delegated')
+    if (task.source === 'delegated') {
       outcome.ok
         ? this.board.completeDelegation(task.request, task.delegation)
         : this.board.failDelegation(task.request, task.delegation)
+      // Tasks held for this one start, or never will.
+      this.applySettled(
+        this.board.settle(task.request, task.delegation, outcome.ok, outcome.text),
+        `${source.name}'s task ${outcome.unfinished ? 'did not finish' : outcome.stopped ? 'was stopped' : 'failed'}`,
+        !!outcome.stopped && this.ceoStops.has(id),
+        source.name
+      )
+    }
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed)
     this.ceoStops.delete(id)
@@ -2213,6 +2271,49 @@ export class Crew {
       )
   }
 
+  private nameOf(id: string): string {
+    return this.agents.find((a) => a.id === id)?.name ?? id
+  }
+
+  // Held tasks whose wait is over (Board.settle): the ones that may start are queued with the
+  // reports they waited for; the ones that never will are marked failed and the CEO is woken
+  // (or only noted, when it stopped the work itself), so nothing is left silently waiting.
+  private applySettled(settled: Settled, why: string, quiet: boolean, by: string): void {
+    for (const h of settled.start) {
+      const target = this.agents.find((a) => a.id === h.managerId)
+      if (!target) {
+        settled.cancelled.push(h)
+        continue
+      }
+      this.session(target.id).enqueue({
+        prompt: h.prompt,
+        source: 'delegated',
+        from: h.from,
+        request: h.request,
+        delegation: h.entry
+      })
+      this.emit({ type: 'visit', from: CEO_ID, to: target.id, why: 'delegate' })
+    }
+    for (const h of settled.cancelled) {
+      this.board.failDelegation(h.request, h.entry)
+      this.todoTaskEnded(h.request, false)
+      if (!this.sessions.has(CEO_ID)) continue
+      const what = clip(firstLine(h.prompt, 160), 160)
+      this.board.deliver(
+        CEO_ID,
+        `${this.nameOf(h.managerId)} did not start the task you held for them ("${what}"): ${why}. It was cancelled.`,
+        quiet
+          ? undefined
+          : {
+              prompt: NOT_STARTED_PROMPT,
+              from: by,
+              display: `${this.nameOf(h.managerId)} could not start: ${what}`,
+              request: h.request
+            }
+      )
+    }
+  }
+
   private taskList(tasks: QueuedTask[]): string {
     return tasks.map((t) => `"${clip(firstLine(t.prompt, 160), 160)}"`).join('; ')
   }
@@ -2222,7 +2323,15 @@ export class Crew {
   // the agent (a manager's report to the CEO, say) waits as a note for its next turn.
   private unqueued(id: string, tasks: QueuedTask[]): void {
     for (const t of tasks) {
-      if (t.source === 'delegated') this.board.failDelegation(t.request, t.delegation)
+      if (t.source === 'delegated') {
+        this.board.failDelegation(t.request, t.delegation)
+        this.applySettled(
+          this.board.settle(t.request, t.delegation, false, ''),
+          `its task was thrown out of ${this.nameOf(id)}'s queue`,
+          false,
+          this.nameOf(id)
+        )
+      }
       if (t.source === 'delegated' || t.from === 'To-do') this.todoTaskEnded(t.request, false)
       if (t.note) this.board.deliver(id, t.note)
     }

@@ -51,7 +51,8 @@ check(
 
 check(
   'the CEO never hands out B in the same turn as A when B needs A',
-  /never hand out B in the same turn as A/.test(crew) && !/never hold one back/.test(crew)
+  /Never hand out B without `after` in the same turn as A/.test(crew) &&
+    !/never hold one back/.test(crew)
 )
 check(
   'managers are told not to end their turn on background checks',

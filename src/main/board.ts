@@ -86,7 +86,13 @@ export interface BoardHooks {
   // The crew for the CEO's list_crew tool: who does what, and who is busy with what.
   crewReport(): string
   // The CEO hands a task to a manager; returns what the delegate tool answers.
-  delegate(from: BoardAgent, manager: string, task: string, context: string): string
+  delegate(
+    from: BoardAgent,
+    manager: string,
+    task: string,
+    context: string,
+    after: string[]
+  ): string
   // While planning a new project: the CEO's plan and team go to the Owner to approve.
   proposeTeam(plan: ProjectPlan): string
   // While planning a new project with the Owner's own material: the CEO's short summary of it.
@@ -133,18 +139,44 @@ interface StoredBoard extends BoardState {
   notes?: Record<string, string[]>
   delegations?: Record<string, string[]>
   titles?: Record<string, string>
+  held?: HeldTask[]
+}
+
+// A delegated task that waits for other delegations to finish OK before it starts (delegate's
+// `after`). `after` holds the delegations it still waits for, `reports` the ones that finished.
+export interface HeldTask {
+  id: string
+  request: string
+  // The delegation entry of this task itself.
+  entry: string
+  managerId: string
+  // The brief the manager will be handed.
+  prompt: string
+  from: string
+  after: string[]
+  reports: { entry: string; text: string }[]
+}
+
+// What settle() decided: tasks that may start now, and tasks that never will.
+export interface Settled {
+  start: (HeldTask & { prompt: string })[]
+  cancelled: HeldTask[]
 }
 // Put before a delegation that failed, so it no longer matches its manager's id.
 const FAILED_MARK = 'failed:'
 // Put before a delegation whose manager reported it finished; it stays on the list and still
 // blocks the same task being sent twice.
 const DONE_MARK = 'done:'
+// Put before a delegation held back until others finish (see HeldTask).
+const WAIT_MARK = 'waiting:'
 const unmarked = (d: string): string =>
   d.startsWith(FAILED_MARK)
     ? d.slice(FAILED_MARK.length)
     : d.startsWith(DONE_MARK)
       ? d.slice(DONE_MARK.length)
-      : d
+      : d.startsWith(WAIT_MARK)
+        ? d.slice(WAIT_MARK.length)
+        : d
 // What a manager is handed for a delegated task: the CEO's task and context, plus what the CEO
 // can forget to say: the Owner's own words and what the others are doing for the same request.
 export function delegationBrief(
@@ -255,6 +287,8 @@ export class Board {
   private delegations = new Map<string, string[]>()
   // The Owner's words for each of those requests, for the Board's list of requests.
   private titles = new Map<string, string>()
+  // Delegations held back until others finish (delegate's `after`).
+  private held: HeldTask[] = []
   private sent = new Map<string, number>()
   // To-do items each agent added during its current task (see MAX_TODOS_PER_TASK).
   private suggested = new Map<string, number>()
@@ -274,7 +308,7 @@ export class Board {
   ) {
     try {
       if (existsSync(file)) {
-        const { notes, delegations, titles, ...state } = JSON.parse(
+        const { notes, delegations, titles, held, ...state } = JSON.parse(
           readFileSync(file, 'utf8')
         ) as StoredBoard
         this.state = { ...EMPTY, ...state }
@@ -286,6 +320,7 @@ export class Board {
             )
         for (const [req, list] of Object.entries(delegations ?? {}))
           if (Array.isArray(list)) this.delegations.set(req, list)
+        if (Array.isArray(held)) this.held = held.filter((h) => h && Array.isArray(h.after))
         for (const [req, title] of Object.entries(titles ?? {}))
           if (typeof title === 'string') this.titles.set(req, title)
       }
@@ -333,13 +368,90 @@ export class Board {
     mark: string
   ): void {
     const list = request ? this.delegations.get(request) : undefined
-    const at = list && entry ? list.indexOf(entry) : -1
+    const at = list && entry ? list.findIndex((d) => d === entry || d === WAIT_MARK + entry) : -1
     if (!request || !list || at < 0) return
     this.delegations.set(
       request,
-      list.map((d, i) => (i === at ? mark + d : d))
+      list.map((d, i) => (i === at ? mark + unmarked(d) : d))
     )
     this.changed()
+  }
+
+  // ---- Delegations that wait for others (delegate's `after`) ----
+
+  // The open delegations (queued, running or held) a manager has for a request: what `after`
+  // names. `finished` says whether they have finished one already.
+  openFor(request: string, managerId: string): { entries: string[]; finished: boolean } {
+    const mine = this.delegated(request).filter((d) => unmarked(d).split('\n')[0] === managerId)
+    return {
+      entries: mine
+        .filter((d) => !d.startsWith(FAILED_MARK) && !d.startsWith(DONE_MARK))
+        .map(unmarked),
+      finished: mine.some((d) => d.startsWith(DONE_MARK))
+    }
+  }
+
+  // Marks the delegation as waiting and keeps what is needed to start it later.
+  hold(task: Omit<HeldTask, 'reports'>): void {
+    const list = this.delegations.get(task.request)
+    const at = list ? list.indexOf(task.entry) : -1
+    if (!list || at < 0) return
+    this.delegations.set(
+      task.request,
+      list.map((d, i) => (i === at ? WAIT_MARK + d : d))
+    )
+    this.held.push({ ...task, reports: [] })
+    this.changed()
+  }
+
+  // Held tasks (of a request, or all) that have not started.
+  heldTasks(request?: string): HeldTask[] {
+    return this.held.filter((h) => !request || h.request === request)
+  }
+
+  // A delegation ended. Held tasks waiting for it move on if it finished OK and nothing else
+  // is awaited (they start, with the finished reports added to their brief); if it did not,
+  // they are cancelled and marked failed. Returns both lists; the caller starts or reports them.
+  settle(
+    request: string | undefined,
+    entry: string | undefined,
+    ok: boolean,
+    report: string
+  ): Settled {
+    const out: Settled = { start: [], cancelled: [] }
+    if (!request || !entry) return out
+    for (const h of this.held.filter((x) => x.request === request && x.after.includes(entry))) {
+      if (!ok) {
+        this.held = this.held.filter((x) => x !== h)
+        this.markDelegation(h.request, h.entry, FAILED_MARK)
+        out.cancelled.push(h)
+        // Whatever waited for this one can't start either.
+        const more = this.settle(request, h.entry, false, report)
+        out.cancelled.push(...more.cancelled)
+        continue
+      }
+      h.after = h.after.filter((e) => e !== entry)
+      h.reports.push({ entry, text: report })
+      if (h.after.length) continue
+      this.held = this.held.filter((x) => x !== h)
+      const list = this.delegations.get(h.request)
+      if (list)
+        this.delegations.set(
+          h.request,
+          list.map((d) => (d === WAIT_MARK + h.entry ? h.entry : d))
+        )
+      out.start.push({
+        ...h,
+        prompt:
+          h.prompt +
+          '\n\nThe work you were waiting for has finished. Their reports:\n' +
+          h.reports
+            .map((r) => `- ${r.entry.split('\n')[0]}: ${r.text.replace(/\s+/g, ' ').trim()}`)
+            .join('\n')
+      })
+    }
+    this.changed()
+    return out
   }
 
   // What the Board shows: each request with its tasks, newest request first.
@@ -352,9 +464,17 @@ export class Board {
           ? 'failed'
           : d.startsWith(DONE_MARK)
             ? 'done'
-            : 'working'
+            : d.startsWith(WAIT_MARK)
+              ? 'waiting'
+              : 'working'
         const [agentId, ...rest] = unmarked(d).split('\n')
-        return { agentId, task: rest.join('\n'), status }
+        const waitingOn =
+          status === 'waiting'
+            ? this.held
+                .find((h) => h.request === id && h.entry === unmarked(d))
+                ?.after.map((e) => e.split('\n')[0])
+            : undefined
+        return { agentId, task: rest.join('\n'), status, ...(waitingOn && { waitingOn }) }
       })
     }))
   }
@@ -471,10 +591,16 @@ export class Board {
           context: z
             .string()
             .optional()
-            .describe('Anything else they need to know, e.g. what the Owner is trying to achieve')
+            .describe('Anything else they need to know, e.g. what the Owner is trying to achieve'),
+          after: z
+            .array(z.string())
+            .optional()
+            .describe(
+              "Names of managers whose tasks (that you already handed out for this request) this one needs the result of. It starts only when all of those finish OK, with their reports added to the brief; if one fails or is stopped it never starts and you're woken. Use it whenever this step depends on another step's result, instead of handing both out at once."
+            )
         },
-        async ({ manager, task, context }) =>
-          text(this.hooks.delegate(me(), manager, task.trim(), (context ?? '').trim()))
+        async ({ manager, task, context, after }) =>
+          text(this.hooks.delegate(me(), manager, task.trim(), (context ?? '').trim(), after ?? []))
       ),
       tool(
         'save_background',
@@ -1118,7 +1244,8 @@ export class Board {
       ...this.state,
       notes: Object.fromEntries(this.notes),
       delegations: Object.fromEntries(this.delegations),
-      titles: Object.fromEntries(this.titles)
+      titles: Object.fromEntries(this.titles),
+      held: this.held
     }
     try {
       writeJson(this.file, stored)
