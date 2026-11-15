@@ -85,15 +85,16 @@ const live = process.env.LIVE === '1'
 const hourAgo = Date.now() - 2 * 3_600_000
 const overdue = (id: string, agentId: string, prompt: string): Schedule =>
   base({ id, agentId, prompt, repeat: 'hours', hours: 1, createdAt: hourAgo })
-// The Engineer has a task waiting from last time, so its queue starts paused. Files left in
-// userData itself move to the crew's folder at start (see src/main/crews.ts).
+// The Engineer has a task from the Owner waiting from last time, so its queue starts paused
+// (delegated work alone would carry on by itself: see resumesAlone in src/main/agent.ts). Files
+// left in userData itself move to the crew's folder at start (see src/main/crews.ts).
 writeFileSync(
   join(userData, 'sessions.json'),
   JSON.stringify({
     engineer: {
       sessionId: null,
       log: [],
-      queue: [{ prompt: 'Left from last time', source: 'delegated' }],
+      queue: [{ prompt: 'Left from last time', source: 'owner' }],
       current: null,
       paused: null,
       totals: null
