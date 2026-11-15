@@ -17,6 +17,8 @@ const clip = (text: string, max = 140): string => {
 export class Alerts {
   // Keyed by crew and agent (see key).
   private names = new Map<string, string>()
+  // Each teammate's folder, so a notification names a file in it by its short name.
+  private dirs = new Map<string, string>()
   private pending = new Set<string>()
   // The request each agent last notified about, so a growing queue doesn't repeat it.
   private shown = new Map<string, string>()
@@ -45,6 +47,7 @@ export class Alerts {
     switch (event.type) {
       case 'agent':
         this.names.set(id, event.agent.name)
+        this.dirs.set(id, event.agent.workdir)
         return
       case 'permission':
         if (event.request) {
@@ -67,7 +70,7 @@ export class Alerts {
                   : plan
                     ? String(input.plan ?? '')
                     : // In the chat's words: "Wants to run a command: build the site".
-                      cap(`wants to ${describe(event.request.toolName, input).ask}`)
+                      cap(`wants to ${describe(event.request.toolName, input, this.dirs.get(id)).ask}`)
               )
             )
         } else {
@@ -105,7 +108,10 @@ export class Alerts {
 
   // A crew's roster: names to notify with, and nobody removed stays counted as waiting.
   remember(crewId: string, agents: AgentSnapshot[]): void {
-    for (const a of agents) this.names.set(key(crewId, a.agent.id), a.agent.name)
+    for (const a of agents) {
+      this.names.set(key(crewId, a.agent.id), a.agent.name)
+      this.dirs.set(key(crewId, a.agent.id), a.agent.workdir)
+    }
     const ids = new Set(agents.map((a) => key(crewId, a.agent.id)))
     for (const id of this.pending)
       if (id.startsWith(key(crewId, '')) && !ids.has(id)) this.pending.delete(id)
