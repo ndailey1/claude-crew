@@ -79,6 +79,12 @@ export interface BoardHooks {
   addTodo(from: BoardAgent, summary: string, details: string, manager?: string): string
   todoReport(): string
   startTodo(from: BoardAgent, id: string): string
+  closeTodo(
+    item: string,
+    as: 'done' | 'obsolete' | 'merged',
+    into: string | undefined,
+    note: string
+  ): string
   // Starts a task if the agent is idle; false if it is busy. With `queue`, a busy agent (or a
   // paused queue) gets the task queued instead, so it is never lost; false only for an agent
   // that is gone.
@@ -542,7 +548,9 @@ export class Board {
                 `what you set in motion; message_agent sends a short note (at most ${MAX_DMS_PER_TASK} ` +
                 'per task). The to-do list holds work for later: read_todos shows it, add_todo notes ' +
                 'something the Owner wants kept for later, and start_todo takes an item up when the ' +
-                'Owner asks you to start it (then delegate it). Managers: ' +
+                'Owner asks you to start it (then delegate it), and close_todo closes an item that is ' +
+                'done, obsolete or folded into another. After each report that finishes or merges ' +
+                'work, call read_todos and close the items it completed or made obsolete. Managers: ' +
                 `${
                   this.agents()
                     .filter((a) => a.id !== id)
@@ -724,6 +732,20 @@ export class Board {
         'Take up a to-do item because the Owner asked you to: it is marked as under way and you get its details and whose it is, to hand out with delegate. The app marks it done when that work is reported back.',
         { item: z.string().describe('The item number, from read_todos') },
         async ({ item }) => text(this.hooks.startTodo(me(), item))
+      ),
+      tool(
+        'close_todo',
+        'Close a to-do item that is finished, no longer needed, or folded into another item. It moves to the Done list with your label and note; the Owner can reopen it. Use it when a report shows an item is done or made pointless by other work, and when the Owner asks you to tidy the list.',
+        {
+          item: z.string().describe('The item number, from read_todos'),
+          as: z.enum(['done', 'obsolete', 'merged']),
+          into: z
+            .string()
+            .optional()
+            .describe('For merged: the number of the item it is folded into'),
+          note: z.string().describe('One line: why it is closed')
+        },
+        async ({ item, as, into, note }) => text(this.hooks.closeTodo(item, as, into, note))
       ),
       tool(
         'hire',

@@ -25,7 +25,7 @@ import {
 } from './board'
 import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
-import { todoDone } from './todo-flow'
+import { closeTodo, todoDone } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
@@ -533,7 +533,9 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
         'manager starts at once when free, so B would run before A is done.',
       CEO_ASK_RULE,
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
-        'what got done and anything that needs their attention. Only delegate again if the ' +
+        'what got done and anything that needs their attention. After each report that finishes ' +
+        'or merges work, call read_todos and close_todo any item it completed or made obsolete. ' +
+        'Only delegate again if the ' +
         "Owner's request still needs more work. " +
         FAILURE_RULE,
       "Delegated work is done only when a manager's report says so: until a report arrives, " +
@@ -650,6 +652,7 @@ export class Crew {
           this.suggestTodo(from, summary, details, manager),
         todoReport: () => this.todoReport(),
         startTodo: (from, id) => this.takeTodo(from, id),
+        closeTodo: (item, as, into, note) => this.ceoCloseTodo(item, as, into, note),
         wake: (id, task, queue) => {
           const s = this.sessions.get(id)
           if (!s || (!queue && (s.busy || s.paused))) return false
@@ -1081,7 +1084,10 @@ export class Crew {
       status,
       doneAt: status === 'done' ? Date.now() : null,
       request: undefined,
-      finished: undefined
+      finished: undefined,
+      closedAs: undefined,
+      closedNote: undefined,
+      mergedInto: undefined
     })
   }
 
@@ -1227,6 +1233,18 @@ export class Crew {
         ? `It is ${owner.name}'s item: delegate it to them, passing the details on in full.`
         : 'Nobody has it yet: delegate it to the manager whose role fits best.')
     )
+  }
+
+  // The crew tools' close_todo.
+  private ceoCloseTodo(
+    item: string,
+    as: 'done' | 'obsolete' | 'merged',
+    into: string | undefined,
+    note: string
+  ): string {
+    const { todos, message } = closeTodo(this.runtime.todos, item, as, into, note, Date.now())
+    if (todos !== this.runtime.todos) this.setTodos(todos)
+    return message
   }
 
   private patchTodo(id: string, patch: Partial<Todo>): void {

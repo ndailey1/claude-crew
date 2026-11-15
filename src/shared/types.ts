@@ -785,6 +785,11 @@ export interface Todo {
   // The CEO's request that is carrying it out, and how many handed-out tasks of it finished.
   request?: string
   finished?: number
+  // How the CEO closed it (status 'done' with a label; the Owner closing it leaves these unset):
+  // no longer needed, or folded into another item. `closedNote` is the CEO's reason.
+  closedAs?: 'obsolete' | 'merged'
+  closedNote?: string
+  mergedInto?: string
 }
 
 // A request the app sends a teammate by itself, again and again (see shared/schedule.ts).

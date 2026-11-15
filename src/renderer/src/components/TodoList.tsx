@@ -54,7 +54,14 @@ export function TodoList({ todos, crew, detailed, empty }: Props): React.JSX.Ele
           Item {t.id} · {name(t.agentId) ? `for ${name(t.agentId)}` : 'the CEO will route it'} ·{' '}
           {t.byId ? `suggested by ${t.byName}` : 'from you'}
           {t.status !== 'open' && <span className="todo-state"> · {STATE[t.status]}</span>}
+          {t.closedAs && (
+            <span className="todo-state">
+              {' '}
+              · {t.closedAs === 'merged' ? `merged into item ${t.mergedInto}` : t.closedAs}
+            </span>
+          )}
         </div>
+        {t.closedNote && <div className="todo-meta hint">{t.closedNote}</div>}
         {(detailed || open === t.id) && t.details !== t.summary && (
           <div className="todo-details">{t.details}</div>
         )}

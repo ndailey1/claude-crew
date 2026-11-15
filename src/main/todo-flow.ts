@@ -1,6 +1,61 @@
+import type { Todo } from '../shared/types'
+
 // When a to-do item the CEO is working on is done: every task it handed out has finished AND
 // the CEO has nothing more to do for the request (no step of its own running or waiting, such
 // as the report on the last task, which may lead to a further delegation).
 export function todoDone(finished: number, handedOut: number, ceoHasWork: boolean): boolean {
   return !ceoHasWork && handedOut > 0 && finished >= handedOut
+}
+
+const NOTE_MAX = 300
+
+// The crew tool close_todo: the CEO closes an item as done, obsolete, or folded into another
+// item. All three set status 'done' (so every view and the Owner's Reopen keep working) with
+// a label and the CEO's note. Returns the new list and what to tell the CEO.
+export function closeTodo(
+  todos: Todo[],
+  item: string,
+  as: 'done' | 'obsolete' | 'merged',
+  into: string | undefined,
+  note: string,
+  now: number
+): { todos: Todo[]; message: string } {
+  const num = (v: string): string => String(v).replace(/\D/g, '')
+  const todo = todos.find((t) => t.id === num(item))
+  if (!todo) return { todos, message: `No item ${item} on the to-do list (see read_todos).` }
+  if (todo.status === 'done') return { todos, message: `Item ${todo.id} is already closed.` }
+  const target = as === 'merged' ? todos.find((t) => t.id === num(into ?? '')) : undefined
+  if (as === 'merged') {
+    if (!target) return { todos, message: `Not closed: say which item it is folded into (into).` }
+    if (target.id === todo.id)
+      return { todos, message: 'Not closed: an item cannot merge into itself.' }
+    if (target.status === 'done')
+      return { todos, message: `Not closed: item ${target.id} is already closed.` }
+  }
+  const reason = note.trim().slice(0, NOTE_MAX)
+  const closed: Todo = {
+    ...todo,
+    status: 'done',
+    doneAt: now,
+    request: undefined,
+    finished: undefined,
+    closedAs: as === 'done' ? undefined : as,
+    closedNote: reason || undefined,
+    mergedInto: target?.id
+  }
+  const fold = target
+    ? `\n\nFolded into this: item ${todo.id} (${todo.summary})${reason ? `. ${reason}` : ''}`
+    : ''
+  return {
+    todos: todos.map((t) =>
+      t.id === todo.id
+        ? closed
+        : target && t.id === target.id
+          ? { ...t, details: t.details + fold }
+          : t
+    ),
+    message:
+      `Item ${todo.id} closed as ${as === 'merged' ? `merged into item ${target?.id}` : as}. ` +
+      'The Owner can reopen it from the list.'
+  }
 }
