@@ -505,11 +505,14 @@ function registerIpc(): void {
 }
 
 // One copy of the app at a time: a second launch brings the running one to the front and
-// quits, instead of running the same crew twice from the same files.
+// quits, instead of running the same crew twice from the same files. A test launch (say one a
+// manager started, which shares this userData) quits without bringing this one forward.
 if (testMode) app.dock?.hide()
-const primary = app.requestSingleInstanceLock()
+const primary = app.requestSingleInstanceLock({ test: testMode })
 if (!primary) app.quit()
-app.on('second-instance', () => showWindow())
+app.on('second-instance', (_e, _argv, _cwd, data) => {
+  if (!(data as { test?: boolean } | null)?.test) showWindow()
+})
 
 app.whenReady().then(() => {
   if (!primary) return
