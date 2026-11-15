@@ -3,6 +3,7 @@
 // then Ops asks the Owner with AskUserQuestion (2-4 choices, recommended first, no "Other").
 // The Owner types "Tangerine" and Ops's final result must carry it.
 //   npx electron-vite build && STAFFASK_TMP=<scratch> npx tsx scripts/staff-ask-live.mts
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
