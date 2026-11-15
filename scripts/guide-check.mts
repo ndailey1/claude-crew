@@ -10,14 +10,24 @@
 // LIVE=0 skips the model calls.
 import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AgentSnapshot, CrewSnapshot, LogEntry } from '../src/shared/types'
 import { POINT_TARGETS } from '../src/shared/guide'
 
 const tmp = process.env.GUIDE_TMP
 if (!tmp) throw new Error('Set GUIDE_TMP to a scratch folder; refusing to use the real crew')
-const root = resolve(tmp, 'guide-check')
+// The real path, so the folders compared below match what Electron reports (/tmp is /private/tmp).
+mkdirSync(resolve(tmp), { recursive: true })
+const root = join(realpathSync(resolve(tmp)), 'guide-check')
 const shots = process.env.SHOTS ?? join(root, 'shots')
 const mainJs = resolve('out/main/index.js')
 const live = process.env.LIVE !== '0'
