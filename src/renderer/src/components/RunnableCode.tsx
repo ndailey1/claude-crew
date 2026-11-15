@@ -76,7 +76,7 @@ export function RunnableCode({
                   ? 'Done'
                   : run.exitCode === null
                     ? "Couldn't run"
-                    : `Exited with ${run.exitCode}`}
+                    : "Didn't work"}
           </span>
         )}
         {error && <span className="composer-error">{error}</span>}

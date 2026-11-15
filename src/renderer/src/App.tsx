@@ -45,6 +45,7 @@ import {
   type RateLimit,
   type RuleSuggestion
 } from '../../shared/types'
+import { describe, firstLine } from '../../shared/describe'
 
 const PALETTE_KEY = 'crew.palette'
 const COMMS_KEY = 'crew.commsWidth'
@@ -514,16 +515,20 @@ function App(): React.JSX.Element {
   // Stop all: every running task ends at once, with no model call (each queue is kept, on hold).
   const working = crew.filter((a) => a.agent.running)
   const stopAll = (): void => working.forEach((a) => void window.api.stop(a.agent.id))
+  // The request on the map, in the chat's words, for the two commands that answer it.
+  const askingFor = askingRequest
+    ? firstLine(describe(askingRequest.toolName, askingRequest.input).ask, 60)
+    : ''
   const commands: Command[] = [
     ...(askingRequest && yesOrNo(askingRequest)
       ? [
           {
-            label: `Allow ${askingRequest.agentName}: ${askingRequest.toolName}`,
+            label: `Allow ${askingRequest.agentName} to ${askingFor}`,
             hint: 'Alt+Y',
             run: () => worldDecide('allow')
           },
           {
-            label: `Deny ${askingRequest.agentName}: ${askingRequest.toolName}`,
+            label: `Don't allow ${askingRequest.agentName} to ${askingFor}`,
             hint: 'Alt+N',
             run: () => worldDecide('deny')
           }

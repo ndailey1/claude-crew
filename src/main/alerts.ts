@@ -1,6 +1,8 @@
 import { app, Notification, type BrowserWindow } from 'electron'
 import type { AgentSnapshot, CrewEvent } from '../shared/types'
 import { LIMIT_REACHED } from './plan'
+import { cap, describe } from '../shared/describe'
+import { plainFailure } from '../shared/plain'
 
 const key = (crewId: string, agentId: string): string => `${crewId}/${agentId}`
 
@@ -55,9 +57,7 @@ export class Alerts {
           const first = Array.isArray(input.questions)
             ? (input.questions as { question?: unknown }[])[0]?.question
             : undefined
-          const detail = question
-            ? String(first ?? '')
-            : String(input.command ?? input.file_path ?? input.url ?? '')
+          const detail = String(first ?? '')
           if (!this.away())
             notify(
               `${event.request.agentName} ${question ? 'has a question for you' : plan ? 'has a plan for you' : 'needs your approval'}`,
@@ -66,7 +66,8 @@ export class Alerts {
                   ? detail
                   : plan
                     ? String(input.plan ?? '')
-                    : `${event.request.toolName}${detail ? `: ${detail}` : ''}`
+                    : // In the chat's words: "Wants to run a command: build the site".
+                      cap(`wants to ${describe(event.request.toolName, input).ask}`)
               )
             )
         } else {
@@ -89,11 +90,14 @@ export class Alerts {
           if (!ok && text.startsWith('Stopped: ')) return
           if (!ok && this.limitFailure(text)) return
           if (ok && this.away()) return
-          notify(ok ? `${name} finished a task` : `${name}'s task failed`, clip(text))
+          notify(
+            ok ? `${name} finished a task` : `${name}'s task failed`,
+            clip(ok ? text : plainFailure(text, name).say)
+          )
         } else if (event.entry.kind === 'error' && event.entry.text !== 'Task stopped') {
           if (event.entry.text.startsWith('Budget stop: ')) return
           if (this.limitFailure(event.entry.text)) return
-          notify(`${name} ran into an error`, clip(event.entry.text))
+          notify(`${name} ran into an error`, clip(plainFailure(event.entry.text, name).say))
         }
         return
     }

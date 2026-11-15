@@ -61,7 +61,11 @@ function firstLine(text: string, max = 140): string {
 
 // The tool call behind an action, in the feed's words.
 const said = (agent: AgentInfo, action: WorldAction): Described =>
-  describe(action.tool ?? '', inputOf(action.tool ?? '', action.summary ?? ''), agent.workdir)
+  describe(
+    action.tool ?? '',
+    inputOf(action.tool ?? '', action.summary ?? '', action.about),
+    agent.workdir
+  )
 
 // A request as the text box puts it: "X wants to ...! Allow it?", or the question itself.
 function askLine(name: string, tool: string, ask: string): string {

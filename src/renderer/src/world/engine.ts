@@ -46,6 +46,8 @@ export interface WorldAction {
   kind: ActionKind
   tool?: string
   summary?: string
+  // A command's description, as the teammate wrote it (see ToolRef).
+  about?: string
 }
 
 export type View =
@@ -1017,11 +1019,17 @@ export class WorldEngine {
         return {
           kind: walk ? 'approval' : 'ask',
           tool: info.tool?.name,
-          summary: info.tool?.summary
+          summary: info.tool?.summary,
+          about: info.tool?.about
         }
       }
       case 'running_tool':
-        return { kind: 'tool', tool: info.tool?.name ?? 'Tool', summary: info.tool?.summary }
+        return {
+          kind: 'tool',
+          tool: info.tool?.name ?? 'Tool',
+          summary: info.tool?.summary,
+          about: info.tool?.about
+        }
       case 'thinking':
         return { kind: 'think' }
       case 'done':
