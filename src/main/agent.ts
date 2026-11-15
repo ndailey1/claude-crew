@@ -261,7 +261,8 @@ const AWAY_MESSAGE =
   'approval, and carry on with the rest of the task.'
 const RESUME_NOTE =
   'The Claude Crew app restarted while you were working on the task below. Check what you ' +
-  'already did and continue where you left off.\n\nTask: '
+  'already did and continue where you left off. Anything you left running in the background ' +
+  'was stopped by the restart: run it again if you still need its result.\n\nTask: '
 
 interface Subagent {
   info: AgentInfo
