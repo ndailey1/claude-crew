@@ -78,13 +78,15 @@ await page.keyboard.up('d')
 await shot('c2-ceo-walks-hangout', 600)
 
 // Each game, started from its furniture in the hangout
-const games: [string, number, number, string][] = [
-  ['tetris', 12, 13, 'up'],
-  ['asteroids', 13, 13, 'up'],
-  ['pong', 16, 14, 'right'],
-  ['pool', 15, 18, 'left']
-]
-for (const [name, x, y, dir] of games) {
+for (const name of ['tetris', 'asteroids', 'pong', 'pool']) {
+  // The game's spot in the current layout, from the world engine (debug hook).
+  type Slot = { x: number; y: number; dir: string; tag: string }
+  const { x, y, dir } = await page.evaluate((tag) => {
+    const w = (
+      window as unknown as { __crewWorld: { office: { slots: (r: string, s: string) => Slot[] } } }
+    ).__crewWorld
+    return w.office.slots('hangout', 'fun').find((s) => s.tag === tag)!
+  }, name)
   await teleport(x, y, dir)
   await page.keyboard.press('z')
   await page.waitForSelector('.gb-menu')
