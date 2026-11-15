@@ -477,7 +477,8 @@ const ceoDirs = [oldId, alphaId, betaId].map(
 )
 check("every crew's CEO has a folder of its own", new Set(ceoDirs).size === 3, ceoDirs)
 await page.click('.crew-row.ceo-row')
-await page.click('.comms-actions button:has-text("Terminal")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("Terminal")')
 check(
   "new crew B: its CEO's Terminal has none of A's commands",
   !((await page.locator('.terminal-dialog').textContent()) ?? '').includes('alpha-only'),

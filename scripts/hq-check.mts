@@ -115,6 +115,13 @@ console.log(
   (await page.locator('.entry.text .prose').allInnerTexts()).at(-1)
 )
 await page.waitForTimeout(1500)
+// The git line shows with the chat's technical details (Settings, Chat).
+await page.click('button[aria-label="Settings"]')
+await page
+  .locator('.settings label', { hasText: 'Show technical details' })
+  .locator('input')
+  .check()
+await page.keyboard.press('Escape')
 console.log(
   '[h4] comms git line:',
   await page

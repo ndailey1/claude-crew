@@ -622,15 +622,14 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Their toolbox',
     say: () =>
-      'The buttons under Info and actions are their toolbox. History keeps past ' +
+      'This ⋯ button opens their toolbox. History keeps past ' +
       'conversations: search them, read one or pick it up again. Start fresh begins a new ' +
       'conversation.\n' +
       'Terminal lists every command they ran. Export saves the chat as a file. After a long ' +
       'chat, Compact sums it up so they have room to think.\n' +
       'And when a teammate suggests a command in a reply, it comes with a Run button: one ' +
       'click runs it in their folder.',
-    // Folded away, the buttons have no place on screen: point at the line that opens them.
-    target: () => ['.comms-fold[open] .comms-actions', '.comms-fold:not([open]) > summary'],
+    target: () => ['.comms-more'],
     enter: (c, host) => showManager(c, host, 'comms'),
     skip: (c) => !manager(c)
   },

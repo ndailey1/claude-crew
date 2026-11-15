@@ -802,33 +802,51 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   font-size: 11px;
 }
-/* The fold around it: closed, only its one-line summary shows and the chat gets the room. */
-.comms-fold {
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 11px;
-}
-.comms-fold > summary {
-  padding: 6px 12px;
-  color: var(--muted);
-  cursor: pointer;
-}
-.comms-fold > .comms-meta {
-  padding-top: 2px;
-  border-bottom: 0;
-}
-.comms-actions {
+/* One quiet line: today's work, context, then Review (when there is something) and the ⋯ menu. */
+.comms-status {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  min-height: 24px;
+  font: 11px var(--mono);
+  color: var(--muted);
 }
-.comms-actions button {
-  font-size: 11px;
+.comms-status > .pop-anchor {
+  margin-left: auto;
+}
+.comms-status .link {
+  font: inherit;
+}
+.comms-review {
+  font: 500 11px var(--ui);
   padding: 3px 8px;
 }
-.comms-session {
-  margin-left: auto;
+.comms-more {
+  width: 28px;
+  height: 22px;
+  font-size: 16px;
+  line-height: 1;
+}
+.comms-menu {
+  top: calc(100% + 4px);
+  min-width: 170px;
+  gap: 2px;
+  padding: 6px;
+}
+.comms-menu button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  font: 500 12px var(--ui);
+  padding: 5px 8px;
+}
+.comms-menu button.danger {
+  color: var(--bad);
+}
+.comms-menu button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--panel-2);
 }
 
 /* Feed */

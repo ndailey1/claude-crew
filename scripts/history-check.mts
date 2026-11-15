@@ -79,11 +79,13 @@ let { app, page } = await launch()
 check('the seeded conversation shows in Comms', await comms(page, 'Build the login page'))
 
 // Start fresh: Comms empties, the conversation is in History.
-await page.click('.comms-actions button:has-text("Start fresh")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("Start fresh")')
 await page.waitForSelector('.comms-panel .feed.empty')
 check('start fresh: Comms is empty', (await engineer(page)).log.length === 0)
 check('start fresh: a new session', (await engineer(page)).agent.sessionId === null)
-await page.click('.comms-actions button:has-text("History")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("History")')
 await items(page).first().waitFor()
 check('history: lists the conversation', (await items(page).count()) === 1)
 check(
@@ -121,7 +123,8 @@ check(
 )
 
 // A restart keeps past conversations.
-await page.click('.comms-actions button:has-text("Start fresh")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("Start fresh")')
 await page.waitForSelector('.comms-panel .feed.empty')
 await app.close()
 ;({ app, page } = await launch())
@@ -133,7 +136,8 @@ check(
 )
 
 // Delete.
-await page.click('.comms-actions button:has-text("History")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("History")')
 await items(page).first().click()
 await page.click('.modal.history button:has-text("Delete")')
 await page.waitForSelector('.history-body')

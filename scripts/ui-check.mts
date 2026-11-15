@@ -60,7 +60,8 @@ await page.locator('.seg button', { hasText: 'Map' }).click()
 
 // The Terminal view opens and closes again (closing it once took the whole window with it).
 await row('Engineer').click()
-await page.click('.comms-actions button:has-text("Terminal")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("Terminal")')
 await page.waitForSelector('.terminal-dialog')
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)

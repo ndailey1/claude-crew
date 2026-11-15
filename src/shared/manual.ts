@@ -68,20 +68,25 @@ export const MANUAL: ManualSection[] = [
     text:
       'Click any manager in the crew list to open their Comms and give them a task straight ' +
       'from the box at the bottom (Send task); the CEO is told so it stays in the loop. A ' +
-      "manager's Comms also shows their folder (click it to open it), what they have spent, " +
-      'and buttons: Review (when they work on a project with git), Start fresh (starts a new ' +
+      "manager's Comms also shows one status line under their name: today's work, how full " +
+      'the context is, and a Review button whenever there are changes to look at. The ⋯ ' +
+      'button at the end of that line opens the rest: Review (when they work on a project ' +
+      'with git), Start fresh (starts a new ' +
       'conversation and keeps the old one in History; the files stay), History (past ' +
       'conversations: search them, open one to read it, and click Resume this conversation to ' +
       'carry on from where it stopped; the current one then moves to History; tick All ' +
       "teammates to search everyone's conversations, including what they are on now), " +
-      'Export (saves the conversation as a Markdown file), Terminal (read-only: every ' +
+      'Terminal (read-only: every ' +
       'command they ran with its output, and every one you ran), ' +
-      'Remove (takes them off the crew; their folder stays), ' +
-      'and Stop while they work. (Show technical details, in Settings under Chat, adds the ' +
-      'technical side: tools, tokens and turns.) Under the costs, Context ' +
-      'shows how much of the conversation Claude holds in mind out of what fits (amber from ' +
-      '60%, red from 85%); Compact sums the conversation up to free room, when they are not ' +
-      'on a task. "Then hand to" under the ' +
+      'Export (saves the conversation as a Markdown file), To-do (their list), Compact, ' +
+      'Open folder and ' +
+      'Remove (takes them off the crew; their folder stays). Stop is next to the message box ' +
+      'while they work. (Show technical details, in Settings under Chat, adds the ' +
+      "technical side: tools, tokens and turns, and each teammate's folder, branch and " +
+      'session.) The context figure ' +
+      'is how much of the conversation Claude holds in mind out of what fits; from 60% it ' +
+      'becomes a bar with a Compact button (amber, red from 85%). Compact sums the ' +
+      'conversation up to free room, when they are not on a task. "Then hand to" under the ' +
       'box passes the finished result to another teammate.'
   },
   {
@@ -287,7 +292,7 @@ export const MANUAL: ManualSection[] = [
       "Run button under it: click it and the command runs in that teammate's folder, with " +
       'its output right there; Stop ends it, Run again repeats it. You never type into a ' +
       'terminal. A risky command (deleting, pushing, sudo and the like) asks you first. ' +
-      "Everything run this way also shows in the teammate's Terminal (a button in their Comms). " +
+      "Everything run this way also shows in the teammate's Terminal (in the ⋯ menu of their Comms). " +
       'When a command starts a local web server (it prints an address like localhost:5173), a ' +
       'Preview button appears next to its output; links to such an address in a reply get one ' +
       'too. Preview opens the page in a window of its own, and Cmd+R reloads it there.'

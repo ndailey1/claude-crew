@@ -293,7 +293,8 @@ if (from !== 'remove') {
 
 // 5. Remove a teammate.
 await page.click('.crew-row[data-agent="designer"]')
-await page.click('.comms-actions button:has-text("Remove")')
+await page.click('.comms-more')
+await page.click('.comms-menu button:has-text("Remove")')
 await page.waitForTimeout(800)
 await beat('after-remove')
 

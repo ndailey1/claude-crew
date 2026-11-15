@@ -1,8 +1,8 @@
 import type { AgentInfo, AgentSnapshot, AgentUsage } from '../../../shared/types'
 import { COST_HINT, todayUsage, tokens, totalTokens, work } from './fmt'
 
-// Today's work for the agent in Comms, with its last task. Tokens and turns only show with the
-// feed's details.
+// Today's work for the agent in Comms, on one line. The last task is in the tooltip; with the
+// chat's technical details it shows too, along with tokens and turns.
 export function UsageBadge({
   usage,
   details = false
@@ -15,16 +15,15 @@ export function UsageBadge({
   return (
     <div
       className="usage-line"
-      title={`${COST_HINT} All time: ${work(usage.total.costUsd)} over ${usage.total.tasks} task${usage.total.tasks === 1 ? '' : 's'}.`}
+      title={`${COST_HINT}${last ? ` Last task: ${work(last.costUsd)}.` : ''} All time: ${work(usage.total.costUsd)} over ${usage.total.tasks} task${usage.total.tasks === 1 ? '' : 's'}.`}
     >
       <span>
         Today {work(today?.costUsd ?? 0)} · {today?.tasks ?? 0} task{today?.tasks === 1 ? '' : 's'}
         {details && ` · ${tokens(today ? totalTokens(today) : 0)} tokens`}
       </span>
-      {last && (
+      {details && last && (
         <span>
-          Last task {work(last.costUsd)}
-          {details && ` · ${last.turns} turn${last.turns === 1 ? '' : 's'}`}
+          Last task {work(last.costUsd)} · {last.turns} turn{last.turns === 1 ? '' : 's'}
         </span>
       )}
     </div>

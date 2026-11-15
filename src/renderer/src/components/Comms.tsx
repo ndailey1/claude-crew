@@ -31,11 +31,10 @@ import { useRunsOf } from '../commandRuns'
 import { TodoDialog } from './TodoDialog'
 import { QueueList } from './QueueList'
 import { Checklist } from './Checklist'
-import { ReviewButton } from './ReviewPanel'
+import { Popover } from './Popover'
+import { ReviewPanel } from './ReviewPanel'
 import { QueueNotice, UsageBadge } from './UsageBadge'
 
-// Whether the block under the teammate's name is folded, kept between launches.
-const META_KEY = 'crew.commsMeta'
 // Slash commands: the composer's own buttons, typed at the start of the box. /save takes the
 // text to keep after it; the others run on Enter.
 const SLASH = [
@@ -180,14 +179,6 @@ export function Comms({
   const draft = drafts[agent.id] ?? ''
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
-  // The folder, usage and buttons under the name fold away to leave the chat more room.
-  const [metaOpen, setMetaOpen] = useState(() => {
-    try {
-      return localStorage.getItem(META_KEY) !== 'closed'
-    } catch {
-      return true
-    }
-  })
   const [history, setHistory] = useState(false)
   const [terminal, setTerminal] = useState(false)
   const running = useRunsOf(agent.id, agent.workdir).filter((r) => r.endedAt === null).length
@@ -249,6 +240,19 @@ export function Comms({
   const busy = agent.running
   const canReview = !!repo
   const [reviewOpen, setReviewOpen] = useState(false)
+  // Shown next to the status only while there is something to review.
+  const changes = gitNow?.status
+  const toReview = !changes
+    ? null
+    : changes.changed
+      ? `Review ${changes.changed} change${changes.changed === 1 ? '' : 's'}`
+      : changes.ahead
+        ? `Review ${changes.ahead} checkpoint${changes.ahead === 1 ? '' : 's'}`
+        : null
+  // How full the conversation's context is (Guide's is not shown).
+  const contextShare =
+    agent.context && !guide ? Math.min(1, agent.context.used / agent.context.window) : null
+  const compact = (): void => void attempt(() => window.api.compact(agent.id))
   const setDraft = (text: string): void => setDrafts((d) => ({ ...d, [agent.id]: text }))
 
   // The menus above the box: "/" at the start offers the slash commands that apply; "@" at the
@@ -554,149 +558,213 @@ export function Comms({
         </span>
       </div>
 
-      <details
-        className="comms-fold"
-        open={metaOpen}
-        onToggle={(e) => {
-          const open = e.currentTarget.open
-          setMetaOpen(open)
-          try {
-            localStorage.setItem(META_KEY, open ? 'open' : 'closed')
-          } catch {
-            // storage unavailable; the choice just won't persist
-          }
-        }}
-      >
-        <summary>Info and actions</summary>
-        <div className="comms-meta">
-          {guide ? (
-            log.length === 0 && (
+      <div className="comms-meta">
+        {guide
+          ? log.length === 0 && (
               <span className="hint">
                 Ask me how anything in Claude Crew works. I can&apos;t do work or change anything;
                 for that, ask the CEO.
               </span>
             )
-          ) : ceo ? (
+          : ceo &&
             // The explanation is for the first visit; once there is a conversation it only repeats.
             log.length === 0 && (
               <span className="hint">Ask for anything. Risky steps still come to you first.</span>
-            )
-          ) : (
-            <button
-              className="link mono"
-              onClick={() => window.api.openPath(agent.workdir)}
-              title={SHOW_IN_FOLDER}
-            >
-              {agent.workdir}
-            </button>
-          )}
-          {gitNow && (
-            <div className="git-line">
-              {gitNow.status ? (
-                <>
-                  <span
-                    title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
-                  >
-                    {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'}{' '}
-                    since the last checkpoint
-                  </span>
-                  <span
-                    title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
-                  >
-                    {gitNow.status.ahead} checkpoint{gitNow.status.ahead === 1 ? '' : 's'} not yet
-                    in {gitNow.status.base}
-                    {gitNow.status.behind ? ` · ${gitNow.status.behind} behind` : ''}
-                  </span>
-                </>
-              ) : (
-                <span className="composer-error">{gitNow.error ?? "Couldn't read the folder"}</span>
-              )}
-              <button className="link" onClick={refreshGit} title="Check again">
-                ↻
-              </button>
-            </div>
-          )}
+            )}
+        <div className="comms-status">
           <UsageBadge usage={snapshot.usage} details={details} />
-          {agent.context && !guide && (
-            <ContextMeter
-              used={agent.context.used}
-              window={agent.context.window}
-              busy={busy}
-              onCompact={() => void attempt(() => window.api.compact(agent.id))}
-            />
+          {contextShare !== null && contextShare < 0.6 && (
+            <span
+              className="comms-context"
+              title="How much of the conversation Claude holds in mind, out of what fits"
+            >
+              context {Math.round(contextShare * 100)}%
+            </span>
           )}
-          <div className="comms-actions">
-            {canReview && (
-              <ReviewButton
-                agentId={agent.id}
-                agentName={agent.name}
-                hasRepo
-                busy={busy}
-                open={reviewOpen}
-                onOpen={setReviewOpen}
-              />
-            )}
-            <button
-              disabled={busy}
-              onClick={() => {
-                if (
-                  !confirm(
-                    `Start fresh with ${agent.name}? They start a new conversation; this one is kept in History, where you can read it or pick it up again. Their files stay as they are.`
-                  )
-                )
-                  return
-                void attempt(() => window.api.reset(agent.id))
-              }}
-              title="Starts a new conversation; this one is kept in History"
-            >
-              Start fresh
+          {!guide && running > 0 && (
+            <button className="link" onClick={() => setTerminal(true)}>
+              {running} command{running === 1 ? '' : 's'} running
             </button>
+          )}
+          {toReview && (
             <button
-              onClick={() => setHistory(true)}
-              title="Past conversations: search them, read them, pick one up again"
+              className="comms-review"
+              onClick={() => setReviewOpen(true)}
+              title="See what changed; save a checkpoint, catch up with the main copy, publish for review"
             >
-              History
+              {toReview}
             </button>
-            {!guide && (
+          )}
+          <Popover
+            label={`More for ${agent.name}`}
+            className="comms-menu"
+            trigger={(open, toggle) => (
               <button
-                onClick={() => setTerminal(true)}
-                title="Every command they ran, and every one you ran from a Run button, with the output"
+                className={`icon-button comms-more ${open ? 'on' : ''}`}
+                onClick={toggle}
+                aria-label={`More for ${agent.name}`}
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                title="More: history, a fresh start and the rest"
               >
-                Terminal{running ? ` (${running} running)` : ''}
+                ⋯
               </button>
             )}
-            {!guide && (
-              <button
-                disabled={!snapshot.log.length}
-                onClick={() => void attempt(() => window.api.exportConversation(agent.id))}
-                title="Save this conversation as a Markdown file"
-              >
-                Export
-              </button>
-            )}
-            {!ceo && !guide && (
-              <button
-                onClick={() => setListing(true)}
-                title="Their to-do list: what you sent here for later and what they suggested, in full"
-              >
-                To-do{mine ? ` (${mine})` : ''}
-              </button>
-            )}
-            {!ceo && !guide && (
-              <button className="danger" disabled={busy} onClick={remove}>
-                Remove
-              </button>
-            )}
-            {details && (
-              <span className="mono muted comms-session">
-                {agent.model ?? 'model —'} · session{' '}
-                {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
-              </span>
-            )}
-          </div>
+          >
+            {(close) => {
+              const item = (run: () => void) => (): void => {
+                close()
+                run()
+              }
+              return (
+                <>
+                  {canReview && (
+                    <button
+                      onClick={item(() => setReviewOpen(true))}
+                      title="See what changed; save a checkpoint, catch up with the main copy, publish for review"
+                    >
+                      Review
+                    </button>
+                  )}
+                  <button
+                    disabled={busy}
+                    onClick={item(() => {
+                      if (
+                        !confirm(
+                          `Start fresh with ${agent.name}? They start a new conversation; this one is kept in History, where you can read it or pick it up again. Their files stay as they are.`
+                        )
+                      )
+                        return
+                      void attempt(() => window.api.reset(agent.id))
+                    })}
+                    title="Starts a new conversation; this one is kept in History"
+                  >
+                    Start fresh
+                  </button>
+                  <button
+                    onClick={item(() => setHistory(true))}
+                    title="Past conversations: search them, read them, pick one up again"
+                  >
+                    History
+                  </button>
+                  {!guide && (
+                    <button
+                      onClick={item(() => setTerminal(true))}
+                      title="Every command they ran, and every one you ran from a Run button, with the output"
+                    >
+                      Terminal{running ? ` (${running} running)` : ''}
+                    </button>
+                  )}
+                  {!guide && (
+                    <button
+                      disabled={!snapshot.log.length}
+                      onClick={item(
+                        () => void attempt(() => window.api.exportConversation(agent.id))
+                      )}
+                      title="Save this conversation as a Markdown file"
+                    >
+                      Export
+                    </button>
+                  )}
+                  {!ceo && !guide && (
+                    <button
+                      onClick={item(() => setListing(true))}
+                      title="Their to-do list: what you sent here for later and what they suggested, in full"
+                    >
+                      To-do{mine ? ` (${mine})` : ''}
+                    </button>
+                  )}
+                  {contextShare !== null && (
+                    <button
+                      disabled={busy || contextShare < 0.05}
+                      onClick={item(compact)}
+                      title={
+                        busy
+                          ? 'Compact when they are not on a task'
+                          : 'Sum the conversation up so far, to free room; the details are kept in the summary'
+                      }
+                    >
+                      Compact
+                    </button>
+                  )}
+                  {!ceo && !guide && (
+                    <button
+                      onClick={item(() => void window.api.openPath(agent.workdir))}
+                      title={SHOW_IN_FOLDER}
+                    >
+                      Open folder
+                    </button>
+                  )}
+                  {!ceo && !guide && (
+                    <button className="danger" disabled={busy} onClick={item(remove)}>
+                      Remove
+                    </button>
+                  )}
+                </>
+              )
+            }}
+          </Popover>
         </div>
-      </details>
+        {agent.context && contextShare !== null && contextShare >= 0.6 && (
+          <ContextMeter
+            used={agent.context.used}
+            window={agent.context.window}
+            busy={busy}
+            onCompact={compact}
+          />
+        )}
+        {details && !ceo && !guide && (
+          <button
+            className="link mono"
+            onClick={() => window.api.openPath(agent.workdir)}
+            title={SHOW_IN_FOLDER}
+          >
+            {agent.workdir}
+          </button>
+        )}
+        {details && gitNow && (
+          <div className="git-line">
+            {gitNow.status ? (
+              <>
+                <span
+                  title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
+                >
+                  {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'} since
+                  the last checkpoint
+                </span>
+                <span
+                  title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
+                >
+                  {gitNow.status.ahead} checkpoint{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
+                  {gitNow.status.base}
+                  {gitNow.status.behind ? ` · ${gitNow.status.behind} behind` : ''}
+                </span>
+              </>
+            ) : (
+              <span className="composer-error">{gitNow.error ?? "Couldn't read the folder"}</span>
+            )}
+            <button className="link" onClick={refreshGit} title="Check again">
+              ↻
+            </button>
+          </div>
+        )}
+        {details && (
+          <span className="mono muted comms-session">
+            {agent.model ?? 'model —'} · session{' '}
+            {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
+          </span>
+        )}
+      </div>
 
+      {reviewOpen && canReview && (
+        <ReviewPanel
+          agentId={agent.id}
+          agentName={agent.name}
+          hasRepo
+          busy={busy}
+          onClose={() => setReviewOpen(false)}
+        />
+      )}
       {terminal && (
         <TerminalDialog
           agentId={agent.id}
