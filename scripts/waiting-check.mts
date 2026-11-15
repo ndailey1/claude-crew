@@ -189,6 +189,13 @@ const agent = (s: any): { status: string; activity: string } => s.snapshot().age
   s.handle(result('running'))
   s.complete(s.interim.result, s.bgNames())
   check('session end: unfinished', s.outcome?.unfinished, 'tour-check')
+  check('session end: not ok', s.outcome?.ok, false)
+  check('session end: roster says failed', agent(s).status, 'failed')
+  check(
+    'session end: result bubble says failed',
+    s.snapshot().log.findLast((e: any) => e.kind === 'result')?.result.ok,
+    false
+  )
   s.stopWait()
 }
 

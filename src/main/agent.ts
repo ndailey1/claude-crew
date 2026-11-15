@@ -1483,14 +1483,15 @@ export class AgentSession {
 
   // One result bubble per task, however many results the SDK sent for it.
   private complete(result: TaskResult, unfinished?: string): void {
+    const ok = result.ok && !unfinished
     this.outcome = {
-      ok: result.ok && !unfinished,
+      ok,
       text: result.text,
       usage: result.usage,
       ...(unfinished && { unfinished })
     }
-    this.push({ kind: 'result', ts: Date.now(), result })
-    this.setStatus(result.ok ? 'done' : 'failed', 'Wrapping up session…')
+    this.push({ kind: 'result', ts: Date.now(), result: { ...result, ok } })
+    this.setStatus(ok ? 'done' : 'failed', 'Wrapping up session…')
   }
 
   // A teammate set to Auto whose session runs in another mode (Auto isn't offered for every
