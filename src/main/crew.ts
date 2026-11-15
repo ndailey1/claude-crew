@@ -202,9 +202,9 @@ const DAILY_BRIEFING_HOUR = 8
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
 export const MAX_HANDOFF_DEPTH = 3
 // The CEO may hand out this many tasks for one request of the Owner's (follow-ups included),
-// so a report that leads to another delegation can't go round for ever. Tasks that failed, were
-// stopped or never ran are given back (see Board.forgetDelegation), so only work that was done
-// or is under way counts. A new message from the Owner starts a new request and a fresh count.
+// so a report that leads to another delegation can't go round for ever. Every attempt counts,
+// failed ones too (a failed task may be sent again, but not endlessly). A new message from the
+// Owner starts a new request and a fresh count.
 export const MAX_DELEGATIONS = 20
 const MAX_HANDOFF_EVENTS = 30
 const MAX_AWAY_ITEMS = 200
@@ -1098,7 +1098,7 @@ export class Crew {
     if (!todo || !request) return
     if (!ok) return this.patchTodo(todo.id, { status: 'open', request: undefined })
     const finished = (todo.finished ?? 0) + 1
-    if (finished >= this.board.delegated(request).length)
+    if (finished >= this.board.active(request).length)
       this.patchTodo(todo.id, { status: 'done', doneAt: Date.now(), finished })
     else this.patchTodo(todo.id, { finished })
   }
@@ -1480,12 +1480,7 @@ export class Crew {
     if (running && !running.request) running.request = randomUUID()
     const request = running?.request ?? randomUUID()
     const done = this.board.delegated(request)
-    const same = (t: string): string => t.replace(/\s+/g, ' ').trim().toLowerCase()
-    if (
-      done.some(
-        (d) => d.split('\n')[0] === target.id && same(d.slice(target.id.length + 1)) === same(task)
-      )
-    )
+    if (this.board.hasDelegation(request, target.id, task))
       return (
         `Not delegated again: ${target.name} already has that exact task from you for this ` +
         'request, and it is queued, running or finished (a failed or stopped one can be sent ' +
@@ -1936,11 +1931,11 @@ export class Crew {
       const todo = this.runtime.todos.find(
         (t) => t.request === task.request && t.status === 'doing'
       )
-      if (todo && task.request && !this.board.delegated(task.request).length)
+      if (todo && task.request && !this.board.active(task.request).length)
         this.patchTodo(todo.id, { status: 'open', request: undefined })
     }
     if (task.source === 'delegated' && !outcome.ok)
-      this.board.forgetDelegation(task.request, task.delegation)
+      this.board.failDelegation(task.request, task.delegation)
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed)
     if (task.source === 'delegated') this.todoTaskEnded(task.request, outcome.ok)
@@ -2106,7 +2101,7 @@ export class Crew {
   // the agent (a manager's report to the CEO, say) waits as a note for its next turn.
   private unqueued(id: string, tasks: QueuedTask[]): void {
     for (const t of tasks) {
-      if (t.source === 'delegated') this.board.forgetDelegation(t.request, t.delegation)
+      if (t.source === 'delegated') this.board.failDelegation(t.request, t.delegation)
       if (t.source === 'delegated' || t.from === 'To-do') this.todoTaskEnded(t.request, false)
       if (t.note) this.board.deliver(id, t.note)
     }

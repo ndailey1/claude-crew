@@ -127,6 +127,8 @@ interface StoredBoard extends BoardState {
   notes?: Record<string, string[]>
   delegations?: Record<string, string[]>
 }
+// Put before a delegation that failed, so it no longer matches its manager's id.
+const FAILED_MARK = 'failed:'
 // Requests whose delegations are remembered; the oldest are forgotten past this.
 const MAX_REQUESTS = 50
 
@@ -223,7 +225,7 @@ export class Board {
     return this.delegations.get(request) ?? []
   }
 
-  // Returns the entry it recorded, for forgetDelegation.
+  // Returns the entry it recorded, for failDelegation.
   recordDelegation(request: string, managerId: string, task: string): string {
     const entry = `${managerId}\n${task}`
     const list = [...this.delegated(request), entry]
@@ -235,17 +237,31 @@ export class Board {
     return entry
   }
 
-  // A delegated task that failed, was stopped or never ran no longer counts: the CEO may hand
-  // out the same task again, and it doesn't use up the request's allowance.
-  forgetDelegation(request: string | undefined, entry: string | undefined): void {
+  // A delegated task that failed, was stopped or never ran stays on the list, so it still counts
+  // towards the request's allowance, but marked: the CEO may send the same task again, and
+  // active() leaves it out.
+  failDelegation(request: string | undefined, entry: string | undefined): void {
     const list = request ? this.delegations.get(request) : undefined
     const at = list && entry ? list.indexOf(entry) : -1
     if (!request || !list || at < 0) return
     this.delegations.set(
       request,
-      list.filter((_, i) => i !== at)
+      list.map((d, i) => (i === at ? FAILED_MARK + d : d))
     )
     this.save()
+  }
+
+  // Whether this manager already has this exact task (queued, running or finished) for the request.
+  hasDelegation(request: string, managerId: string, task: string): boolean {
+    const same = (t: string): string => t.replace(/\s+/g, ' ').trim().toLowerCase()
+    return this.active(request).some(
+      (d) => d.split('\n')[0] === managerId && same(d.slice(managerId.length + 1)) === same(task)
+    )
+  }
+
+  // The delegations that are queued, running or finished (not the failed ones).
+  active(request: string): string[] {
+    return this.delegated(request).filter((d) => !d.startsWith(FAILED_MARK))
   }
 
   snapshot(): BoardState {

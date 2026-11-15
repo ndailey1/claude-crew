@@ -1,8 +1,8 @@
-// The CEO's delegation list per request (Board.recordDelegation / forgetDelegation), without the
-// app: a delegated task that failed, was stopped or never ran is taken off again, so the same
-// task can be sent again and it doesn't use up the request's allowance; one that finished stays.
+// The CEO's delegation list per request (Board.recordDelegation / failDelegation), without the
+// app: a delegated task that failed, was stopped or never ran is marked failed, so the same task
+// can be sent again, but every attempt still counts towards the request's allowance.
 // Usage: npx tsx scripts/delegation-ledger-check.mts
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Board } from '../src/main/board'
@@ -24,24 +24,42 @@ const board = new Board(
 )
 
 const a = board.recordDelegation('r1', 'ada', 'build it')
-const b = board.recordDelegation('r1', 'bob', 'review it')
+board.recordDelegation('r1', 'bob', 'review it')
 check('two delegations count', board.delegated('r1').length, 2)
+check('a live task is a duplicate', board.hasDelegation('r1', 'ada', ' Build  IT '), true)
 
-board.forgetDelegation('r1', a)
-check('a failed one is given back', board.delegated('r1'), ['bob\nreview it'])
+board.failDelegation('r1', a)
+check('a failed one still counts', board.delegated('r1').length, 2)
+check('a failed one is not active', board.active('r1'), ['bob\nreview it'])
+check('a failed one can be sent again', board.hasDelegation('r1', 'ada', 'build it'), false)
 const again = board.recordDelegation('r1', 'ada', 'build it')
-check('the same task can be recorded again', board.delegated('r1').length, 2)
+check('the resend counts too', board.delegated('r1').length, 3)
+check('the resend is a duplicate', board.hasDelegation('r1', 'ada', 'build it'), true)
+board.failDelegation('r1', again)
+check('failing the resend marks that one', board.active('r1'), ['bob\nreview it'])
 
-board.forgetDelegation('r1', a)
-board.forgetDelegation('r1', a)
-check('forgetting removes one entry at a time', board.delegated('r1').length, 1)
-check('the finished one stays', board.delegated('r1'), ['bob\nreview it'])
-void b
-void again
-board.forgetDelegation(undefined, a)
-board.forgetDelegation('nope', a)
-board.forgetDelegation('r1', undefined)
-check('unknown request or entry is ignored', board.delegated('r1').length, 1)
+// The F1 loop: a task that always fails, sent again every time, ends at the cap.
+const CAP = Number(/MAX_DELEGATIONS = (\d+)/.exec(readFileSync('src/main/crew.ts', 'utf8'))?.[1])
+let sent = 0
+for (let i = 0; i < 100; i++) {
+  if (board.hasDelegation('loop', 'ada', 'always fails')) break
+  if (board.delegated('loop').length >= CAP) break
+  board.failDelegation('loop', board.recordDelegation('loop', 'ada', 'always fails'))
+  sent++
+}
+check('an always-failing task stops at the limit', sent, CAP)
+
+const src = readFileSync('src/main/crew.ts', 'utf8')
+check(
+  'the limit message names the limit and how to go on',
+  /the limit of[\s\S]*is reached[\s\S]*any new message/.test(src),
+  true
+)
+
+board.failDelegation(undefined, a)
+board.failDelegation('nope', a)
+board.failDelegation('r1', undefined)
+check('unknown request or entry is ignored', board.active('r1').length, 1)
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)
