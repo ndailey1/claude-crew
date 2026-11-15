@@ -1,7 +1,7 @@
 // Reliability of the CEO's delegation loop and the gates around it, live on Haiku with tiny
 // tasks: two reports arriving close together both reach the CEO; a report that arrives while
 // the CEO's queue is paused waits in the queue (and survives a restart); Stop with delegated
-// tasks queued keeps them on hold without waking the CEO, and Resume runs them; the CEO stops a
+// tasks queued keeps them on hold and wakes the CEO once to say what is unfinished, and Resume runs them; the CEO stops a
 // manager with stop_work; a plan-only hold lifts once the account check
 // turns ok (an Owner task is refused meanwhile, a hand-off waits); away mode answers a pending
 // question without an "Approve now" item; the CEO's queue goes on by itself after a restart;
@@ -216,12 +216,18 @@ check(
   held?.agent.queued === 1 && held.agent.paused === 'Stopped',
   JSON.stringify({ queued: held?.agent.queued, paused: held?.agent.paused })
 )
-await page.waitForTimeout(3000)
-const afterStop = await agentOf('ceo')
+const stoppedFrom = (log: LogEntry[]): number =>
+  tasks(log).filter((t) => t.from === 'Engineer' && /was stopped/.test(t.text)).length
+const stoppedBefore = stoppedFrom((await agentOf('ceo')).log)
+const toldOwner = await waitFor('the CEO to be told the task was stopped', async () => {
+  const c = await agentOf('ceo')
+  return stoppedFrom(c.log) > stoppedBefore && !c.agent.running && c
+})
+check('a stopped task wakes the CEO once, to tell the Owner what is unfinished', !!toldOwner)
 check(
-  'a stopped task does not wake the CEO',
-  !afterStop.agent.running && reportsFrom(afterStop.log, 'Engineer').length === before,
-  afterStop.agent.activity
+  'the held task is not run by that wake-up',
+  (await agentOf('engineer')).agent.queued === 1 &&
+    reportsFrom((await agentOf('ceo')).log, 'Engineer').length === before
 )
 await page.evaluate(() => window.api.resumeQueue('engineer'))
 const resumed = await waitFor('the held task to report after Resume', async () => {
@@ -251,6 +257,10 @@ const ceoStopped = await waitFor(
 )
 check('stop_work stops the manager', !!ceoStopped)
 await settle(['ceo', 'engineer'])
+check(
+  'the CEO is not woken for a stop it made itself',
+  stoppedFrom((await agentOf('ceo')).log) === stoppedBefore + 1
+)
 
 // ---------- 3. A report while the CEO's queue is paused (plan only), across a restart ----------
 console.log('\n# Report while the CEO is paused for the plan; restart keeps it')

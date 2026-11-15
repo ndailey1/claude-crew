@@ -831,7 +831,11 @@ export class AgentSession {
         })
         const outcome = this.outcome ?? {
           ok: false,
-          text: aborted ? 'Stopped' : failure ? `Session error: ${failure}` : 'Session error'
+          text: aborted
+            ? `Stopped.${this.progressNote()}`
+            : failure
+              ? `Session error: ${failure}`
+              : 'Session error'
         }
         this.hooks?.taskEnded(task, {
           ...outcome,

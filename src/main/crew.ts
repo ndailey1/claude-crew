@@ -249,6 +249,12 @@ const REPORT_PROMPT =
   "got done and anything that needs their attention. If the Owner's request still needs more " +
   "work, delegate the next step; otherwise don't start anything new."
 
+// What the CEO is told to do when the Owner stopped a manager's delegated task.
+const STOPPED_PROMPT =
+  'That is the note above. Tell the Owner in two or three plain sentences which task was ' +
+  'stopped, what got done and what is left, and offer to send the rest out again. Start ' +
+  'nothing unless they ask.'
+
 const SETTING_DEFAULTS = {
   purpose: '',
   model: null,
@@ -554,6 +560,8 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
 export class Crew {
   private agents!: StoredAgent[]
   private sessions = new Map<string, AgentSession>()
+  // Managers the CEO itself stopped (stop_work, removal): their stopped task needs no wake-up.
+  private ceoStops = new Set<string>()
   private file: string
   private briefingFile: string
   private briefing: Briefing | null = null
@@ -1782,6 +1790,7 @@ export class Crew {
     }
     const session = this.session(manager.id)
     session.clearQueue('the manager is being removed')
+    if (session.busy) this.ceoStops.add(manager.id)
     session.stop()
     for (let i = 0; i < 20 && session.busy; i++) await new Promise((r) => setTimeout(r, 250))
     this.remove(manager.id)
@@ -1795,7 +1804,10 @@ export class Crew {
     const stopped = this.managers().filter(
       (a) => this.session(a.id).busy && (!key || a.name.toLowerCase() === key || a.id === key)
     )
-    for (const a of stopped) this.session(a.id).stop()
+    for (const a of stopped) {
+      this.ceoStops.add(a.id)
+      this.session(a.id).stop()
+    }
     if (!stopped.length)
       return key ? `Nothing stopped: no manager named "${name}" is working.` : 'Nobody is working.'
     return (
@@ -1932,6 +1944,7 @@ export class Crew {
       this.board.failDelegation(task.request, task.delegation)
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed)
+    this.ceoStops.delete(id)
     if (task.source === 'delegated') this.todoTaskEnded(task.request, outcome.ok)
     // Once this task is really over, anything waiting for a free team can start.
     setTimeout(() => this.startWaitingTodos(), TODO_START_DELAY_MS)
@@ -2057,10 +2070,19 @@ export class Crew {
           ? 'the task you delegated'
           : 'the hand-off that followed a task you delegated'
       if (outcome.stopped) {
-        this.board.deliver(
-          CEO_ID,
-          `${source.name} ${result} ${what}, before finishing it: "${clip(task.prompt, 300)}".`
-        )
+        const line = `${source.name} ${result} ${what}, before finishing it: "${clip(task.prompt, 300)}".`
+        // The CEO stopped it itself (stop_work, removing the manager): it knows. Otherwise the
+        // Owner did, and the CEO is woken to say what is unfinished, so nothing is left silent.
+        if (this.ceoStops.delete(source.id)) {
+          this.board.deliver(CEO_ID, line)
+          return
+        }
+        this.board.deliver(CEO_ID, `${line} Their progress: ${summary}${passedOn}`, {
+          prompt: STOPPED_PROMPT,
+          from: source.name,
+          display: `${source.name}'s task was stopped: ${clip(task.prompt, 160)}`,
+          request: task.request
+        })
         return
       }
       this.emit({ type: 'visit', from: source.id, to: CEO_ID, why: 'report' })
