@@ -195,6 +195,8 @@ interface CrewApi {
     ): Promise<void>
     defaultParent(): Promise<string>
     pickParent(): Promise<string | null>
+    /** A folder of notes to bring into a new project; null when cancelled. */
+    pickMaterial(): Promise<string | null>
     reveal(): Promise<void>
   }
   setLayout(layout: OfficeLayout | null): Promise<void>

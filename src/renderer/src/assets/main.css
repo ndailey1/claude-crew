@@ -3435,6 +3435,36 @@ button.ghost.crew-narrow {
   gap: 8px;
   color: var(--text);
 }
+.bring-in {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bring-in > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.bring-in[open] > summary {
+  margin-bottom: 8px;
+}
+.bring-in .hint {
+  margin: 0;
+}
+.bring-in-tips {
+  font-size: 12px;
+  color: var(--muted);
+}
+.bring-in-tips summary {
+  cursor: pointer;
+}
+.bring-in-tips ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
 .new-project-where {
   display: flex;
   align-items: center;

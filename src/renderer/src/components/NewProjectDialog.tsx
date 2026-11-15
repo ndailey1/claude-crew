@@ -47,6 +47,90 @@ export function SetupChoice({
   )
 }
 
+// The optional step of New project: the Owner's own Claude work, pasted or from a folder. The
+// CEO reads it first, so it doesn't ask what the notes already say.
+function BringIn({
+  text,
+  folder,
+  disabled,
+  onText,
+  onFolder,
+  onError
+}: {
+  text: string
+  folder: string
+  disabled: boolean
+  onText: (v: string) => void
+  onFolder: (v: string) => void
+  onError: (v: string) => void
+}): React.JSX.Element {
+  return (
+    <details className="bring-in" open={!!(text || folder)}>
+      <summary>Bring in your Claude work (optional)</summary>
+      <p className="hint">
+        Already worked on this with Claude? Share it and your CEO will read it first, so they
+        won&apos;t ask what you&apos;ve already said. It&apos;s copied into your project folder and
+        stays on your computer. Skip it and nothing changes.
+      </p>
+      <label>
+        Paste notes, instructions or memory
+        <textarea
+          value={text}
+          onChange={(e) => onText(e.target.value)}
+          placeholder="Paste anything here: your notes, a claude.ai Project's instructions, or what Claude remembers about you"
+          rows={5}
+          maxLength={100000}
+          disabled={disabled}
+        />
+      </label>
+      <details className="bring-in-tips">
+        <summary>How do I copy these from Claude?</summary>
+        <ul>
+          <li>
+            <strong>What Claude remembers about you:</strong> in Claude, open Settings → Your Claude
+            → Manage and copy what you see. Or ask Claude: &quot;Write out everything you remember
+            about me, word for word.&quot;
+          </li>
+          <li>
+            <strong>A claude.ai Project&apos;s instructions:</strong> open the Project, then its
+            instructions (the &quot;Set project instructions&quot; panel) and copy the text.
+          </li>
+          <li>
+            <strong>Your own notes:</strong> copy them from any document or app.
+          </li>
+        </ul>
+      </details>
+      <div className="new-project-where">
+        <span>Or a folder of notes</span>
+        <span className="mono" title={folder}>
+          {folder || 'No folder chosen'}
+        </span>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() =>
+            void window.api.project
+              .pickMaterial()
+              .then((p) => p && onFolder(p))
+              .catch((err) => onError(message(err)))
+          }
+        >
+          {folder ? 'Change…' : 'Choose folder…'}
+        </button>
+        {folder && (
+          <button type="button" disabled={disabled} onClick={() => onFolder('')}>
+            Remove
+          </button>
+        )}
+      </div>
+      <p className="hint">
+        A folder of notes, documents, or Claude Code files (CLAUDE.md, the memory folder). Only text
+        files (.md, .txt) are read; your original files are never changed.
+      </p>
+    </details>
+  )
+}
+
 // New project: name an idea, and the app makes an empty folder for it and a new crew whose CEO
 // plans it with you before anyone is hired. The crew you have now is saved.
 export function NewProjectDialog({
@@ -60,6 +144,8 @@ export function NewProjectDialog({
   const [idea, setIdea] = useState('')
   const [parent, setParent] = useState('')
   const [path, setPath] = useState<SetupPath | null>(null)
+  const [notes, setNotes] = useState('')
+  const [folder, setFolder] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -74,7 +160,14 @@ export function NewProjectDialog({
     setError(null)
     setBusy(true)
     try {
-      await window.api.project.create({ name, idea, parent, path })
+      const material = { text: notes.trim() || undefined, folder: folder || undefined }
+      await window.api.project.create({
+        name,
+        idea,
+        parent,
+        path,
+        ...(material.text || material.folder ? { material } : {})
+      })
       onClose()
     } catch (err) {
       setError(message(err))
@@ -119,6 +212,14 @@ export function NewProjectDialog({
             maxLength={2000}
           />
         </label>
+        <BringIn
+          text={notes}
+          folder={folder}
+          disabled={busy}
+          onText={setNotes}
+          onFolder={setFolder}
+          onError={setError}
+        />
         <SetupChoice value={path} onChange={setPath} />
         <div className="new-project-where">
           <span>Its folder goes in</span>
@@ -171,7 +272,13 @@ function settings(m: PlannedManager): string {
 }
 
 // The plan card's foldable part: the summary, each proposed manager and the project notes.
-function PlanBody({ plan }: { plan: NonNullable<ProjectState['plan']> }): React.JSX.Element {
+function PlanBody({
+  plan,
+  background
+}: {
+  plan: NonNullable<ProjectState['plan']>
+  background?: string
+}): React.JSX.Element {
   const team = (id: string): string => TEAMS.find((t) => t.id === id)?.name ?? id
   return (
     <>
@@ -205,9 +312,15 @@ function PlanBody({ plan }: { plan: NonNullable<ProjectState['plan']> }): React.
           </li>
         ))}
       </ul>
-      {plan.notes && (
+      {(plan.notes || background) && (
         <details>
           <summary className="project-card-sub">Project notes (CLAUDE.md)</summary>
+          {background && (
+            <div className="project-card-plan">
+              <strong>Background</strong>
+              <div>{background}</div>
+            </div>
+          )}
           <div className="project-card-plan">{plan.notes}</div>
         </details>
       )}
@@ -237,7 +350,7 @@ export function ProjectPlanCard({ project }: { project: ProjectState }): React.J
           </button>
         </span>
       </div>
-      {!folded && <PlanBody plan={plan} />}
+      {!folded && <PlanBody plan={plan} background={project.background} />}
       {error && (
         <div className="import-error" role="alert">
           {error}

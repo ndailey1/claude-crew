@@ -89,6 +89,8 @@ export interface BoardHooks {
   delegate(from: BoardAgent, manager: string, task: string, context: string): string
   // While planning a new project: the CEO's plan and team go to the Owner to approve.
   proposeTeam(plan: ProjectPlan): string
+  // While planning a new project with the Owner's own material: the CEO's short summary of it.
+  saveBackground(summary: string): string
   // A manager asks the CEO to hire; returns what request_hire answers.
   requestHire(from: BoardAgent, spec: Partial<HireSpec>, why: string): string
   // The CEO approves or declines a request (or hires on its own); returns what hire answers.
@@ -456,6 +458,18 @@ export class Board {
         },
         async ({ manager, task, context }) =>
           text(this.hooks.delegate(me(), manager, task.trim(), (context ?? '').trim()))
+      ),
+      tool(
+        'save_background',
+        "Only when the Owner brought in notes from their own Claude work while setting up a new project: save your short summary of that material (plain words, up to about 15 lines) as the opening 'Background' section of the project notes. Call it once, before you ask the Owner anything. Call it again to replace it.",
+        {
+          summary: z
+            .string()
+            .describe(
+              'Who the Owner is, what they are making, what is already decided, their tone and preferences, and what to avoid'
+            )
+        },
+        async ({ summary }) => text(this.hooks.saveBackground(summary.trim()))
       ),
       tool(
         'propose_team',

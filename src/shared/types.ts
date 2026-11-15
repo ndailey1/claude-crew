@@ -306,6 +306,10 @@ export interface ProjectState {
   plan: ProjectPlan | null
   // Set up with Import: an existing repo, which the app doesn't write PLAN.md or CLAUDE.md in.
   imported?: boolean
+  // New project: notes the Owner brought in from their Claude work (see importMaterial), and
+  // the CEO's short summary of them, which opens the project notes (CLAUDE.md).
+  material?: { files: number; skipped: number }
+  background?: string
 }
 
 // How the CEO sets up a new crew: a planning session of detailed questions, or from the
@@ -318,6 +322,8 @@ export interface NewProjectInput {
   // The folder the project's own folder is made in.
   parent: string
   path?: SetupPath | null
+  // Optional: the Owner's own Claude work, to copy into the project and read before planning.
+  material?: { text?: string; folder?: string }
 }
 
 // 'new' starts another crew for the project and puts it on screen; the current one keeps working.

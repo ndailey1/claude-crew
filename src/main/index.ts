@@ -17,7 +17,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { isTeam, type Crew } from './crew'
 import { Fleet } from './fleet'
 import { repoRoot } from './git'
-import { defaultParent } from './project'
+import { defaultParent, pickedMaterialFolders } from './project'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
 import { attachmentProblem } from './policy'
 import { GUIDE_ID } from '../shared/types'
@@ -392,6 +392,17 @@ function registerIpc(): void {
       title: 'Choose where to make the project folder'
     })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  // The folder of notes to bring into a new project: only folders picked here are accepted.
+  handle('project:pickMaterial', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Choose a folder of notes, docs or Claude Code files'
+    })
+    const folder = result.canceled ? null : (result.filePaths[0] ?? null)
+    if (folder) pickedMaterialFolders.add(folder)
+    return folder
   })
   // Only ever the current project's own folder: the renderer can't pass a path.
   handle('project:reveal', async () => {

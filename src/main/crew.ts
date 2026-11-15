@@ -28,8 +28,11 @@ import {
   hiredPrompt,
   makeProjectFolder,
   planningPrompt,
+  readMaterial,
   storedProject,
-  writePlan
+  writeMaterial,
+  writePlan,
+  type MaterialFile
 } from './project'
 import { analyzeRepo, cleanProposal } from './importer'
 import {
@@ -629,6 +632,7 @@ export class Crew {
         crewReport: () => this.crewReport(),
         delegate: (from, manager, task, context) => this.delegate(from, manager, task, context),
         proposeTeam: (plan) => this.proposeTeam(plan),
+        saveBackground: (summary) => this.saveBackground(summary),
         requestHire: (from, spec, why) => this.requestHire(from, spec, why),
         hire: (from, d) => this.hire(from, d),
         removeTeammate: (from, name, reason) => this.removeTeammate(from, name, reason),
@@ -1561,14 +1565,31 @@ export class Crew {
     if (!idea) throw new Error('Say in a sentence or two what you want to make')
     // Plan only: re-check once in case the Owner just signed in, then refuse.
     if (planBlock() && !(await this.checkPlan()).ok && planBlock()) throw new Error(PLAN_ONLY)
+    // The Owner's own Claude work, if they brought some, is checked before a folder is made.
+    const material = readMaterial(input?.material)
     const { dir, git } = await makeProjectFolder(
       name,
       idea,
       String(input?.parent || defaultParent())
     )
-    this.host
-      .create(name, [this.ceoAgent(), this.guideAgent()])
-      .beginProject({ name, dir, idea, git, stage: 'planning', plan: null }, setupPath(input?.path))
+    writeMaterial(dir, material.files, git)
+    const brought = material.files.length
+      ? { files: material.files.length, skipped: material.skipped }
+      : undefined
+    this.host.create(name, [this.ceoAgent(), this.guideAgent()]).beginProject(
+      {
+        name,
+        dir,
+        idea,
+        git,
+        stage: 'planning',
+        plan: null,
+        ...(brought && { material: brought })
+      },
+      setupPath(input?.path),
+      undefined,
+      material.files
+    )
   }
 
   // Import: the folder analysis's proposal goes to the CEO as a draft, who sets the crew up with
@@ -1607,12 +1628,17 @@ export class Crew {
   }
 
   // A crew just made by newProject (or given an import): the CEO sets it up with the Owner.
-  beginProject(project: ProjectState, path: SetupPath | null, draft?: OrgProposal): void {
+  beginProject(
+    project: ProjectState,
+    path: SetupPath | null,
+    draft?: OrgProposal,
+    material?: MaterialFile[]
+  ): void {
     this.runtime = { ...this.runtime, project }
     this.saveRuntime()
     this.emit({ type: 'project', project })
     this.session(CEO_ID).enqueue({
-      prompt: planningPrompt(project, path, draft),
+      prompt: planningPrompt(project, path, draft, material),
       effort: 'low',
       source: 'owner',
       request: randomUUID(),
@@ -1620,6 +1646,19 @@ export class Crew {
         ? `Set up a crew for "${project.name}"`
         : `New project "${project.name}": ${project.idea}`
     })
+  }
+
+  // The CEO's save_background tool: its summary of the Owner's own material opens the notes.
+  private saveBackground(raw: string): string {
+    const p = this.runtime.project
+    if (!p || p.stage !== 'planning' || !p.material)
+      return 'Not saved: the Owner brought in no material for this project.'
+    const background = raw.trim().slice(0, 4000)
+    if (!background) return 'Not saved: write the summary.'
+    this.runtime = { ...this.runtime, project: { ...p, background } }
+    this.saveRuntime()
+    this.emit({ type: 'project', project: this.runtime.project })
+    return 'Saved. Now continue: skip what the material answers, and confirm it back to the Owner.'
   }
 
   // The CEO's propose_team tool: the plan and team wait on a card for the Owner.

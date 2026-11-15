@@ -157,6 +157,7 @@ const api = {
       ipcRenderer.invoke('project:import', proposal, repo, mode, path),
     defaultParent: (): Promise<string> => ipcRenderer.invoke('project:defaultParent'),
     pickParent: (): Promise<string | null> => ipcRenderer.invoke('project:pickParent'),
+    pickMaterial: (): Promise<string | null> => ipcRenderer.invoke('project:pickMaterial'),
     reveal: () => ipcRenderer.invoke('project:reveal')
   },
   setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),
