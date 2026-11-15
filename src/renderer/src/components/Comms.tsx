@@ -733,7 +733,7 @@ export function Comms({
                   the last saved point
                 </span>
                 <span
-                  title={`${gitNow.status.ahead} saved point${gitNow.status.ahead === 1 ? '' : 's'} here not yet in ${gitNow.status.base}, and ${gitNow.status.behind} in ${gitNow.status.base} not yet here`}
+                  title={`${gitNow.status.ahead} saved point${gitNow.status.ahead === 1 ? '' : 's'} here not yet in ${gitNow.status.base}${gitNow.status.behind ? `, and ${gitNow.status.behind} in ${gitNow.status.base} not yet here` : ''}`}
                 >
                   {gitNow.status.ahead} saved point{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
                   {gitNow.status.base}

@@ -11,8 +11,8 @@ type Step = 'pick' | 'analyzing' | 'review' | 'creating'
 function plain(error: string): string | null {
   if (/no commits yet/i.test(error))
     return (
-      'This folder uses git, but nothing has been saved in it yet. Save a first checkpoint ' +
-      'there (in git terms: make a commit), then try again.'
+      'This folder uses git, but nothing has been saved in it yet. Save a first point ' +
+      'there, then try again.'
     )
   if (/not inside a git repository/i.test(error))
     return (
