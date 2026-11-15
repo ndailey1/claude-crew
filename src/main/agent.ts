@@ -122,7 +122,7 @@ export interface QueuedTask {
   note?: string
   // Its bubble is already in the chat: a task held back after it began isn't shown twice.
   shown?: boolean
-  // For a delegated task: its entry on the board's delegation list, taken off again if the task
+  // For a delegated task: its entry on the board's delegation list, marked failed if the task
   // fails, is stopped or is thrown out of the queue (see Board.failDelegation).
   delegation?: string
 }

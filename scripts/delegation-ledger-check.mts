@@ -38,7 +38,7 @@ check('the resend is a duplicate', board.hasDelegation('r1', 'ada', 'build it'),
 board.failDelegation('r1', again)
 check('failing the resend marks that one', board.active('r1'), ['bob\nreview it'])
 
-// The F1 loop: a task that always fails, sent again every time, ends at the cap.
+// The F2 loop: a task that always fails, sent again every time, ends at the cap.
 const CAP = Number(/MAX_DELEGATIONS = (\d+)/.exec(readFileSync('src/main/crew.ts', 'utf8'))?.[1])
 let sent = 0
 for (let i = 0; i < 100; i++) {
