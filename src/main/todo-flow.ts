@@ -26,6 +26,20 @@ export function todoVerdict(
   return !ceoHasWork && finished >= handedOut ? 'open' : 'wait'
 }
 
+// What becomes of an item under way when the CEO's turn for its request ends: 'open' if the
+// turn failed, otherwise as todoVerdict says. A task that failed fast and was re-sent counts,
+// so a first task no longer active (handedOut 0) does not by itself reopen the item.
+export function ceoTurnEnd(
+  ok: boolean,
+  finished: number,
+  handedOut: number,
+  ceoHasWork: boolean,
+  unretried: number
+): 'done' | 'open' | 'wait' {
+  if (!ok) return 'open'
+  return todoVerdict(finished, handedOut, ceoHasWork, unretried)
+}
+
 // Items under way whose request has no work left anywhere (no queued, running or held task, no
 // CEO step): they would say "doing" for ever. `alive` says whether a request still has work.
 export function staleTodos(todos: Todo[], alive: (request: string) => boolean): Todo[] {

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Todo } from '../src/shared/types'
 import { Board } from '../src/main/board'
-import { staleTodos, takeKind, todoDone, todoVerdict } from '../src/main/todo-flow'
+import { ceoTurnEnd, staleTodos, takeKind, todoDone, todoVerdict } from '../src/main/todo-flow'
 
 let failed = 0
 const check = (label: string, got: unknown, want: unknown): void => {
@@ -56,15 +56,25 @@ const verdict = (b: Board, r: string, finished: number, ceoWork: boolean): strin
   check('one failure not re-sent', b.unretried('r'), 1)
 }
 {
-  // The CEO's turn ends after a task failed fast and was re-sent: the item stays under way
-  // (crew.ts taskEnded no longer reopens it just because the first task is no longer active).
+  // The CEO's turn ends after its first task failed fast (no longer active, so handedOut is 0)
+  // and its failure report is queued: the item stays under way so the re-sent task counts.
+  // ceoTurnEnd is crew.ts taskEnded's decision, with the inputs todoSettle uses.
+  const turnEnd = (b: Board, r: string, ok: boolean, finished: number, ceoWork: boolean): string =>
+    ceoTurnEnd(ok, finished, b.active(r).length, ceoWork, b.unretried(r))
   const b = board()
   const first = b.recordDelegation('r', 'eng', 'build it')
   b.failDelegation('r', first)
+  check(
+    'CEO turn ends ok, first task failed, report queued: under way',
+    turnEnd(b, 'r', true, 0, true),
+    'wait'
+  )
   const again = b.recordDelegation('r', 'eng', 'build it, again')
-  check('CEO turn ends, re-sent task running: under way', verdict(b, 'r', 0, false), 'wait')
+  check('CEO turn ends, re-sent task running: under way', turnEnd(b, 'r', true, 0, false), 'wait')
   b.completeDelegation('r', again)
-  check('re-sent task finished: done', verdict(b, 'r', 1, false), 'done')
+  check('CEO turn ends, re-sent task finished: done', turnEnd(b, 'r', true, 1, false), 'done')
+  check('CEO turn ends ok, nothing delegated: open', turnEnd(board(), 'r', true, 0, false), 'open')
+  check('CEO turn failed: open', turnEnd(board(), 'r', false, 0, true), 'open')
 }
 {
   const b = board()
@@ -111,11 +121,7 @@ const verdict = (b: Board, r: string, finished: number, ceoWork: boolean): strin
 }
 
 const src = readFileSync('src/main/crew.ts', 'utf8')
-check(
-  'a CEO task ending settles the item',
-  /this\.todoSettle\(task\.request, task\)/.test(src),
-  true
-)
+check('a CEO task ending is decided by ceoTurnEnd', /ceoTurnEnd\(\s*outcome\.ok,/.test(src), true)
 check('a delegated task ending settles the item', /this\.todoSettle\(request\)/.test(src), true)
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

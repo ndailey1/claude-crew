@@ -25,7 +25,7 @@ import {
 } from './board'
 import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
-import { closeTodo, staleTodos, takeKind, todoVerdict } from './todo-flow'
+import { ceoTurnEnd, closeTodo, staleTodos, takeKind, todoVerdict } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
@@ -2138,15 +2138,22 @@ export class Crew {
     if (!source || isGuide(source)) return
     // The CEO finished with a to-do item without handing any of it out (it asked the Owner
     // something, say) or its turn failed: the item is open again rather than under way for
-    // ever. Otherwise the item may now be done (todoSettle). A task that failed
+    // ever. Otherwise the item may now be done (ceoTurnEnd). A task that failed
     // fast and was re-sent counts, so the board is not asked here whether work is active.
     if (isCeo(source)) {
       const todo = this.runtime.todos.find(
         (t) => t.request === task.request && t.status === 'doing'
       )
       if (todo && task.request) {
-        if (!outcome.ok) this.patchTodo(todo.id, { status: 'open', request: undefined })
-        else this.todoSettle(task.request, task)
+        const verdict = ceoTurnEnd(
+          outcome.ok,
+          todo.finished ?? 0,
+          this.board.active(task.request).length,
+          this.session(CEO_ID).hasWorkFor(task.request, task),
+          this.board.unretried(task.request)
+        )
+        if (verdict === 'done') this.patchTodo(todo.id, { status: 'done', doneAt: Date.now() })
+        else if (verdict === 'open') this.patchTodo(todo.id, { status: 'open', request: undefined })
       }
     }
     if (task.source === 'delegated') {
