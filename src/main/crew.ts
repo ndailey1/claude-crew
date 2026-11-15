@@ -689,7 +689,7 @@ export class Crew {
     if (orphaned.length)
       this.applySettled(
         { start: [], cancelled: orphaned },
-        'that manager is no longer in the crew',
+        'the manager it was for, or one it waited on, is no longer in the crew',
         false,
         'Claude Crew'
       )

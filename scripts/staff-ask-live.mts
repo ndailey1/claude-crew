@@ -3,7 +3,7 @@
 // then Ops asks the Owner with AskUserQuestion (2-4 choices, recommended first, no "Other").
 // The Owner types "Tangerine" and Ops's final result must carry it.
 //   npx electron-vite build && STAFFASK_TMP=<scratch> npx tsx scripts/staff-ask-live.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -30,7 +30,7 @@ const app: ElectronApplication = await electron.launch({
   env: { ...process.env, CREW_TOUR: 'off', CREW_PLAN_STUB: stub }
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}`)
 }

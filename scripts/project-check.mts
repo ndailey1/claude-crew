@@ -241,7 +241,10 @@ check(
   'every manager has their own worktree of the project',
   managers.length > 0 &&
     managers.every(
-      (m) => m.agent.workdir !== dir && existsSync(m.agent.workdir) && m.settings.repo === dir
+      (m) =>
+        m.agent.workdir !== dir &&
+        existsSync(m.agent.workdir) &&
+        samePath(m.settings.repo ?? '', dir)
     )
 )
 check(
