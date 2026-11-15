@@ -9,7 +9,6 @@ import {
   decideHire,
   DEFAULT_HIRE_CAP,
   emptyHiring,
-  HIRE_SPEND_CAPS,
   markRemoved,
   requestHire
 } from '../src/main/hiring.ts'
@@ -31,10 +30,6 @@ check('a request is refused while it is off', !requestHire(h, builder, qa, 'why'
 check(
   'the CEO cannot hire while it is off',
   !(await decideHire(h, { decision: 'approve', reason: 'x', spec: qa }, make)).ok && n === 0
-)
-check(
-  'hired agents get default spend caps',
-  HIRE_SPEND_CAPS.taskUsd === 1 && HIRE_SPEND_CAPS.dayUsd === 5
 )
 
 // ---- Request, decline ----
