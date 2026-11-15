@@ -676,7 +676,7 @@ export class AgentSession {
       let notes: string | null = null
       if (coord) {
         await coord.sync(true).catch(() => undefined)
-        coord.beginTask(task.source === 'dm')
+        coord.beginTask(task.source === 'dm', task.request)
         notes = coord.drainNotes()
         if (notes) this.push({ kind: 'board', ts: Date.now(), text: notes })
       }

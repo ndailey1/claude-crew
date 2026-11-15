@@ -104,8 +104,10 @@ export interface Coordination {
   context(): string
   drainNotes(): string | null
   // Call when a task starts: resets the per-task message budget. `woken` says the task was
-  // started by a message or a report, so it can't wake anyone else (no wake-up loops).
-  beginTask(woken: boolean): void
+  // started by a message or a report, so it can't wake anyone else (no wake-up loops), except
+  // to answer the CEO. `request` is the Owner's request the task belongs to, which a message
+  // sent from it carries on.
+  beginTask(woken: boolean, request?: string): void
   observe(toolName: string, input: Record<string, unknown>): void
   // Reads the real branch and changed files from git. With `baseline` it only records where the
   // agent starts (no edits are attributed, no branch conflict is raised); otherwise whatever
@@ -197,6 +199,8 @@ export class Board {
   private suggested = new Map<string, number>()
   // Agents whose current task was started by a direct message or a report.
   private wokenTask = new Set<string>()
+  // The Owner's request each agent's current task belongs to, so its messages keep the link.
+  private requestOf = new Map<string, string>()
   // Per agent: the files git showed as changed at the last sync, to spot what a command changed.
   private snapshots = new Map<string, Map<string, string>>()
   private syncedAt = new Map<string, number>()
@@ -325,9 +329,11 @@ export class Board {
               `Current board:\n${this.render(id)}`
             ].join('\n\n'),
       drainNotes: () => this.drain(id),
-      beginTask: (woken) => {
+      beginTask: (woken, request) => {
         this.sent.delete(id)
         this.suggested.delete(id)
+        if (request) this.requestOf.set(id, request)
+        else this.requestOf.delete(id)
         if (woken) this.wokenTask.add(id)
         else this.wokenTask.delete(id)
       },
@@ -669,10 +675,34 @@ export class Board {
       return `Not sent: you already sent ${MAX_DMS_PER_TASK} messages this task. Carry on with your work.`
     this.sent.set(from.id, sent + 1)
     const msg = body.trim().slice(0, MAX_DM_CHARS)
-    this.note(to.id, `DM from ${from.name}: ${msg}`)
+    const line = `DM from ${from.name}: ${msg}`
     this.hooks.log(from.id, `DM to ${to.name}: ${msg}`)
     this.emit({ type: 'visit', from: from.id, to: to.id, why: 'message' })
-    // A task started by a message can't start another, so agents can't wake each other in a loop.
+    const display = `Message from ${from.name}: ${msg}`
+    // A message to the CEO always starts a task (queued behind its current one), so a manager's
+    // "I'm blocked" is never a note nobody reads, and it carries the Owner's request so the CEO
+    // can tie it to the work. A woken manager may answer the CEO: the CEO's own wake-up can't
+    // wake anyone, which ends the chain.
+    if (
+      to.ceo &&
+      this.hooks.wake(
+        to.id,
+        {
+          prompt:
+            `${line}\n\nAct on it: decide, answer ${from.name} with message_agent or delegate ` +
+            'the next step. Tell the Owner only what they need to know or decide.',
+          from: from.name,
+          display,
+          request: this.requestOf.get(from.id),
+          note: line
+        },
+        true
+      )
+    )
+      return `Sent. ${to.name} will read it now, or after their current task if busy.`
+    this.note(to.id, line)
+    // Any other task started by a message can't start another, so agents can't wake each other
+    // in a loop.
     const woke =
       !this.wokenTask.has(from.id) &&
       this.hooks.wake(to.id, {
@@ -680,7 +710,8 @@ export class Board {
           `${from.name} sent you a direct message (in your notes). Handle it briefly; ` +
           'reply with message_agent only if they need an answer.',
         from: from.name,
-        display: `Message from ${from.name}: ${msg}`
+        display,
+        request: this.requestOf.get(from.id)
       })
     return woke
       ? `Sent. ${to.name} was idle and has started a short task to read it.`
@@ -892,7 +923,14 @@ export class Board {
   }
 
   private note(agentId: string, line: string): void {
-    this.notes.set(agentId, [...(this.notes.get(agentId) ?? []), line].slice(-MAX_NOTES))
+    const all = [...(this.notes.get(agentId) ?? []), line]
+    this.notes.set(agentId, all.slice(-MAX_NOTES))
+    // Never silent: the agent's feed says which notes it will not see.
+    if (all.length > MAX_NOTES)
+      this.hooks.log(
+        agentId,
+        `Note limit reached (${MAX_NOTES}): dropped the oldest unread note: ${all[all.length - MAX_NOTES - 1].slice(0, 200)}`
+      )
     this.save()
   }
 
