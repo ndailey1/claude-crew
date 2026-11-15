@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useDetails } from './details'
 import { errorText } from './fmt'
 
 // The CLAUDE.md in a teammate's folder: notes Claude reads at the start of every task there
@@ -7,6 +8,7 @@ export function ProjectNotes({ agentId }: { agentId: string }): React.JSX.Elemen
   const [file, setFile] = useState<{ path: string; text: string | null } | null>(null)
   const [draft, setDraft] = useState('')
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const details = useDetails()
 
   useEffect(() => {
     let alive = true
@@ -28,10 +30,10 @@ export function ProjectNotes({ agentId }: { agentId: string }): React.JSX.Elemen
   return (
     <>
       <p className="hint">
-        Claude reads this file at the start of every task in this folder: how to build and test,
+        Claude reads these notes at the start of every task in this folder: how to build and test,
         conventions, things to avoid. {file.text === null && 'There is none yet; saving makes it.'}
       </p>
-      <div className="mono hint">{file.path}</div>
+      {details && <div className="mono hint">{file.path}</div>}
       <textarea
         className="project-notes"
         rows={12}
@@ -58,7 +60,7 @@ export function ProjectNotes({ agentId }: { agentId: string }): React.JSX.Elemen
               .catch((err) => setNote({ ok: false, text: errorText(err) }))
           }
         >
-          Save CLAUDE.md
+          {details ? 'Save CLAUDE.md' : 'Save notes'}
         </button>
         {changed && (
           <button type="button" onClick={() => setDraft(file.text ?? '')}>

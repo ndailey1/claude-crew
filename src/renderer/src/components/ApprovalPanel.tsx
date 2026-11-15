@@ -2,6 +2,7 @@ import type { PermissionDecision, PermissionRequest, RuleSuggestion } from '../.
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
 import { describe } from '../../../shared/describe'
+import { useDetails } from './details'
 import { AlwaysAllow } from './RuleOffer'
 import { QuestionPanel } from './QuestionPanel'
 import { PlanPanel } from './PlanPanel'
@@ -76,6 +77,7 @@ export function ApprovalPanel({
   palette,
   onRevise
 }: Props): React.JSX.Element {
+  const details = useDetails()
   if (request.toolName === 'ExitPlanMode')
     return (
       <PlanPanel
@@ -109,7 +111,13 @@ export function ApprovalPanel({
       )}
       <div className="approval-head">
         <span className="approval-badge">Approval needed</span>
-        <span title={`${request.toolName} ${String(request.input.file_path ?? '')}`.trim()}>
+        <span
+          title={
+            details
+              ? `${request.toolName} ${String(request.input.file_path ?? '')}`.trim()
+              : undefined
+          }
+        >
           {request.agentName} wants to {describe(request.toolName, request.input, workdir).ask}
         </span>
       </div>

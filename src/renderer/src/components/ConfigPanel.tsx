@@ -23,6 +23,7 @@ import { Avatar } from './Avatar'
 import { changedKeys, useFlash, type ConfigEdits, type SaveStatus } from './configDraft'
 import { ConnectorsSkills } from './ConnectorsSkills'
 import { ScheduleCard } from './ScheduleCard'
+import { useDetails } from './details'
 import { errorText } from './fmt'
 import { PolicySections } from './PolicySections'
 
@@ -112,6 +113,9 @@ export function ConfigPanel({
   const id = snapshot.agent.id
   // The CEO has no code folder, staff, team room, look or access mode of its own.
   const ceo = id === CEO_ID
+  // Off: no tool names in tooltips, and the Advanced card (code folders, rules by tool name)
+  // is put away.
+  const details = useDetails()
   const saved = snapshot.settings
   const mine = edits[id]
   const draft: AgentSettings = { ...saved, ...mine }
@@ -238,7 +242,7 @@ export function ConfigPanel({
       saved.repo &&
       !confirm(
         `Have ${draft.name} work in a different folder instead? They leave their working copy ` +
-          `of ${saved.repo.split('/').pop()} (it stays on your computer, checkpoints and all) ` +
+          `of ${saved.repo.split('/').pop()} (it stays on your computer, saved points and all) ` +
           'and are no longer connected to it.'
       )
     )
@@ -595,7 +599,7 @@ export function ConfigPanel({
               <div className="config-label">Never allow</div>
               <div className="check-list">
                 {TOOL_GROUPS.map((g) => (
-                  <label key={g.id} title={g.tools.join(', ')}>
+                  <label key={g.id} title={details ? g.tools.join(', ') : undefined}>
                     <input
                       type="checkbox"
                       checked={g.tools.every((t) => blocked.has(t))}
@@ -642,13 +646,19 @@ export function ConfigPanel({
           </Section>
           <PolicySections snapshot={snapshot} Section={Section} ceo={ceo} />
           <Section
-            title="Project notes (CLAUDE.md)"
+            title={details ? 'Project notes (CLAUDE.md)' : 'Project notes'}
             summary="What Claude reads first in this folder"
           >
             <ProjectNotes agentId={id} />
           </Section>
 
-          {!ceo && (
+          {!ceo && !details && (
+            <p className="hint config-more">
+              Project folders and a few rarely needed rules are put away. Turn on Show technical
+              details in Settings to see them.
+            </p>
+          )}
+          {!ceo && details && (
             <Section
               title="Advanced"
               summary={

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ApprovalRule } from '../../../shared/types'
 import { describeRule } from '../../../shared/rules'
 import type { SaveStatus } from './configDraft'
+import { useDetails } from './details'
 import { errorText } from './fmt'
 import { RULE_KINDS as KINDS, ruleKind } from './rules'
 
@@ -19,6 +20,7 @@ export function ApprovalRules({
   onStatus?: (status: SaveStatus) => void
 }): React.JSX.Element {
   const [kind, setKind] = useState(KINDS[0])
+  const details = useDetails()
   const [otherTool, setOtherTool] = useState('')
   const [match, setMatch] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +84,10 @@ export function ApprovalRules({
       )}
       {rules.map((r) => (
         <div key={r.id} className="rule-row">
-          <span className="rule-desc" title={`${ruleKind(r.tool)} (${r.tool})`}>
+          <span
+            className="rule-desc"
+            title={details ? `${ruleKind(r.tool)} (${r.tool})` : undefined}
+          >
             {describeRule(r)}
           </span>
           <button

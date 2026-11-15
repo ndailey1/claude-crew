@@ -179,7 +179,7 @@ export function SettingsDialog({
         <Section title="Chat">
           <label
             className="settings-check"
-            title="Also show the technical side: each step's tool and input, board bookkeeping, tokens and turns, and each teammate's folder, branch and session"
+            title="Also show the technical side, everywhere in the app: each step's tool and input, board bookkeeping, tokens and turns, folders, branches and the commands behind Check changes, and the Advanced card in Config"
           >
             <input
               type="checkbox"
