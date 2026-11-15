@@ -29,7 +29,11 @@ run('node', ['scripts/ensure-sdk.mjs', 'darwin-arm64', 'darwin-x64', 'win32-x64'
 run(npm, ['run', 'build'])
 
 const builds = [
-  { flags: ['--mac', 'dmg', '--arm64'], key: 'dmg', file: `Claude Crew ${version} (Mac Apple-Silicon).dmg` },
+  {
+    flags: ['--mac', 'dmg', '--arm64'],
+    key: 'dmg',
+    file: `Claude Crew ${version} (Mac Apple-Silicon).dmg`
+  },
   { flags: ['--mac', 'dmg', '--x64'], key: 'dmg', file: `Claude Crew ${version} (Mac Intel).dmg` },
   { flags: ['--win', 'zip', '--x64'], key: 'win', file: `Claude Crew ${version} (Windows).zip` }
 ]
