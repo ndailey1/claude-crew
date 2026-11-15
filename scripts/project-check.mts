@@ -73,12 +73,14 @@ const oldNames = before.agents.map((a) => a.agent.name).sort()
 await page.click('button.new-project-button:has-text("New project")')
 await page.waitForSelector('[role="dialog"][aria-label="New project"]')
 await page.waitForFunction(
-  () => document.querySelector('.new-project-where .mono')?.textContent?.trim() !== '…'
+  () =>
+    document.querySelector('.new-project-where:not(.bring-in-row) .mono')?.textContent?.trim() !==
+    '…'
 )
 check(
   'New opens the New project dialog with the projects folder filled in',
-  (await page.textContent('.new-project-where .mono'))?.trim() === projects,
-  (await page.textContent('.new-project-where .mono')) ?? ''
+  (await page.textContent('.new-project-where:not(.bring-in-row) .mono'))?.trim() === projects,
+  (await page.textContent('.new-project-where:not(.bring-in-row) .mono')) ?? ''
 )
 const start = page.locator('button:text-is("Start planning")')
 check('Start planning waits for a name and an idea', await start.isDisabled())

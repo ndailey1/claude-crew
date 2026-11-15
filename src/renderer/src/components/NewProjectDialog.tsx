@@ -93,7 +93,13 @@ function BringIn({
       .catch((err) => {
         if (!current) return
         onError(message(err))
-        if (handoffZip) onHandoffZip('')
+        // With both set, the zip alone says which one failed.
+        if (folder && handoffZip)
+          void window.api.project
+            .previewMaterial({ handoffZip })
+            .then(() => current && onFolder(''))
+            .catch(() => current && onHandoffZip(''))
+        else if (handoffZip) onHandoffZip('')
         else onFolder('')
       })
     return () => {
@@ -138,7 +144,7 @@ function BringIn({
             </li>
           </ul>
         </details>
-        <div className="new-project-where">
+        <div className="new-project-where bring-in-row">
           <span>Or a folder of notes</span>
           <span className="mono" title={folder}>
             {folder || 'No folder chosen'}
@@ -171,7 +177,7 @@ function BringIn({
             Copy this prompt and paste it into the Claude chat you want to move. Claude writes a
             handoff and zips it with the files it made. Code, text and data files (html, css, js,
             py, json, csv and the like) are copied into your project for your team to keep building
-            on.
+            on. Only use a zip from your own Claude chat.
           </p>
           <button
             type="button"
@@ -188,7 +194,7 @@ function BringIn({
           >
             {copied ? 'Copied' : 'Copy handoff prompt'}
           </button>
-          <div className="new-project-where">
+          <div className="new-project-where bring-in-row">
             <span>Then choose the zip</span>
             <span className="mono" title={handoffZip}>
               {handoffZip || 'No zip chosen'}

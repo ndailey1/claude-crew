@@ -216,9 +216,11 @@ function readZipFile(
     const ext = extname(name).toLowerCase()
     return (
       (TEXT_FILES.has(ext) ||
+        // A working file goes into the project as it is, so none of its name may be hidden
+        // (no .mcp.json or .env.json in the project folder).
         (WORK_FILES.has(ext) &&
           !LOCK_FILES.has(parts[parts.length - 1]) &&
-          !parts.includes('.claude'))) &&
+          !parts.some((p) => p.startsWith('.')))) &&
       parts.every(
         (p, i) =>
           p !== '__MACOSX' &&
@@ -227,9 +229,10 @@ function readZipFile(
       )
     )
   }
-  const { entries, tooBig } = readZip(buf, wanted)
+  const handoff = (name: string): boolean => /(^|\/)HANDOFF\.md$/i.test(name)
+  const { entries, tooBig } = readZip(buf, wanted, handoff)
   const rank = (name: string): number =>
-    /(^|\/)HANDOFF\.md$/i.test(name) ? 0 : WORK_FILES.has(extname(name).toLowerCase()) ? 2 : 1
+    handoff(name) ? 0 : WORK_FILES.has(extname(name).toLowerCase()) ? 2 : 1
   entries.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
   const files: MaterialFile[] = []
   let skipped = tooBig

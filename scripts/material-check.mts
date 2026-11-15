@@ -28,6 +28,7 @@ import {
   writeMaterial,
   writePlan
 } from '../src/main/project'
+import { ZIP_LIMITS, readZip, safeZipName } from '../src/main/zip'
 import { HANDOFF_PROMPT } from '../src/shared/handoff'
 import type { ProjectState } from '../src/shared/types'
 
@@ -376,6 +377,8 @@ z.writestr('..\\\\back.md', 'backslash')
 z.writestr('__MACOSX/._HANDOFF.md', 'mac junk')
 z.writestr('bomb.md', 'A' * 50_000_000)
 z.writestr('ok/deep.md', 'deep')
+z.writestr('bell\\x07.md', 'control character')
+z.writestr('two\\nlines.md', 'newline')
 z.close()
 `,
   evilZip
@@ -399,6 +402,89 @@ check(
     .map((f) => f.name)
     .join() === 'site/index.html'
 )
+check(
+  'a name with a control character is refused',
+  safeZipName('a\x07.md') === null &&
+    safeZipName('a\nb.md') === null &&
+    safeZipName('a\x7f.md') === null &&
+    safeZipName('ok/fine name.md') === 'ok/fine name.md'
+)
+
+// The total unpacked size is capped too, and HANDOFF.md is unpacked first so it always fits.
+const totalZip = join(tmp, 'total.zip')
+execFileSync('python3', [
+  '-I',
+  '-c',
+  `
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED)
+for i in range(10):
+    z.writestr('big%d.txt' % i, 'a' * 1_900_000)
+z.writestr('HANDOFF.md', 'last handoff')
+z.close()
+`,
+  totalZip
+])
+const totalBuf = readFileSync(totalZip)
+const inTotal = readZip(
+  totalBuf,
+  () => true,
+  (n) => /(^|\/)HANDOFF\.md$/i.test(n)
+)
+const totalBytes = inTotal.entries.reduce((n, e) => n + e.data.length, 0)
+check(
+  'zip: all files together unpack to no more than the total; the rest are counted',
+  totalBytes <= ZIP_LIMITS.totalBytes && inTotal.entries.length === 7 && inTotal.tooBig === 4,
+  `${inTotal.entries.length} entries, ${totalBytes} bytes, ${inTotal.tooBig} too big`
+)
+check(
+  'zip: HANDOFF.md is kept even when it is last and the total runs out',
+  inTotal.entries[0]?.name === 'HANDOFF.md' &&
+    !readZip(totalBuf, () => true).entries.some((e) => e.name === 'HANDOFF.md')
+)
+pickedHandoffZips.add(totalZip)
+const totalRead = readMaterial({ handoffZip: totalZip })
+check(
+  'zip: the read keeps HANDOFF.md first and counts what the total left out',
+  totalRead.files[0]?.name === 'from-chat/HANDOFF.md' &&
+    totalRead.files[0].text === 'last handoff' &&
+    totalRead.skipped >= 4,
+  `${totalRead.files.map((f) => f.name).join()} ${totalRead.skipped}`
+)
+
+// A working file goes into the project as is, so no part of its name may be hidden; notes keep
+// their rules (.claude is read, other hidden folders are not).
+const dotDir = join(tmp, 'dots')
+put(join(dotDir, 'HANDOFF.md'), 'handoff')
+put(join(dotDir, '.mcp.json'), '{"mcpServers":{}}')
+put(join(dotDir, '.env.json'), '{"KEY":"x"}')
+put(join(dotDir, '.eslintrc.json'), '{}')
+put(join(dotDir, 'src', '.config.js'), 'x')
+put(join(dotDir, '.claude', 'notes.md'), 'claude notes')
+put(join(dotDir, '.claude', 'x.json'), '{}')
+put(join(dotDir, '.hidden', 'n.md'), 'hidden note')
+put(join(dotDir, 'app.js'), 'ok')
+const dotZip = join(tmp, 'dots.zip')
+execFileSync('zip', ['-qr', dotZip, '.'], { cwd: dotDir })
+pickedHandoffZips.add(dotZip)
+const dots = readMaterial({ handoffZip: dotZip })
+check(
+  'zip: .mcp.json, .env.json and other hidden names are not working files',
+  dots.files
+    .filter((f) => f.work)
+    .map((f) => f.name)
+    .join() === 'app.js',
+  dots.files.map((f) => f.name).join()
+)
+check(
+  'zip: note rules are unchanged (.claude notes read, other hidden folders not)',
+  dots.files
+    .filter((f) => !f.work)
+    .map((f) => f.name)
+    .join() === 'from-chat/HANDOFF.md,from-chat/.claude/notes.md',
+  dots.files.map((f) => f.name).join()
+)
+
 const evilDir = (await makeProjectFolder('Evil', 'x', parent)).dir
 writeMaterial(evilDir, evil.files, false)
 check(
