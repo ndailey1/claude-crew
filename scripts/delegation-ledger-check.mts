@@ -59,7 +59,9 @@ check(
 )
 check(
   'a failed report repeats the rule to the CEO',
-  /outcome\.ok \? '' : ` \$\{FAILURE_RULE\}`/.test(crewSrc),
+  /outcome\.ok \|\| outcome\.unfinished \? '' : ` \$\{FAILURE_RULE\}`/.test(
+    readFileSync('src/main/board.ts', 'utf8')
+  ) && /reportText\(source\.name/.test(crewSrc),
   true
 )
 
