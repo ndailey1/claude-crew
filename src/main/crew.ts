@@ -202,8 +202,10 @@ const DAILY_BRIEFING_HOUR = 8
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
 export const MAX_HANDOFF_DEPTH = 3
 // The CEO may hand out this many tasks for one request of the Owner's (follow-ups included),
-// so a report that leads to another delegation can't go round for ever.
-export const MAX_DELEGATIONS = 6
+// so a report that leads to another delegation can't go round for ever. Tasks that failed, were
+// stopped or never ran are given back (see Board.forgetDelegation), so only work that was done
+// or is under way counts. A new message from the Owner starts a new request and a fresh count.
+export const MAX_DELEGATIONS = 20
 const MAX_HANDOFF_EVENTS = 30
 const MAX_AWAY_ITEMS = 200
 // How long a summary waits for a busy CEO before giving up.
@@ -1492,7 +1494,9 @@ export class Crew {
     if (done.length >= MAX_DELEGATIONS)
       return (
         `Not delegated: you have already handed out ${MAX_DELEGATIONS} tasks for this request of ` +
-        "the Owner's. Report to the Owner instead, and let them decide what's next."
+        "the Owner's. Tell the Owner plainly that the limit of " +
+        `${MAX_DELEGATIONS} is reached, what is done and what is left, and that any new message ` +
+        'from them lets you carry on.'
       )
     const delegation = this.board.recordDelegation(request, target.id, task)
     // An item nobody had yet is now on the list of whoever the CEO gave it to.
