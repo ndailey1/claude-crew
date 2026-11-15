@@ -49,5 +49,14 @@ check(
   )
 )
 
+check(
+  'the CEO never hands out B in the same turn as A when B needs A',
+  /never hand out B in the same turn as A/.test(crew) && !/never hold one back/.test(crew)
+)
+check(
+  'managers are told not to end their turn on background checks',
+  /Never end your turn while checks or commands you started in the background/.test(crew)
+)
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

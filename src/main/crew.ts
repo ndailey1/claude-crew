@@ -518,8 +518,13 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
         'that teammate). Then reply to the Owner in two or three plain sentences ' +
         "saying who is doing what, and end your turn. Don't wait or poll: the result reaches " +
         'you in your notes and you are woken to report it. Tasks for one manager queue in the ' +
-        'order you hand them out, so hand them all out now: never hold one back until another ' +
-        'has finished.',
+        'order you hand them out, and work that does not depend on other work goes out ' +
+        'together. But when step B needs the result of step A (a review of a pre-check, a ' +
+        'test of a build), never hand out B in the same turn as A: a manager starts at once ' +
+        'when free, so B would run before A is done. Hand out A, say what is in motion, end ' +
+        'your turn, and hand out B when the report on A arrives and says A really finished ' +
+        '(a report that says checks are still running, or says NOT FINISHED, is not that: ' +
+        'wait, or ask the manager).',
       CEO_ASK_RULE,
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
         'what got done and anything that needs their attention. Only delegate again if the ' +
@@ -548,6 +553,10 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
       'checked; "Not done:" what is left and why; "Blocked / needs a decision:" what you need ' +
       'and from whom; "Files / branch:" what you changed. The CEO and the Owner act on it, so ' +
       'say plainly if the task is only part done.',
+    'Never end your turn while checks or commands you started in the background are still ' +
+      'running: your task is reported as done when you stop, and someone may start work that ' +
+      'depends on yours. Wait for them (or run them in the foreground with a time limit), and ' +
+      'report their result. If something cannot finish, say so under "Not done:".',
     WORKER_ASK_RULE,
     'When the Owner should run a command themselves (to start the app, say), put it alone in a ' +
       '```bash block: the dashboard gives it a Run button that runs it in your folder, so they ' +
