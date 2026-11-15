@@ -1,4 +1,5 @@
-import type { AgentUsage, Usage } from '../../../shared/types'
+import type { AgentUsage, Effort, Usage } from '../../../shared/types'
+import { plainMessage } from '../../../shared/plain'
 
 export const usd = (n: number): string =>
   `$${n === 0 ? '0' : n < 0.01 ? n.toFixed(3) : n < 100 ? n.toFixed(2) : Math.round(n)}`
@@ -27,11 +28,17 @@ const dayKey = (d = new Date()): string =>
 export const todayUsage = (u: AgentUsage): Usage | null => (u.day === dayKey() ? u.today : null)
 
 // An error as the main process raised it, without Electron's "Error invoking remote method"
-// wrapper or a leading "Error:".
+// wrapper or a leading "Error:", and with the refusals that speak git put in the app's words.
 export const errorText = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err))
-    .replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-    .replace(/^Error: /, '')
+  plainMessage(
+    (err instanceof Error ? err.message : String(err))
+      .replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+      .replace(/^Error: /, '')
+  ).say
+
+// An effort level as the picker names it.
+export const effortLabel = (level: Effort): string =>
+  level === 'xhigh' ? 'Very high' : level[0].toUpperCase() + level.slice(1)
 
 export function ago(ts: number): string {
   const min = Math.round((Date.now() - ts) / 60000)

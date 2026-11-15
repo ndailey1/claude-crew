@@ -2701,10 +2701,6 @@ textarea:focus {
   font: 11px var(--mono);
   color: var(--muted);
 }
-.crew-spend {
-  color: var(--text);
-  white-space: nowrap;
-}
 
 /* Paused queue */
 .queue-notice {
@@ -3381,7 +3377,26 @@ button.ghost.crew-narrow {
 .chip.usage .meter {
   width: 56px;
 }
-/* The result line's time and cost stay on one line, however long the message. */
+/* A run of steps folded into one line: the steps open underneath it. */
+.steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px 6px;
+  border-top: 1px solid var(--border);
+}
+/* A failure: the plain sentence, with what Claude or the computer said folded under it. */
+.failure {
+  min-width: 0;
+}
+.failure-raw {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+  color: var(--muted);
+}
+/* The result line's time stays on one line, however long the message. */
 .entry.result .mono {
   flex-shrink: 0;
   white-space: nowrap;

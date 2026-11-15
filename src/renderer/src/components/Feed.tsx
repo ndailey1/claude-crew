@@ -5,7 +5,8 @@ import { localUrls } from '../previewUrls'
 import remarkGfm from 'remark-gfm'
 import type { AgentSnapshot, LogEntry } from '../../../shared/types'
 import { cap, describe, inputOf, type Described, type ToolIcon } from '../../../shared/describe'
-import { COST_HINT, work } from './fmt'
+import { plainFailure, type Plain } from '../../../shared/plain'
+import { effortLabel } from './fmt'
 import { toolName } from './status'
 
 type ToolUse = Extract<LogEntry, { kind: 'tool_use' }>
@@ -80,8 +81,98 @@ function ToolCall({
         </span>
         <span className="tool-state">{state === 'pending' ? '…' : state === 'ok' ? '✓' : '✕'}</span>
       </summary>
+      {/* The line above is the teammate's description: the command itself is one click away. */}
+      {entry.name === 'Bash' && <pre className="tool-output mono">$ {entry.summary}</pre>}
       {result && <pre className="tool-output mono">{result.text || '(no output)'}</pre>}
     </details>
+  )
+}
+
+interface Step {
+  key: number
+  entry: ToolUse
+  said: Described
+  result?: ToolResult
+}
+
+// Steps that are never folded into a run: what a teammate says to you or to the crew.
+const OWN_LINE = new Set([
+  'AskUserQuestion',
+  'ExitPlanMode',
+  'mcp__crew__message_agent',
+  'mcp__crew__delegate',
+  'mcp__crew__post_update',
+  'mcp__crew__add_todo',
+  'mcp__crew__remove_teammate'
+])
+
+// A run this long or longer shows as one line.
+const FOLD_FROM = 3
+
+const TALLY: Partial<Record<ToolIcon, [string, string]>> = {
+  read: ['read', 'file'],
+  run: ['ran', 'command'],
+  edit: ['edited', 'file'],
+  create: ['created', 'file'],
+  search: ['made', 'search'],
+  web: ['looked up', 'page'],
+  helper: ['brought in', 'helper']
+}
+
+// "read 6 files, ran 5 commands, edited 4 files", in the order each kind first came up.
+function tally(steps: Step[]): string {
+  const counts = new Map<string, number>()
+  for (const { said } of steps) {
+    const kind = TALLY[said.icon] ? said.icon : 'tool'
+    counts.set(kind, (counts.get(kind) ?? 0) + 1)
+  }
+  return [...counts]
+    .map(([kind, n]) => {
+      const [verb, noun] = TALLY[kind as ToolIcon] ?? ['took', 'other step']
+      return `${verb} ${n} ${noun}${n === 1 ? '' : noun === 'search' ? 'es' : 's'}`
+    })
+    .join(', ')
+}
+
+// A run of steps as one line that opens: the step in hand while it runs, a tally once done.
+function Steps({ steps }: { steps: Step[] }): React.JSX.Element {
+  const last = steps[steps.length - 1]
+  const pending = !last.result
+  const text = pending
+    ? `Step ${steps.length}: ${last.said.doing}`
+    : `${steps.length} steps: ${tally(steps)}`
+  return (
+    <details className={`entry tool steps tool-${pending ? 'pending' : 'ok'}`}>
+      <summary>
+        <Icon icon="list" />
+        <span className="tool-main">
+          <span className="tool-text" title={text}>
+            {text}
+          </span>
+        </span>
+        <span className="tool-state">{pending ? '…' : '✓'}</span>
+      </summary>
+      <div className="steps-list">
+        {steps.map((s) => (
+          <ToolCall key={s.key} entry={s.entry} said={s.said} result={s.result} details={false} />
+        ))}
+      </div>
+    </details>
+  )
+}
+
+// A failure in plain words; what Claude or the computer said is one click away.
+function Failure({ plain }: { plain: Plain }): React.JSX.Element {
+  return (
+    <div className="failure">
+      <span>{plain.say}</span>
+      {plain.details && (
+        <details className="approval-raw">
+          <summary>Show details</summary>
+          <pre className="mono failure-raw">{plain.details}</pre>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -245,14 +336,47 @@ function renderEntries(
   agentId?: string
 ): React.ReactNode {
   const components = blocksFor(agentId, workdir)
-  return log.map((e, i) => {
+  const out: React.ReactNode[] = []
+  // The run of steps being gathered: a short one stays as lines, a long one folds into one.
+  let run: Step[] = []
+  const flush = (): void => {
+    if (run.length >= FOLD_FROM) out.push(<Steps key={`run${run[0].key}`} steps={run} />)
+    else
+      for (const s of run)
+        out.push(
+          <ToolCall key={s.key} entry={s.entry} said={s.said} result={s.result} details={false} />
+        )
+    run = []
+  }
+  log.forEach((e, i) => {
+    if (e.kind === 'tool_result') return
+    if (e.kind === 'tool_use') {
+      const said = describe(e.name, inputOf(e.name, e.summary, e.about), workdir)
+      if (said.housekeeping && !details) return
+      const result = results.get(e.toolUseId)
+      // With technical details every step keeps its own line; so does a step that failed.
+      if (!details && !OWN_LINE.has(e.name) && !result?.isError) {
+        run.push({ key: i, entry: e, said, result })
+        return
+      }
+      flush()
+      out.push(<ToolCall key={i} entry={e} said={said} result={result} details={details} />)
+      return
+    }
+    flush()
+    out.push(renderEntry(e, i))
+  })
+  flush()
+  return out
+
+  function renderEntry(e: LogEntry, i: number): React.ReactNode {
     switch (e.kind) {
       case 'task':
         return (
           <div key={i} className="entry task">
             <div className="entry-meta">
               {e.from ?? 'You'} · {time(e.ts)}
-              {e.effort ? ` · ${e.effort} effort` : ''}
+              {e.effort ? ` · ${effortLabel(e.effort)} effort` : ''}
               {e.plan ? ' · plan first' : ''}
             </div>
             <div className="bubble">{e.text}</div>
@@ -281,19 +405,7 @@ function renderEntries(
             </div>
           </div>
         )
-      case 'tool_use': {
-        const said = describe(e.name, inputOf(e.name, e.summary), workdir)
-        if (said.housekeeping && !details) return null
-        return (
-          <ToolCall
-            key={i}
-            entry={e}
-            said={said}
-            result={results.get(e.toolUseId)}
-            details={details}
-          />
-        )
-      }
+      case 'tool_use':
       case 'tool_result':
         return null
       case 'permission':
@@ -330,17 +442,17 @@ function renderEntries(
       case 'result':
         return (
           <div key={i} className={`entry result ${e.result.ok ? 'ok' : 'fail'}`}>
-            <span>{e.result.ok ? 'Task complete' : `Task failed: ${e.result.text}`}</span>
-            <span className="mono">
-              {(e.result.durationMs / 1000).toFixed(1)}s
-              {details && ` · ${e.result.turns} turn${e.result.turns === 1 ? '' : 's'}`}
-              {e.result.usage && (
-                <>
-                  {' · '}
-                  <span title={COST_HINT}>{work(e.result.usage.costUsd)}</span>
-                </>
-              )}
-            </span>
+            {e.result.ok ? (
+              <span>Task complete</span>
+            ) : (
+              <Failure plain={plainFailure(e.result.text, name)} />
+            )}
+            {details && (
+              <span className="mono">
+                {(e.result.durationMs / 1000).toFixed(1)}s · {e.result.turns} turn
+                {e.result.turns === 1 ? '' : 's'}
+              </span>
+            )}
           </div>
         )
       case 'board':
@@ -352,9 +464,9 @@ function renderEntries(
       case 'error':
         return (
           <div key={i} className="entry error">
-            {e.text}
+            <Failure plain={plainFailure(e.text, name)} />
           </div>
         )
     }
-  })
+  }
 }

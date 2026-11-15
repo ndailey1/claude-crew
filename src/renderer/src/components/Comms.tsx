@@ -23,7 +23,7 @@ import { Avatar } from './Avatar'
 import { ceoFraming } from './ceo'
 import { STATUS_LABEL } from './status'
 import { Feed } from './Feed'
-import { SHOW_IN_FOLDER, errorText } from './fmt'
+import { SHOW_IN_FOLDER, effortLabel, errorText } from './fmt'
 import { HandoffPicker } from './HandoffPicker'
 import { HistoryDialog } from './HistoryDialog'
 import { TerminalDialog } from './TerminalDialog'
@@ -1034,7 +1034,7 @@ export function Comms({
                 <option value="">Default</option>
                 {levels.map((l) => (
                   <option key={l} value={l}>
-                    {l === 'xhigh' ? 'Very high' : l[0].toUpperCase() + l.slice(1)}
+                    {effortLabel(l)}
                   </option>
                 ))}
               </select>
