@@ -34,6 +34,7 @@ import type {
   Usage
 } from '../shared/types'
 import { PAUSED_BUDGET, PAUSED_PLAN, PAUSED_RESTART, PAUSED_STOP } from '../shared/types'
+import { cap, describe } from '../shared/describe'
 import type { Coordination } from './board'
 import {
   addUsage,
@@ -313,6 +314,20 @@ function summarizeToolInput(input: Record<string, unknown>): string {
   }
   return JSON.stringify(input)
 }
+
+// A tool call as the roster, the map and the chat keep it: its name, its one-string summary
+// and, for a command, the teammate's own one-line description of it.
+function toolRef(name: string, input: Record<string, unknown>): ToolRef {
+  const line = name === 'Bash' && typeof input.description === 'string' ? input.description : ''
+  const about = line.split('\n')[0].trim().slice(0, 120)
+  return { name, summary: summarizeToolInput(input), ...(about && { about }) }
+}
+
+// The status line for a step, in the chat's words: "Running a command: build the site".
+const doing = (name: string, input: Record<string, unknown>, workdir: string): string =>
+  cap(describe(name, input, workdir).doing)
+const wants = (name: string, input: Record<string, unknown>, workdir: string): string =>
+  `Wants to ${describe(name, input, workdir).ask}`
 
 // What a one-shot grant after away mode must match: the exact action, as a hash. For a
 // Write or Edit that is the path and the text it writes, so an approved write can't land
@@ -657,7 +672,7 @@ export class AgentSession {
     this.started = false
     this.outcome = null
     this.update({ running: true, paused: null, queued: this.queue.length })
-    this.setStatus('thinking', 'Starting session…')
+    this.setStatus('thinking', 'Getting started…')
     // The request shows in the chat at once, before the session is up.
     if (!task.shown) {
       task.shown = true
@@ -834,7 +849,7 @@ export class AgentSession {
         // Error results (limits, failures) were already reported by handle(); the SDK then throws.
         failure = String(err instanceof Error ? err.message : err)
         this.push({ kind: 'error', ts: Date.now(), text: failure })
-        this.setStatus('failed', 'Session error')
+        this.setStatus('failed', 'Something went wrong')
       }
     } finally {
       release?.()
@@ -1170,13 +1185,14 @@ export class AgentSession {
               // <workdir>/.claude/settings.local.json, which the Owner never sees.
               { behavior: 'allow', updatedInput: p.request.input }
     )
-    const tool = { name: p.request.toolName, summary: summarizeToolInput(p.request.input) }
+    const tool = toolRef(p.request.toolName, p.request.input)
+    const running = doing(p.request.toolName, p.request.input, this.config.workdir)
     if (p.askerKey && this.subs.has(p.askerKey)) {
       this.updateSub(
         p.askerKey,
         decision === 'deny'
           ? { status: 'thinking', tool: null, activity: 'Action denied' }
-          : { status: 'running_tool', tool, activity: `Running ${tool.name}` }
+          : { status: 'running_tool', tool, activity: running }
       )
       return
     }
@@ -1186,12 +1202,13 @@ export class AgentSession {
     )
     if (waiting) {
       const r = waiting.request
-      this.setStatus('waiting_approval', `Needs approval: ${r.toolName}`, {
-        name: r.toolName,
-        summary: summarizeToolInput(r.input)
-      })
+      this.setStatus(
+        'waiting_approval',
+        wants(r.toolName, r.input, this.config.workdir),
+        toolRef(r.toolName, r.input)
+      )
     } else if (decision === 'deny') this.setStatus('thinking', 'Action denied')
-    else this.setStatus('running_tool', `Running ${tool.name}`, tool)
+    else this.setStatus('running_tool', running, tool)
   }
 
   // The Owner's yes or no to one action of the running task, asked whatever the access mode
@@ -1305,13 +1322,13 @@ export class AgentSession {
       signal.addEventListener('abort', onAbort)
       // Later requests queue behind the one on screen (`permission`); `requests` lists them all.
       this.emitPermissions()
-      const tool = { name: toolName, summary: summarizeToolInput(input) }
+      const tool = toolRef(toolName, input)
       const activity =
         toolName === 'AskUserQuestion'
           ? 'Has a question for you'
           : toolName === PLAN_TOOL
             ? 'Has a plan for you'
-            : `Needs approval: ${toolName}`
+            : wants(toolName, input, this.config.workdir)
       if (found) {
         this.updateSub(found[0], {
           status: 'waiting_approval',
@@ -1492,7 +1509,7 @@ export class AgentSession {
       ...(unfinished && { unfinished })
     }
     this.push({ kind: 'result', ts: Date.now(), result: { ...result, ok } })
-    this.setStatus(ok ? 'done' : 'failed', 'Wrapping up session…')
+    this.setStatus(ok ? 'done' : 'failed', 'Finishing up…')
   }
 
   // A teammate set to Auto whose session runs in another mode (Auto isn't offered for every
@@ -1613,8 +1630,8 @@ export class AgentSession {
             this.setStatus('thinking', 'Thinking…')
           } else if (block.type === 'tool_use') {
             const input = (block.input ?? {}) as Record<string, unknown>
-            const summary = summarizeToolInput(input)
-            this.push({ kind: 'tool_use', ts, toolUseId: block.id, name: block.name, summary })
+            const tool = toolRef(block.name, input)
+            this.push({ kind: 'tool_use', ts, toolUseId: block.id, ...tool })
             if (block.name === 'TodoWrite' && Array.isArray(input.todos))
               this.setChecklist(
                 (input.todos as { content?: unknown; status?: unknown }[]).map((t) => ({
@@ -1624,10 +1641,7 @@ export class AgentSession {
               )
             if (block.name === 'Bash') this.bashCalls.add(block.id)
             if (SPAWN_TOOLS.has(block.name)) this.spawnSub(block.id, input)
-            this.setStatus('running_tool', `${block.name}: ${summary.slice(0, 80)}`, {
-              name: block.name,
-              summary
-            })
+            this.setStatus('running_tool', doing(block.name, input, this.config.workdir), tool)
           }
         }
         break
@@ -1875,11 +1889,10 @@ export class AgentSession {
         this.updateSub(parentId, { status: 'thinking', tool: null, activity: 'Thinking…' })
       } else if (block.type === 'tool_use' && block.name) {
         const input = (block.input ?? {}) as Record<string, unknown>
-        const summary = summarizeToolInput(input)
         this.updateSub(parentId, {
           status: 'running_tool',
-          tool: { name: block.name, summary },
-          activity: `${block.name}: ${summary.slice(0, 80)}`
+          tool: toolRef(block.name, input),
+          activity: doing(block.name, input, this.config.workdir)
         })
       }
     }
