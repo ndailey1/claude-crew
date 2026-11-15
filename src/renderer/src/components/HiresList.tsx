@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AgentSnapshot, HiringState } from '../../../shared/types'
+import { errorText } from './fmt'
 
 interface Props {
   hiring: HiringState
@@ -15,7 +16,7 @@ export function HiresList({ hiring, crew }: Props): React.JSX.Element {
   const hired = hiring.hires.filter((h) => h.status === 'hired').length
   const run = (p: Promise<unknown>): void => {
     setError('')
-    p.catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    p.catch((e: unknown) => setError(errorText(e)))
   }
   return (
     <div className="briefing-update done hires">

@@ -24,12 +24,10 @@ export function Preview({ request }: { request: PermissionRequest }): React.JSX.
 
   if (str('command')) {
     return (
-      <>
-        {str('description') && <div className="approval-desc">{str('description')}</div>}
-        <Raw label="Show the exact command">
-          <pre className="mono approval-code">$ {str('command')}</pre>
-        </Raw>
-      </>
+      // The head already carries the teammate's description of it.
+      <Raw label="Show the exact command">
+        <pre className="mono approval-code">$ {str('command')}</pre>
+      </Raw>
     )
   }
   // The file is named in the head; show what goes into it.
