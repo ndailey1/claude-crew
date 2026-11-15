@@ -618,389 +618,387 @@ function App(): React.JSX.Element {
     { label: 'Open Settings', run: () => setSettings(true) }
   ]
 
-  return (
-    <TechDetails.Provider value={details}>
-      <div className="app">
-        <header className="topbar">
-          <div className="topbar-left">
-            <div className="brand">
-              <span className="brand-mark" />
-              CLAUDE CREW
-            </div>
-            <CrewPicker
-              crews={state.crews}
-              managers={team.filter((a) => a.agent.id !== CEO_ID).length}
-              mayLeave={leaveBuild}
-              campus={onCampus}
-              onCampus={toggleCampus}
-            />
-            <button
-              className="new-project-button"
-              onClick={() => setNewProject(true)}
-              title="Start a new project from scratch and plan it with your CEO"
-            >
-              + New project
-            </button>
+  // One switch for the whole app: every panel reads it through TechDetails.
+  const ui = (
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-left">
+          <div className="brand">
+            <span className="brand-mark" />
+            CLAUDE CREW
           </div>
-          <div className="topbar-right">
-            <ApprovalsInbox
-              pending={pending}
-              palette={palette}
-              onOpen={(id) => focus(id, undefined, 'comms')}
-            />
-            {unseen.length > 0 && (
-              <button
-                className="chip approvals-chip"
-                onClick={openBoard}
-                title={unseen.map((c) => (details ? c.text : overlapText(c, nameOf))).join('\n')}
-              >
-                <span className="approvals-count">{unseen.length}</span>
-                {details ? 'work conflict' : 'overlap'}
-                {unseen.length === 1 ? '' : 's'}
-              </button>
-            )}
-            {working.length > 0 && (
-              <button
-                className="chip approvals-chip"
-                onClick={stopAll}
-                title="Stops everyone's current task; anything queued waits until you resume or clear it."
-              >
-                Stop all
-              </button>
-            )}
-            <AwayToggle away={state.away} />
-            <UsageMeter rateLimit={state.rateLimit} />
-            <button
-              className={`icon-button ${settings ? 'on' : ''}`}
-              onClick={() => setSettings(true)}
-              aria-label="Settings"
-              aria-haspopup="dialog"
-              title="Settings"
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
-                <path
-                  fill="currentColor"
-                  d="M2 3h7v2H2zm9 0h3v2h-3zM9 2h2v4H9zM2 11h3v2H2zm5 0h7v2H7zM5 10h2v4H5z"
-                />
-              </svg>
-            </button>
-            <Popover
-              label="Help"
-              className="help-pop"
-              trigger={(open, toggle) => (
-                <button
-                  className={`icon-button help-button ${open || selectedId === GUIDE_ID ? 'on' : ''}`}
-                  onClick={toggle}
-                  aria-label="Help"
-                  aria-expanded={open}
-                  aria-haspopup="dialog"
-                  title="Help: ask Guide, take the tour, keyboard shortcuts"
-                >
-                  ?
-                </button>
-              )}
-            >
-              {(close) => (
-                <>
-                  <div className="popover-head">Help</div>
-                  <div className="tour-entries">
-                    <button
-                      onClick={() => {
-                        close()
-                        openGuide()
-                      }}
-                      title="Guide answers questions about how the app works"
-                    >
-                      Ask Guide
-                    </button>
-                  </div>
-                  <TourMenu
-                    tour={{ ...tour, start: (resume) => leaveBuild() && tour.start(resume) }}
-                    close={close}
-                  />
-                  <div className="popover-head">Keyboard shortcuts</div>
-                  <dl className="shortcut-list">
-                    <dt>{MOD}K</dt>
-                    <dd>
-                      <button
-                        className="link"
-                        onClick={() => {
-                          close()
-                          setCommanding(true)
-                        }}
-                      >
-                        Find anything
-                      </button>
-                    </dd>
-                    <dt>{MOD}1-9</dt>
-                    <dd>Jump to a teammate</dd>
-                    <dt>?</dt>
-                    <dd>Ask Guide</dd>
-                    <dt>P</dt>
-                    <dd>Walk the office</dd>
-                    <dt>Scroll</dt>
-                    <dd>Zoom the map</dd>
-                    <dt>Drag</dt>
-                    <dd>Move around the map</dd>
-                    <dt>{MAC ? 'Option' : 'Alt'}+Y / N</dt>
-                    <dd>Allow or deny the oldest request</dd>
-                  </dl>
-                </>
-              )}
-            </Popover>
-          </div>
-        </header>
-        <SignInBanner crew={crew} />
-        {state.claude.reason && (
-          <div className="setup-banner" role="status">
-            <span>Claude Crew is running its own copy of Claude. {state.claude.reason}</span>
-          </div>
-        )}
-        <RestartBanner crews={state.crews} />
-        {needsGit && (
-          <div className="setup-banner" role="alert">
-            <span>
-              Claude needs Git for Windows to work on this PC. Install it with the default options,
-              then restart Claude Crew.
-            </span>
-            <button className="primary" onClick={() => void window.api.getGit()}>
-              Download Git
-            </button>
-          </div>
-        )}
-
-        <main
-          className="layout"
-          style={
-            commsWidth ? ({ '--comms-w': `${commsWidth}px` } as React.CSSProperties) : undefined
-          }
-        >
-          <CrewList
-            agents={crew}
-            selectedId={selectedId}
-            palette={palette}
-            away={state.away}
-            onSelect={(id, followId) => focus(id, followId)}
-            onAdd={() => setAdding(true)}
-            onImport={() => setImporting(true)}
-            playing={view.mode === 'play'}
-            onWalk={() => goView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
-            trophies={progress.earned.length}
-            onTrophies={() => setTrophies(true)}
-            touring={!!tour.running}
+          <CrewPicker
+            crews={state.crews}
+            managers={team.filter((a) => a.agent.id !== CEO_ID).length}
+            mayLeave={leaveBuild}
+            campus={onCampus}
+            onCampus={toggleCampus}
           />
-          {onCampus ? (
-            <Campus
-              crews={state.crews}
-              palette={palette}
-              onEnter={(id) => {
-                setCampus(false)
-                if (id !== state.crews.active) void window.api.crews.switch(id)
-              }}
-              onNew={() => setNewProject(true)}
-              onClose={() => setCampus(false)}
-            />
-          ) : (
-            <World
-              key={state.crews.active}
-              layout={state.layout}
-              crew={crew}
-              agents={everyone}
-              selectedId={selectedId}
-              onSelect={focus}
-              onOpen={(to, id) => {
-                if (id) setSelected(id)
-                if (to === 'board') openBoard()
-                else setTab(to)
-              }}
-              onTrophies={() => setTrophies(true)}
-              weather={weatherFor(state.rateLimit?.status)}
-              ambience={ambience}
-              view={view}
-              onView={goView}
-              onBuildDirty={(d) => (buildDirty.current = d)}
-              briefing={state.briefing}
-              notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
-              approvalId={askingRequest?.id ?? null}
-              askingRequest={askingRequest}
-              onDecide={worldDecide}
-              onAnswer={worldAnswer}
-              palette={palette}
-              guideRoom={tour.running ? guideRoom : null}
-              touring={!!tour.running}
-            />
-          )}
-          <div className="side">
-            <CommsSplitter onWidth={setCommsWidth} />
-            {tab === 'board' ? (
-              <BoardPanel
-                board={state.board}
-                handoffs={state.handoffs}
-                hiring={state.hiring}
-                todos={state.todos}
-                crew={team}
-                palette={palette}
-                tabs={tabs}
-                onMissions={() => setMissions(true)}
-                onUsage={() => setUsage(true)}
-              />
-            ) : tab === 'briefing' ? (
-              <BriefingPanel
-                briefing={state.briefing}
-                palette={palette}
-                tabs={tabs}
-                auto={state.autoBriefing}
-              />
-            ) : tab === 'config' && current?.agent.id === GUIDE_ID ? (
-              <GuideConfig snapshot={current} palette={palette} tabs={tabs} />
-            ) : tab === 'config' && current ? (
-              <ConfigPanel
-                key={current.agent.id}
-                snapshot={current}
-                crew={crew}
-                schedules={state.schedules}
-                palette={palette}
-                tabs={tabs}
-                edits={configEdits}
-                setEdits={setConfigEdits}
-              />
-            ) : current ? (
-              <Comms
-                snapshot={current}
-                asker={asker}
-                todos={state.todos}
-                crew={team}
-                palette={palette}
-                tabs={tabs}
-                details={details}
-                onDecide={decideFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
-                onAnswer={answerFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
-                drafts={drafts}
-                setDrafts={setDrafts}
-                attached={attached}
-                setAttached={setAttached}
-                crewId={state.crews.active}
-                efforts={efforts}
-                setEfforts={setEfforts}
-                taskModels={taskModels}
-                setTaskModels={setTaskModels}
-                above={
-                  current.agent.id === CEO_ID && state.project ? (
-                    <ProjectPlanCard project={state.project} />
-                  ) : null
-                }
-              />
-            ) : (
-              <aside className="panel comms-panel empty">No crew loaded yet.</aside>
-            )}
-          </div>
-        </main>
-
-        <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />
-        <GuidePointer />
-        <Toasts toasts={progress.toasts} dismiss={progress.dismiss} />
-        {trophies && (
-          <TrophyDialog
-            crew={team}
-            earned={progress.earned}
-            palette={palette}
-            onClose={() => setTrophies(false)}
-          />
-        )}
-        {usage && <UsageHistory crew={team} onClose={() => setUsage(false)} />}
-        {missions && (
-          <MissionLog
-            crew={team}
+          <button
+            className="new-project-button"
+            onClick={() => setNewProject(true)}
+            title="Start a new project from scratch and plan it with your CEO"
+          >
+            + New project
+          </button>
+        </div>
+        <div className="topbar-right">
+          <ApprovalsInbox
+            pending={pending}
             palette={palette}
             onOpen={(id) => focus(id, undefined, 'comms')}
-            onClose={() => setMissions(false)}
           />
-        )}
-        {settings && (
-          <SettingsDialog
-            theme={theme}
-            onTheme={setTheme}
-            palette={paletteIdx}
-            onPalette={setPaletteIdx}
-            ambience={ambience}
-            onAmbience={(on) => {
-              setAmbience(on)
-              try {
-                localStorage.setItem(AMBIENCE_KEY, on ? 'on' : 'off')
-              } catch {
-                // storage unavailable: the choice lasts for this session
-              }
-            }}
-            sound={sound}
-            onSound={toggleSound}
-            slots={state.slots}
-            hiring={state.hiring}
-            autoBriefing={state.autoBriefing}
-            details={details}
-            onDetails={(on) => {
-              setDetails(on)
-              try {
-                localStorage.setItem(DETAILS_KEY, on ? 'on' : 'off')
-              } catch {
-                // storage unavailable: the choice lasts for this session
-              }
-            }}
-            onCleanup={() => {
-              setSettings(false)
-              setCleanup(true)
-            }}
-            onClose={() => setSettings(false)}
-          />
-        )}
-        {cleanup && (
-          <ReviewPanel
-            agentId=""
-            agentName=""
-            hasRepo={false}
-            busy={false}
-            onClose={() => setCleanup(false)}
-          />
-        )}
-        {commanding && <CommandPalette commands={commands} onClose={() => setCommanding(false)} />}
-        {tour.running && tour.saved && (
-          <Tour
-            crew={team}
-            away={state.away}
-            rateLimit={state.rateLimit}
-            selectedId={selectedId}
+          {unseen.length > 0 && (
+            <button
+              className="chip approvals-chip"
+              onClick={openBoard}
+              title={unseen.map((c) => (details ? c.text : overlapText(c, nameOf))).join('\n')}
+            >
+              <span className="approvals-count">{unseen.length}</span>
+              {details ? 'work conflict' : 'overlap'}
+              {unseen.length === 1 ? '' : 's'}
+            </button>
+          )}
+          {working.length > 0 && (
+            <button
+              className="chip approvals-chip"
+              onClick={stopAll}
+              title="Stops everyone's current task; anything queued waits until you resume or clear it."
+            >
+              Stop all
+            </button>
+          )}
+          <AwayToggle away={state.away} />
+          <UsageMeter rateLimit={state.rateLimit} />
+          <button
+            className={`icon-button ${settings ? 'on' : ''}`}
+            onClick={() => setSettings(true)}
+            aria-label="Settings"
+            aria-haspopup="dialog"
+            title="Settings"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+              <path
+                fill="currentColor"
+                d="M2 3h7v2H2zm9 0h3v2h-3zM9 2h2v4H9zM2 11h3v2H2zm5 0h7v2H7zM5 10h2v4H5z"
+              />
+            </svg>
+          </button>
+          <Popover
+            label="Help"
+            className="help-pop"
+            trigger={(open, toggle) => (
+              <button
+                className={`icon-button help-button ${open || selectedId === GUIDE_ID ? 'on' : ''}`}
+                onClick={toggle}
+                aria-label="Help"
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                title="Help: ask Guide, take the tour, keyboard shortcuts"
+              >
+                ?
+              </button>
+            )}
+          >
+            {(close) => (
+              <>
+                <div className="popover-head">Help</div>
+                <div className="tour-entries">
+                  <button
+                    onClick={() => {
+                      close()
+                      openGuide()
+                    }}
+                    title="Guide answers questions about how the app works"
+                  >
+                    Ask Guide
+                  </button>
+                </div>
+                <TourMenu
+                  tour={{ ...tour, start: (resume) => leaveBuild() && tour.start(resume) }}
+                  close={close}
+                />
+                <div className="popover-head">Keyboard shortcuts</div>
+                <dl className="shortcut-list">
+                  <dt>{MOD}K</dt>
+                  <dd>
+                    <button
+                      className="link"
+                      onClick={() => {
+                        close()
+                        setCommanding(true)
+                      }}
+                    >
+                      Find anything
+                    </button>
+                  </dd>
+                  <dt>{MOD}1-9</dt>
+                  <dd>Jump to a teammate</dd>
+                  <dt>?</dt>
+                  <dd>Ask Guide</dd>
+                  <dt>P</dt>
+                  <dd>Walk the office</dd>
+                  <dt>Scroll</dt>
+                  <dd>Zoom the map</dd>
+                  <dt>Drag</dt>
+                  <dd>Move around the map</dd>
+                  <dt>{MAC ? 'Option' : 'Alt'}+Y / N</dt>
+                  <dd>Allow or deny the oldest request</dd>
+                </dl>
+              </>
+            )}
+          </Popover>
+        </div>
+      </header>
+      <SignInBanner crew={crew} />
+      {state.claude.reason && (
+        <div className="setup-banner" role="status">
+          <span>Claude Crew is running its own copy of Claude. {state.claude.reason}</span>
+        </div>
+      )}
+      <RestartBanner crews={state.crews} />
+      {needsGit && (
+        <div className="setup-banner" role="alert">
+          <span>
+            Claude needs Git for Windows to work on this PC. Install it with the default options,
+            then restart Claude Crew.
+          </span>
+          <button className="primary" onClick={() => void window.api.getGit()}>
+            Download Git
+          </button>
+        </div>
+      )}
+
+      <main
+        className="layout"
+        style={commsWidth ? ({ '--comms-w': `${commsWidth}px` } as React.CSSProperties) : undefined}
+      >
+        <CrewList
+          agents={crew}
+          selectedId={selectedId}
+          palette={palette}
+          away={state.away}
+          onSelect={(id, followId) => focus(id, followId)}
+          onAdd={() => setAdding(true)}
+          onImport={() => setImporting(true)}
+          playing={view.mode === 'play'}
+          onWalk={() => goView(view.mode === 'play' ? { mode: 'map' } : { mode: 'play' })}
+          trophies={progress.earned.length}
+          onTrophies={() => setTrophies(true)}
+          touring={!!tour.running}
+        />
+        {onCampus ? (
+          <Campus
+            crews={state.crews}
             palette={palette}
-            host={tourHost}
-            saved={tour.saved}
-            resume={tour.running.resume}
-            onClose={tour.stop}
-          />
-        )}
-        {newProject && (
-          <NewProjectDialog crewSize={team.length} onClose={() => setNewProject(false)} />
-        )}
-        {importing && (
-          <ImportDialog
-            activity={state.importActivity}
-            crewSize={crew.length}
-            onClose={() => setImporting(false)}
-            onHandedOver={() => {
-              setImporting(false)
-              setSelected(CEO_ID)
+            onEnter={(id) => {
+              setCampus(false)
+              if (id !== state.crews.active) void window.api.crews.switch(id)
             }}
+            onNew={() => setNewProject(true)}
+            onClose={() => setCampus(false)}
           />
-        )}
-        {adding && (
-          <AddAgentDialog
-            onClose={() => setAdding(false)}
-            onCreated={(id) => {
-              setAdding(false)
-              setSelected(id)
+        ) : (
+          <World
+            key={state.crews.active}
+            layout={state.layout}
+            crew={crew}
+            agents={everyone}
+            selectedId={selectedId}
+            onSelect={focus}
+            onOpen={(to, id) => {
+              if (id) setSelected(id)
+              if (to === 'board') openBoard()
+              else setTab(to)
             }}
+            onTrophies={() => setTrophies(true)}
+            weather={weatherFor(state.rateLimit?.status)}
+            ambience={ambience}
+            view={view}
+            onView={goView}
+            onBuildDirty={(d) => (buildDirty.current = d)}
+            briefing={state.briefing}
+            notice={latestConflict && latestConflict.ts > openedAt ? latestConflict : null}
+            approvalId={askingRequest?.id ?? null}
+            askingRequest={askingRequest}
+            onDecide={worldDecide}
+            onAnswer={worldAnswer}
+            palette={palette}
+            guideRoom={tour.running ? guideRoom : null}
+            touring={!!tour.running}
           />
         )}
-      </div>
-    </TechDetails.Provider>
+        <div className="side">
+          <CommsSplitter onWidth={setCommsWidth} />
+          {tab === 'board' ? (
+            <BoardPanel
+              board={state.board}
+              handoffs={state.handoffs}
+              hiring={state.hiring}
+              todos={state.todos}
+              crew={team}
+              palette={palette}
+              tabs={tabs}
+              onMissions={() => setMissions(true)}
+              onUsage={() => setUsage(true)}
+            />
+          ) : tab === 'briefing' ? (
+            <BriefingPanel
+              briefing={state.briefing}
+              palette={palette}
+              tabs={tabs}
+              auto={state.autoBriefing}
+            />
+          ) : tab === 'config' && current?.agent.id === GUIDE_ID ? (
+            <GuideConfig snapshot={current} palette={palette} tabs={tabs} />
+          ) : tab === 'config' && current ? (
+            <ConfigPanel
+              key={current.agent.id}
+              snapshot={current}
+              crew={crew}
+              schedules={state.schedules}
+              palette={palette}
+              tabs={tabs}
+              edits={configEdits}
+              setEdits={setConfigEdits}
+            />
+          ) : current ? (
+            <Comms
+              snapshot={current}
+              asker={asker}
+              todos={state.todos}
+              crew={team}
+              palette={palette}
+              tabs={tabs}
+              details={details}
+              onDecide={decideFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
+              onAnswer={answerFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              attached={attached}
+              setAttached={setAttached}
+              crewId={state.crews.active}
+              efforts={efforts}
+              setEfforts={setEfforts}
+              taskModels={taskModels}
+              setTaskModels={setTaskModels}
+              above={
+                current.agent.id === CEO_ID && state.project ? (
+                  <ProjectPlanCard project={state.project} />
+                ) : null
+              }
+            />
+          ) : (
+            <aside className="panel comms-panel empty">No crew loaded yet.</aside>
+          )}
+        </div>
+      </main>
+
+      <AwayDigest away={state.away} palette={palette} workdirs={workdirs} />
+      <GuidePointer />
+      <Toasts toasts={progress.toasts} dismiss={progress.dismiss} />
+      {trophies && (
+        <TrophyDialog
+          crew={team}
+          earned={progress.earned}
+          palette={palette}
+          onClose={() => setTrophies(false)}
+        />
+      )}
+      {usage && <UsageHistory crew={team} onClose={() => setUsage(false)} />}
+      {missions && (
+        <MissionLog
+          crew={team}
+          palette={palette}
+          onOpen={(id) => focus(id, undefined, 'comms')}
+          onClose={() => setMissions(false)}
+        />
+      )}
+      {settings && (
+        <SettingsDialog
+          theme={theme}
+          onTheme={setTheme}
+          palette={paletteIdx}
+          onPalette={setPaletteIdx}
+          ambience={ambience}
+          onAmbience={(on) => {
+            setAmbience(on)
+            try {
+              localStorage.setItem(AMBIENCE_KEY, on ? 'on' : 'off')
+            } catch {
+              // storage unavailable: the choice lasts for this session
+            }
+          }}
+          sound={sound}
+          onSound={toggleSound}
+          slots={state.slots}
+          hiring={state.hiring}
+          autoBriefing={state.autoBriefing}
+          details={details}
+          onDetails={(on) => {
+            setDetails(on)
+            try {
+              localStorage.setItem(DETAILS_KEY, on ? 'on' : 'off')
+            } catch {
+              // storage unavailable: the choice lasts for this session
+            }
+          }}
+          onCleanup={() => {
+            setSettings(false)
+            setCleanup(true)
+          }}
+          onClose={() => setSettings(false)}
+        />
+      )}
+      {cleanup && (
+        <ReviewPanel
+          agentId=""
+          agentName=""
+          hasRepo={false}
+          busy={false}
+          onClose={() => setCleanup(false)}
+        />
+      )}
+      {commanding && <CommandPalette commands={commands} onClose={() => setCommanding(false)} />}
+      {tour.running && tour.saved && (
+        <Tour
+          crew={team}
+          away={state.away}
+          rateLimit={state.rateLimit}
+          selectedId={selectedId}
+          palette={palette}
+          host={tourHost}
+          saved={tour.saved}
+          resume={tour.running.resume}
+          onClose={tour.stop}
+        />
+      )}
+      {newProject && (
+        <NewProjectDialog crewSize={team.length} onClose={() => setNewProject(false)} />
+      )}
+      {importing && (
+        <ImportDialog
+          activity={state.importActivity}
+          crewSize={crew.length}
+          onClose={() => setImporting(false)}
+          onHandedOver={() => {
+            setImporting(false)
+            setSelected(CEO_ID)
+          }}
+        />
+      )}
+      {adding && (
+        <AddAgentDialog
+          onClose={() => setAdding(false)}
+          onCreated={(id) => {
+            setAdding(false)
+            setSelected(id)
+          }}
+        />
+      )}
+    </div>
   )
+  return <TechDetails.Provider value={details}>{ui}</TechDetails.Provider>
 }
 
 export default App
