@@ -56,6 +56,17 @@ const verdict = (b: Board, r: string, finished: number, ceoWork: boolean): strin
   check('one failure not re-sent', b.unretried('r'), 1)
 }
 {
+  // The CEO's turn ends after a task failed fast and was re-sent: the item stays under way
+  // (crew.ts taskEnded no longer reopens it just because the first task is no longer active).
+  const b = board()
+  const first = b.recordDelegation('r', 'eng', 'build it')
+  b.failDelegation('r', first)
+  const again = b.recordDelegation('r', 'eng', 'build it, again')
+  check('CEO turn ends, re-sent task running: under way', verdict(b, 'r', 0, false), 'wait')
+  b.completeDelegation('r', again)
+  check('re-sent task finished: done', verdict(b, 'r', 1, false), 'done')
+}
+{
   const b = board()
   const x = b.recordDelegation('r', 'eng', 'a')
   b.failDelegation('r', x)
