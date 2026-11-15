@@ -709,7 +709,7 @@ export function ConfigPanel({
                         .then(() => forget(['repo']))
                         .catch(advancedFail)
                     }
-                    title="Deletes the working copy's folder (a git worktree; git refuses if it has unsaved changes). Its crew/… branch is kept."
+                    title="Deletes this working copy's folder. It won't if there are changes not yet in a saved point. Its saved points are kept."
                   >
                     Remove the working copy
                   </button>

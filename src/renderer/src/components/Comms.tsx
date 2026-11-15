@@ -727,13 +727,13 @@ export function Comms({
             {gitNow.status ? (
               <>
                 <span
-                  title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
+                  title={`${gitNow.status.changed} changed file${gitNow.status.changed === 1 ? '' : 's'} not yet in a saved point`}
                 >
                   {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'} since
                   the last saved point
                 </span>
                 <span
-                  title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
+                  title={`${gitNow.status.ahead} saved point${gitNow.status.ahead === 1 ? '' : 's'} here not yet in ${gitNow.status.base}, and ${gitNow.status.behind} in ${gitNow.status.base} not yet here`}
                 >
                   {gitNow.status.ahead} saved point{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
                   {gitNow.status.base}

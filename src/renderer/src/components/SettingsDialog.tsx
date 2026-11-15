@@ -194,7 +194,7 @@ export function SettingsDialog({
         </Section>
         <Section title="Clean-up">
           <div className="settings-row">
-            <span>Old working copies and branches nobody uses</span>
+            <span>Old working copies and leftover saved work nobody uses</span>
             <button type="button" onClick={onCleanup}>
               Find unused working copies…
             </button>
