@@ -746,7 +746,7 @@ export class Board {
       ),
       tool(
         'start_todo',
-        'Take up a to-do item because the Owner asked you to: it is marked as under way and you get its details and whose it is, to hand out with delegate. The app marks it done when that work is reported back.',
+        'Take up a to-do item because the Owner asked you to: it is marked as under way and you get its details and whose it is, to hand out with delegate. The app marks it done when that work is reported back. Call it again when you continue or re-send an item that is already under way from a new request of the Owner.',
         { item: z.string().describe('The item number, from read_todos') },
         async ({ item }) => text(this.hooks.startTodo(me(), item))
       ),

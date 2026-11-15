@@ -26,6 +26,19 @@ export function todoVerdict(
   return !ceoHasWork && finished >= handedOut ? 'open' : 'wait'
 }
 
+// Items under way whose request has no work left anywhere (no queued, running or held task, no
+// CEO step): they would say "doing" for ever. `alive` says whether a request still has work.
+export function staleTodos(todos: Todo[], alive: (request: string) => boolean): Todo[] {
+  return todos.filter((t) => t.status === 'doing' && !(t.request && alive(t.request)))
+}
+
+// start_todo on an item: what the CEO's call does. An item under way is re-linked to the CEO's
+// current request when that is a different one.
+export function takeKind(todo: Todo, request: string | undefined): 'already' | 'relink' | 'take' {
+  if (todo.status !== 'doing') return 'take'
+  return !request || todo.request === request ? 'already' : 'relink'
+}
+
 const NOTE_MAX = 300
 
 // The crew tool close_todo: the CEO closes an item as done, obsolete, or folded into another

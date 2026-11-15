@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Todo } from '../src/shared/types'
 import { Board } from '../src/main/board'
-import { todoDone, todoVerdict } from '../src/main/todo-flow'
+import { staleTodos, takeKind, todoDone, todoVerdict } from '../src/main/todo-flow'
 
 let failed = 0
 const check = (label: string, got: unknown, want: unknown): void => {
@@ -61,6 +62,41 @@ const verdict = (b: Board, r: string, finished: number, ceoWork: boolean): strin
   const y = b.recordDelegation('r', 'rev', 'b')
   check('another manager does not cover a failure', b.unretried('r'), 1)
   b.completeDelegation('r', y)
+}
+
+// F16 fixes 3 and 4.
+{
+  const t = (status: 'open' | 'doing', request?: string): Todo => ({
+    id: '1',
+    summary: 's',
+    details: 'd',
+    agentId: null,
+    byId: null,
+    byName: 'Owner',
+    status,
+    createdAt: 1,
+    doneAt: null,
+    request
+  })
+  check('start_todo on an open item takes it', takeKind(t('open'), 'r2'), 'take')
+  check(
+    'start_todo on a doing item of this request: already',
+    takeKind(t('doing', 'r1'), 'r1'),
+    'already'
+  )
+  check(
+    'start_todo on a doing item of an older request: re-link',
+    takeKind(t('doing', 'r1'), 'r2'),
+    'relink'
+  )
+  const todos = [t('doing', 'live'), t('doing', 'gone'), t('doing'), t('open', 'gone')]
+  const stale = staleTodos(todos, (r) => r === 'live')
+  check('stale: doing with no work, or no request', stale.length, 2)
+  check(
+    'stale: not the live one, not an open one',
+    stale.includes(todos[0]) || stale.includes(todos[3]),
+    false
+  )
 }
 
 const src = readFileSync('src/main/crew.ts', 'utf8')

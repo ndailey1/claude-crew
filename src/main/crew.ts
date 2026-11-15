@@ -25,7 +25,7 @@ import {
 } from './board'
 import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
-import { closeTodo, todoVerdict } from './todo-flow'
+import { closeTodo, staleTodos, takeKind, todoVerdict } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
@@ -696,6 +696,7 @@ export class Crew {
         false,
         'Claude Crew'
       )
+    this.sweepTodos()
     // A hold for the plan's limit outlives a restart until the limit resets.
     const limit = this.runtime.limit
     if (limit && limit.until !== null && limit.until > Date.now()) this.armLimit()
@@ -1224,16 +1225,37 @@ export class Crew {
   private takeTodo(from: BoardAgent, id: string): string {
     const todo = this.runtime.todos.find((t) => t.id === String(id).replace(/\D/g, ''))
     if (!todo) return `No item ${id} on the to-do list (see read_todos).`
-    if (todo.status === 'doing') return `Item ${todo.id} is already under way.`
     const running = this.session(from.id).runningTask
     if (running && !running.request) running.request = randomUUID()
+    // Already under way: the same request has it; otherwise the work has moved on to a new
+    // request (an Owner's nudge, a review), so the item follows it.
+    const kind = takeKind(todo, running?.request)
+    if (kind === 'already') return `Item ${todo.id} is already under way.`
     const owner = this.managers().find((a) => a.id === todo.agentId)
     this.patchTodo(todo.id, { status: 'doing', request: running?.request, finished: 0 })
+    if (kind === 'relink')
+      return `Item ${todo.id} now follows this request: it is marked done when the work you hand out for it is reported back.`
     return (
       `Item ${todo.id} is yours to hand out now: "${todo.summary}"\n${todo.details}\n` +
       (owner
         ? `It is ${owner.name}'s item: delegate it to them, passing the details on in full.`
         : 'Nobody has it yet: delegate it to the manager whose role fits best.')
+    )
+  }
+
+  // Items marked "doing" whose request has no work left (nothing queued, running or held, and
+  // no CEO step) go back to open: a restart, a dropped task or a crash must not leave them
+  // under way for ever. Called at start and with the minute tick.
+  private sweepTodos(): void {
+    const alive = (request: string): boolean =>
+      this.board.heldTasks(request).length > 0 ||
+      [...this.sessions.values()].some((s) => s.hasWorkFor(request))
+    const stale = staleTodos(this.runtime.todos, alive).map((t) => t.id)
+    if (!stale.length) return
+    this.setTodos(
+      this.runtime.todos.map((t) =>
+        stale.includes(t.id) ? { ...t, status: 'open', request: undefined, finished: undefined } : t
+      )
     )
   }
 
@@ -1311,6 +1333,7 @@ export class Crew {
   async runSchedules(now = Date.now()): Promise<void> {
     if (this.frozen) return
     for (const s of this.runtime.schedules) if (isDue(s, now)) await this.runSchedule(s.id, now)
+    this.sweepTodos()
     this.startWaitingTodos()
   }
 
