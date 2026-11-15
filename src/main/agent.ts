@@ -31,7 +31,7 @@ import type {
   TeamId,
   Usage
 } from '../shared/types'
-import { PAUSED_BUDGET } from '../shared/types'
+import { PAUSED_BUDGET, PAUSED_PLAN, PAUSED_RESTART, PAUSED_STOP } from '../shared/types'
 import type { Coordination } from './board'
 import {
   addUsage,
@@ -194,8 +194,7 @@ export interface SessionHooks {
   runSlot?(signal: AbortSignal, waiting: () => void): Promise<() => void>
 }
 
-export const PAUSED_RESTART = 'Paused after the app restarted'
-const PAUSED_STOP = 'Stopped'
+export { PAUSED_RESTART }
 
 // The conversation a task continues, or undefined for a fresh one. A task that names its own
 // (one restarted after it began, or an Approve now) goes back to it; what the Owner types continues
@@ -215,7 +214,6 @@ export function resumeFor(
 }
 
 const SLOT_WAIT = 'Waiting for a run slot'
-const PAUSED_PLAN = 'Not on a Claude plan'
 // A spawn tool's placeholder result when its subagent carries on in the background.
 const BACKGROUNDED = /running in the background/i
 const LOG_KEEP = 300

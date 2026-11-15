@@ -10,6 +10,11 @@ export type AgentStatus =
 
 // Why a queue is held when the agent is over its daily budget.
 export const PAUSED_BUDGET = 'Daily budget reached'
+// The other reasons a queue is held (see AgentInfo.paused): the app restarted, the Owner
+// stopped the running task, or this computer isn't on a Claude plan.
+export const PAUSED_RESTART = 'Paused after the app restarted'
+export const PAUSED_STOP = 'Stopped'
+export const PAUSED_PLAN = 'Not on a Claude plan'
 
 // The CEO: a permanent AI agent that takes the Owner's (the user's) requests, hands the work
 // to the managers and reports back. Every crew has exactly one, with this id.

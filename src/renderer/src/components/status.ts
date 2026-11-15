@@ -1,5 +1,8 @@
 import {
   PAUSED_BUDGET,
+  PAUSED_PLAN,
+  PAUSED_RESTART,
+  PAUSED_STOP,
   type AgentInfo,
   type AgentStatus,
   type ChecklistItem
@@ -15,12 +18,20 @@ export const STATUS_LABEL: Record<AgentStatus, string> = {
   waiting_slot: 'Waiting for a slot'
 }
 
-// The roster's state: a held queue says why (out of budget, or paused) instead of "Idle".
+// What a held queue says in the roster: why it is held and how much waits, instead of "Idle".
+function heldLabel(agent: AgentInfo, reason: string): string {
+  const waiting = agent.queued ? ` · ${agent.queued} waiting` : ''
+  if (reason === PAUSED_RESTART) return `Paused: app restarted${waiting}`
+  if (reason === PAUSED_STOP) return `Stopped${waiting}`
+  if (reason === PAUSED_PLAN) return `Paused: not on a Claude plan${waiting}`
+  return `Paused: ${reason}${waiting}`
+}
+
 export function stateOf(agent: AgentInfo): { key: string; label: string } {
   if (!agent.running && agent.paused)
     return agent.paused === PAUSED_BUDGET
       ? { key: 'budget', label: 'Out of budget' }
-      : { key: 'paused', label: 'Paused' }
+      : { key: 'paused', label: heldLabel(agent, agent.paused) }
   return { key: agent.status, label: STATUS_LABEL[agent.status] }
 }
 
