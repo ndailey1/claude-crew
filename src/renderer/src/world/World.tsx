@@ -12,6 +12,7 @@ import {
   type PermissionRequest
 } from '../../../shared/types'
 import { activityOf, describe, inputOf, type Described } from '../../../shared/describe'
+import { overlapText, useDetails } from '../components/details'
 import { errorText } from '../components/fmt'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'
@@ -492,7 +493,12 @@ export function World({
 
   // A new work conflict replaces whatever the text box was saying, and holds the box for a
   // few seconds before ambient chatter resumes.
-  const noticeText = notice ? `CONFLICT! ${notice.text}` : null
+  const details = useDetails()
+  const noticeText = !notice
+    ? null
+    : details
+      ? `CONFLICT! ${notice.text}`
+      : `HEADS UP! ${overlapText(notice, (id) => agents.find((a) => a.id === id)?.name ?? 'a teammate')}`
   useEffect(() => {
     if (noticeText) interrupt(noticeText, NOTICE_HOLD_MS)
   }, [notice?.id, noticeText, interrupt])
