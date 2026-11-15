@@ -28,6 +28,13 @@ export const POINT_NAMES = Object.keys(POINT_TARGETS) as PointTarget[]
 export const isPointTarget = (name: string): name is PointTarget =>
   Object.prototype.hasOwnProperty.call(POINT_TARGETS, name)
 
+// Where the highlight goes while a target is not on screen. The approvals chip only shows
+// while something waits, so the right side of the top bar (where it appears) is shown instead.
+// Tried in this order, after the target itself: one selector list would match in document order.
+export const POINT_FALLBACKS: Partial<Record<PointTarget, string>> = {
+  'approvals chip': '.topbar-right'
+}
+
 // How long a highlight stays up.
 export const POINT_MS = 4000
 

@@ -196,6 +196,58 @@ await launch(fresh)
   await page.locator('.panel-head .tabs button', { hasText: 'Comms' }).click()
 }
 
+// ---- point_at 'approvals chip': the chip is only there while something waits ----
+{
+  const point = (): Promise<void> =>
+    app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('crew:event', {
+        type: 'point',
+        target: 'approvals chip'
+      })
+    })
+  const width = (sel: string): Promise<number> =>
+    page.evaluate((q) => document.querySelector(q)!.getBoundingClientRect().width, sel)
+  check('nothing waits: no approvals chip', (await page.locator('.inbox-chip').count()) === 0)
+  await point()
+  await page.waitForSelector('.guide-point .tour-ring', { timeout: 3000 }).catch(() => undefined)
+  check(
+    'nothing waits: the pointer shows the right side of the top bar',
+    (await page
+      .locator('.guide-point')
+      .getAttribute('data-selector')
+      .catch(() => null)) === '.topbar-right'
+  )
+  await page.screenshot({ path: join(shots, 'point-at-approvals-none.png') })
+  // A stand-in chip (a real one needs a teammate to ask): the chip wins over the bar it sits
+  // in, though the bar comes first in the page.
+  await page.evaluate(() => {
+    const chip = document.createElement('button')
+    chip.className = 'chip inbox-chip'
+    chip.textContent = '1 waiting'
+    document.querySelector('.topbar-right')!.prepend(chip)
+  })
+  await point()
+  await page
+    .waitForSelector('.guide-point[data-selector=".inbox-chip"] .tour-ring', { timeout: 3000 })
+    .catch(() => undefined)
+  check(
+    'something waits: the pointer shows the chip itself',
+    (await page
+      .locator('.guide-point')
+      .getAttribute('data-selector')
+      .catch(() => null)) === '.inbox-chip'
+  )
+  check(
+    'something waits: the highlight is the chip, not the whole bar',
+    (await width('.guide-point .tour-ring')) < (await width('.topbar-right')) / 2
+  )
+  await page.evaluate(() => document.querySelector('.topbar-right > .inbox-chip')!.remove())
+  await page
+    .waitForSelector('.guide-point', { state: 'detached', timeout: 6000 })
+    .catch(() => undefined)
+  check('the highlight goes away by itself', (await page.locator('.guide-point').count()) === 0)
+}
+
 // ---- 2. Live turns on Haiku ----
 async function ask(question: string): Promise<{ text: string; log: LogEntry[]; cost: number }> {
   const before = guideOf(await snap())!.log.length
