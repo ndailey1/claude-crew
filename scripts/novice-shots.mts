@@ -303,7 +303,11 @@ await send({
 await select('Engineer')
 await page.waitForSelector('.queue-list')
 await shot('comms-costs-and-queued')
-check('cost reads as work', /≈ \$0\.12 of work/.test(await page.locator('.usage-line').innerText()))
+check(
+  'the chat counts tasks and shows no cost',
+  /task/.test(await page.locator('.usage-line').innerText()) &&
+    !/\$/.test(await page.locator('.comms-panel').innerText())
+)
 check(
   'result line has no turns by default',
   !/turns/.test(await page.locator('.entry.result').innerText())
@@ -448,9 +452,16 @@ await page.click('.config-card-head:has-text("Access")')
 await shot('config-access-rules')
 await page.click('.config-card-head:has-text("Access")')
 await page.click('.config-card-head:has-text("Approval rules")')
+check(
+  'Advanced is put away without technical details',
+  !(await page.locator('.config-card-head:has-text("Advanced")').count()) &&
+    (await page.locator('.config-more').count()) === 1
+)
+await showDetails(true)
 await page.click('.config-card-head:has-text("Advanced")')
 await page.locator('.config-card-head:has-text("Advanced")').scrollIntoViewIfNeeded()
 await shot('config-advanced')
+await showDetails(false)
 await select('CEO')
 await page.waitForTimeout(300)
 check(
@@ -487,7 +498,7 @@ writeFileSync(join(wt, 'README.md'), '# Throwaway\n\nline one\nline two from Lan
 writeFileSync(join(wt, 'hello.txt'), 'hello\n')
 await select('Lander')
 await page.click('.comms-more')
-await page.click('.comms-menu button:has-text("Review")')
+await page.click('.comms-menu button:has-text("Check changes")')
 await page.waitForSelector('.review-diff')
 await shot('review-plain')
 check('review has a plain intro', /Keep it\?/.test(await page.locator('.review-intro').innerText()))
@@ -499,7 +510,7 @@ check(
   'file statuses are words',
   /new|changed/.test(await page.locator('.review-file .review-status').first().innerText())
 )
-await page.click('.review-diff-head button:has-text("Show the exact diff")')
+await page.click('.review-diff-head button:has-text("Show the raw version")')
 check(
   'raw diff on request',
   (await page.locator('.review-diff').innerText()).includes('diff --git')

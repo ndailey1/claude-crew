@@ -368,7 +368,8 @@ async function live(): Promise<void> {
   const framing = (await page.textContent('.approval .ceo-note')) ?? ''
   check(
     "The approval carries the CEO's framing",
-    /job I gave them/.test(framing) && /create index\.html/.test(framing),
+    /job I gave them/.test(framing) &&
+      /create index\.html/.test((await page.textContent('.approval .approval-head')) ?? ''),
     framing
   )
   check('The map keeps its own YES/NO out of the tour', !(await page.$('.cam-screen .gb-menu')))
@@ -460,7 +461,7 @@ async function live(): Promise<void> {
   const message = await page.inputValue('.review-actions input')
   check('Commit message is suggested', message === `Add ${NAME}'s first website`, message)
   await shoot('demo-commit')
-  await page.click('.review-actions button:text-is("Save a checkpoint")')
+  await page.click('.review-actions button:text-is("Save a point")')
   await read('demo-committed', 30_000)
   const subject = execFileSync('git', ['-C', siteDir, 'log', '-1', '--format=%s']).toString().trim()
   check('Committed in the demo folder', subject === message, subject)
@@ -600,7 +601,7 @@ async function replay(): Promise<void> {
   await page.keyboard.press('z')
   await read('demo-commit')
   await shoot('demo-commit')
-  await page.click('.review-actions button:text-is("Save a checkpoint")')
+  await page.click('.review-actions button:text-is("Save a point")')
   await read('demo-committed', 30_000)
   const subject = execFileSync('git', ['-C', siteDir, 'log', '-1', '--format=%s']).toString().trim()
   check('Committed again', subject === `Add ${NAME}'s first website`, subject)
@@ -763,7 +764,7 @@ async function misuse(): Promise<void> {
   check('The website is still not committed', status.includes('index.html'), status.trim())
 
   // With the Web Designer on the crew, the rest of the tour is shown on them.
-  await page.click('.review-actions button:text-is("Save a checkpoint")')
+  await page.click('.review-actions button:text-is("Save a point")')
   await read('demo-committed', 30_000)
   await page.keyboard.press('z')
   for (const id of rest) await beat(id)

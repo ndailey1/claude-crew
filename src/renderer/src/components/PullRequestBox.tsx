@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CommandOutput, PrStatus } from '../../../shared/types'
+import { useDetails } from './details'
 import { errorText } from './fmt'
 
 // After "Publish for review": the pull request as GitHub has it (checks, the review, comments),
@@ -28,6 +29,7 @@ export function PullRequestBox({
   const [error, setError] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   const [sent, setSent] = useState(false)
+  const details = useDetails()
 
   // Bumped by ↻ and after a merge, to look again.
   const [tick, setTick] = useState(0)
@@ -47,7 +49,7 @@ export function PullRequestBox({
     }
   }, [agentId, version, tick])
 
-  if (error) return <p className="hint pr-error">Pull request: {error}</p>
+  if (error) return <p className="hint pr-error">Review request: {error}</p>
   if (!pr) return null
   const failing = pr.checks.filter((c) => c.state === 'fail').length
   const pending = pr.checks.filter((c) => c.state === 'pending').length
@@ -100,7 +102,7 @@ export function PullRequestBox({
           </span>
         )}
         {open && pr.mergeable === 'CONFLICTING' && (
-          <span className="bad">Conflicts with the base: Catch up first</span>
+          <span className="bad">Clashes with the main project: Get the latest first</span>
         )}
         <span>
           {pr.feedback.length} comment{pr.feedback.length === 1 ? '' : 's'}
@@ -137,11 +139,13 @@ export function PullRequestBox({
             disabled={working || !canMerge}
             title={
               canMerge
-                ? 'Merges it on GitHub (gh pr merge --merge); the branch is kept'
+                ? details
+                  ? 'Merges it on GitHub (gh pr merge --merge); the branch is kept'
+                  : 'Adds it to the main project on GitHub'
                 : pr.draft
                   ? 'It is a draft'
                   : pr.mergeable === 'CONFLICTING'
-                    ? 'It conflicts with the base: Catch up first'
+                    ? 'It clashes with the main project: Get the latest first'
                     : 'GitHub is still checking whether it can be merged'
             }
             onClick={() => {

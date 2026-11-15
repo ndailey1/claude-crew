@@ -10,11 +10,15 @@ import { PreviewLinks } from './PreviewLinks'
 export function RunnableCode({
   agentId,
   workdir,
+  plain,
   children
 }: {
   agentId?: string
   // The teammate's folder, where the command runs.
   workdir: string
+  // The app's own command as a plain button: the command and its output are not shown, and
+  // it always asks first, in these words.
+  plain?: { label: string; ask: string }
   children?: ReactNode
 }): React.JSX.Element {
   const code = Children.toArray(children)[0]
@@ -35,10 +39,12 @@ export function RunnableCode({
   const start = (): void => {
     setError(null)
     if (
-      riskOf('Bash', { command }, '') === 'high' &&
-      !confirm(
-        `Run this in the teammate's folder?\n\n${command}\n\nIt may delete, publish or change things outside the folder.`
-      )
+      plain
+        ? !confirm(plain.ask)
+        : riskOf('Bash', { command }, '') === 'high' &&
+          !confirm(
+            `Run this in the teammate's folder?\n\n${command}\n\nIt may delete, publish or change things outside the folder.`
+          )
     )
       return
     window.api.commands.run(agentId!, command).catch((err) => setError(errorText(err)))
@@ -46,7 +52,7 @@ export function RunnableCode({
 
   return (
     <div className="code-run">
-      <pre>{children}</pre>
+      {!plain && <pre>{children}</pre>}
       <div className="code-run-bar">
         {running ? (
           <button
@@ -61,9 +67,9 @@ export function RunnableCode({
             type="button"
             className="primary"
             onClick={start}
-            title="Run this in the teammate's folder; the output shows here"
+            title={plain ? undefined : "Run this in the teammate's folder; the output shows here"}
           >
-            {run ? 'Run again' : 'Run'}
+            {plain ? (run ? `${plain.label} again` : plain.label) : run ? 'Run again' : 'Run'}
           </button>
         )}
         {run && (
@@ -82,9 +88,16 @@ export function RunnableCode({
         {error && <span className="composer-error">{error}</span>}
         {run && <PreviewLinks text={run.output} />}
       </div>
-      {run && (run.output || running) && (
-        <pre className="code-run-output mono">{run.output.slice(-6000) || ' '}</pre>
-      )}
+      {run &&
+        (run.output || running) &&
+        (plain ? (
+          <details className="approval-raw">
+            <summary>Show details</summary>
+            <pre className="code-run-output mono">{run.output.slice(-6000) || ' '}</pre>
+          </details>
+        ) : (
+          <pre className="code-run-output mono">{run.output.slice(-6000) || ' '}</pre>
+        ))}
     </div>
   )
 }

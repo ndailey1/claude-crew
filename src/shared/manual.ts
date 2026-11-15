@@ -68,10 +68,10 @@ export const MANUAL: ManualSection[] = [
     text:
       'Click any manager in the crew list to open their Comms and give them a task straight ' +
       'from the box at the bottom (Send task); the CEO is told so it stays in the loop. A ' +
-      "manager's Comms also shows one status line under their name: today's work, how full " +
-      'the context is, and a Review button whenever there are changes to look at. The ⋯ ' +
-      'button at the end of that line opens the rest: Review (when they work on a project ' +
-      'with git), Start fresh (starts a new ' +
+      "manager's Comms also shows one status line under their name: today's tasks, how full " +
+      'the context is, and a Check changes button whenever there are changes to look at. The ⋯ ' +
+      'button at the end of that line opens the rest: Check changes (when they work on a ' +
+      'project with saved versions), Start fresh (starts a new ' +
       'conversation and keeps the old one in History; the files stay), History (past ' +
       'conversations: search them, open one to read it, and click Resume this conversation to ' +
       'carry on from where it stopped; the current one then moves to History; tick All ' +
@@ -81,9 +81,14 @@ export const MANUAL: ManualSection[] = [
       'Export (saves the conversation as a Markdown file), To-do (their list), Compact, ' +
       'Open folder and ' +
       'Remove (takes them off the crew; their folder stays). Stop is next to the message box ' +
-      'while they work. (Show technical details, in Settings under Chat, adds the ' +
-      "technical side: tools, tokens and turns, and each teammate's folder, branch and " +
-      'session.) The context figure ' +
+      'while they work. In the chat, a run of steps shows as one line ("12 steps: read 6 ' +
+      'files, ran 4 commands"); click it to see each step, and click a command to see ' +
+      'exactly what was run and what it printed. A task that fails says what happened in a ' +
+      'sentence, with what Claude said behind Show details. (Show technical details, in ' +
+      'Settings under Chat, adds the technical side everywhere in the app: tools, tokens ' +
+      "and turns, each teammate's folder, branch and session, the files and branches on " +
+      'the Board, the commands behind Check changes, and the Advanced card in Config.) ' +
+      'The context figure ' +
       'is how much of the conversation Claude holds in mind out of what fits; from 60% it ' +
       'becomes a bar with a Compact button (amber, red from 85%). Compact sums the ' +
       'conversation up to free room, when they are not on a task. "Then hand to" under the ' +
@@ -200,7 +205,7 @@ export const MANUAL: ManualSection[] = [
     title: 'What the $ figures mean',
     text:
       'Claude Crew runs on your Claude plan, so you are not billed per task. The "≈ $0.12 of ' +
-      'work" figures (in each Comms, and the crew total at the bottom of the crew list) are an ' +
+      'work" figures (in Usage only; the chat and the crew list show none) are an ' +
       'estimate of what that work would cost if paid by the hour; it is covered by your plan. ' +
       'They are useful for seeing which jobs are big; there are no turn or spend limits of ' +
       "the app's own. The Plan meter in the top bar shows how " +
@@ -348,19 +353,21 @@ export const MANUAL: ManualSection[] = [
       'into that crew, the empty lot to start a new project, or Back to the office to leave.'
   },
   {
-    title: 'Review & land',
+    title: 'Check changes and saved points',
     text:
-      'For teammates working on a git project, the Review button in their Comms shows what ' +
-      'they changed: each green line is something new. Save a checkpoint keeps this version as ' +
-      'a snapshot you can always go back to (a git commit; a note is written for you). Catch ' +
-      'up with main brings in the latest from the main project. Publish for review… opens a ' +
-      'pull request for others to look at. Claude Crew never uploads anything by itself: ' +
-      'Publish shows the upload command (git push) with a Run button, so it is one click. Once ' +
-      'the pull request exists, Review shows it: its checks (failing, running, passing), the ' +
+      'For teammates working on a project with saved versions (a git project), the Check ' +
+      'changes button in their Comms shows what they changed: each green line is something ' +
+      'new. Save a point keeps this version as a saved point you can always go back to (a git ' +
+      'commit; a note is written for you). Get the latest brings in what has changed in the ' +
+      'main project (with technical details on, the tooltips name the git commands). Publish ' +
+      'for review… opens a review request (a pull request) for others to look at. Claude Crew ' +
+      'never uploads anything by itself: Publish shows an Upload button (git push), so it is ' +
+      'one click, and it asks first. Once ' +
+      'the pull request exists, Check changes shows it: its checks (failing, running, passing), the ' +
       'review (approved or changes requested) and the comments, including those on lines of ' +
       'the code. "Ask … to address it" sends the comments and failing checks to the teammate ' +
       'as a task; Merge merges it on GitHub (it asks first, and warns if checks fail). Cleanup ' +
-      'lists old working copies no teammate uses any more.'
+      'lists old copies of the project no teammate uses any more.'
   },
   {
     title: 'Queues, stopping and restarts',

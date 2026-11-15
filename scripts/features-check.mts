@@ -482,11 +482,11 @@ check(
 )
 await select('Lander')
 await page.click('.comms-more')
-await page.click('.comms-menu button:has-text("Review")')
+await page.click('.comms-menu button:has-text("Check changes")')
 await page.waitForSelector('.review-diff')
 await shot('8-review-diff')
 await page.fill('.review-actions input', 'Add hello and a README line')
-await page.click('.review-actions button:has-text("Save a checkpoint")')
+await page.click('.review-actions button:has-text("Save a point")')
 await page.waitForSelector('.review-output')
 check(
   'commit works',
@@ -521,6 +521,8 @@ await page.click('.review-actions button:has-text("Publish for review…")')
 await page.fill('.review-pr input', 'Land hello')
 await page.click('.review-pr button:has-text("Publish")')
 await page.waitForSelector('.review-output')
+// The command and what it printed are behind Show details.
+await page.click('.review-output summary')
 const prOut = await page.locator('.review-output').innerText()
 check(
   'PR runs gh pr create (stubbed) and shows its output',

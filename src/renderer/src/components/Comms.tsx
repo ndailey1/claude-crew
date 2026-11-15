@@ -40,7 +40,7 @@ import { QueueNotice, UsageBadge } from './UsageBadge'
 const SLASH = [
   { name: 'stop', hint: 'Stop the current task' },
   { name: 'clear', hint: 'Clear the draft and attached files' },
-  { name: 'review', hint: 'See what changed; checkpoint, catch up, publish' },
+  { name: 'review', hint: 'Check what changed; save a point, get the latest, publish' },
   {
     name: 'save',
     hint: 'Save the text after it as a prompt; bring it back with /its-name',
@@ -245,9 +245,9 @@ export function Comms({
   const toReview = !changes
     ? null
     : changes.changed
-      ? `Review ${changes.changed} change${changes.changed === 1 ? '' : 's'}`
+      ? `Check ${changes.changed} change${changes.changed === 1 ? '' : 's'}`
       : changes.ahead
-        ? `Review ${changes.ahead} checkpoint${changes.ahead === 1 ? '' : 's'}`
+        ? `Check ${changes.ahead} saved point${changes.ahead === 1 ? '' : 's'}`
         : null
   // How full the conversation's context is (Guide's is not shown).
   const contextShare =
@@ -590,7 +590,7 @@ export function Comms({
             <button
               className="comms-review"
               onClick={() => setReviewOpen(true)}
-              title="See what changed; save a checkpoint, catch up with the main copy, publish for review"
+              title="See what changed; save a point, get the latest from the main project, publish for review"
             >
               {toReview}
             </button>
@@ -621,9 +621,9 @@ export function Comms({
                   {canReview && (
                     <button
                       onClick={item(() => setReviewOpen(true))}
-                      title="See what changed; save a checkpoint, catch up with the main copy, publish for review"
+                      title="See what changed; save a point, get the latest from the main project, publish for review"
                     >
-                      Review
+                      Check changes
                     </button>
                   )}
                   <button
@@ -730,12 +730,12 @@ export function Comms({
                   title={`Branch ${gitNow.status.branch}: ${gitNow.status.changed} changed file(s) not yet committed`}
                 >
                   {gitNow.status.changed} changed file{gitNow.status.changed === 1 ? '' : 's'} since
-                  the last checkpoint
+                  the last saved point
                 </span>
                 <span
                   title={`↑${gitNow.status.ahead} ↓${gitNow.status.behind} vs ${gitNow.status.base}: commits not yet in ${gitNow.status.base}, and commits in ${gitNow.status.base} not yet here`}
                 >
-                  {gitNow.status.ahead} checkpoint{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
+                  {gitNow.status.ahead} saved point{gitNow.status.ahead === 1 ? '' : 's'} not yet in{' '}
                   {gitNow.status.base}
                   {gitNow.status.behind ? ` · ${gitNow.status.behind} behind` : ''}
                 </span>

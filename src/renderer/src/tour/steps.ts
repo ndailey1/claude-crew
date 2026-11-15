@@ -377,9 +377,9 @@ export const STEPS: Step[] = [
   {
     id: 'demo-review',
     section: 'demo',
-    title: 'Review',
+    title: 'Check changes',
     say: () =>
-      'Before you keep any work, you can check it here in Review. Each green line is ' +
+      'Before you keep any work, you can check it here in Check changes. Each green line is ' +
       'something new in your folder. This is the code behind your website.',
     target: () => ['.review-diff', '.review-files'],
     review: true,
@@ -388,15 +388,15 @@ export const STEPS: Step[] = [
   {
     id: 'demo-commit',
     section: 'demo',
-    title: 'Save a checkpoint',
+    title: 'Save a point',
     say: () =>
-      'Happy with it? Click Save a checkpoint to keep this version. A checkpoint is a ' +
+      'Happy with it? Click Save a point to keep this version. A saved point is a ' +
       'snapshot you can always go back to. I wrote the note for you.',
     target: () => ['.review-actions'],
     clickable: () => ['.review-actions'],
     review: true,
     waitFor: (_, w) => (w.committed ? 'demo-committed' : null),
-    hint: () => 'Click Save a checkpoint',
+    hint: () => 'Click Save a point',
     skip: noGit
   },
   {
