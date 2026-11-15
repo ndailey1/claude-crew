@@ -165,6 +165,12 @@ export function delegationBrief(
     .filter(Boolean)
     .join('\n\n')
 }
+// Said to the CEO when a manager's task failed, and in its standing instructions: the failure
+// goes to the Owner, the CEO doesn't quietly do the manager's job (that would hide it).
+export const FAILURE_RULE =
+  'If a manager keeps failing a task, tell the Owner plainly which task failed, who it was ' +
+  "for and what went wrong, and let them decide. Never do that manager's work yourself to " +
+  "cover for it, and never present your own reading or guess as the manager's result."
 // Requests whose delegations are remembered; the oldest are forgotten past this.
 const MAX_REQUESTS = 50
 

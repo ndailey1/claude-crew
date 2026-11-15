@@ -14,7 +14,14 @@ import {
   type StoredSession,
   type TaskOutcome
 } from './agent'
-import { Board, delegationBrief, delegationLimitMessage, writeJson, type BoardAgent } from './board'
+import {
+  Board,
+  delegationBrief,
+  delegationLimitMessage,
+  FAILURE_RULE,
+  writeJson,
+  type BoardAgent
+} from './board'
 import { cleanName } from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
@@ -511,7 +518,8 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
         'question in plain text and stop. Once they have picked, carry on with the work.',
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
         'what got done and anything that needs their attention. Only delegate again if the ' +
-        "Owner's request still needs more work.",
+        "Owner's request still needs more work. " +
+        FAILURE_RULE,
       "Delegated work is done only when a manager's report says so: until a report arrives, " +
         'say it is in progress, never that it is done. Keep every message short and free of ' +
         'jargon; the Owner may be new to AI tools. Name files by their short name or say "in Ada\'s folder", never ' +
@@ -2094,7 +2102,8 @@ export class Crew {
       this.board.deliver(
         CEO_ID,
         `${source.name} ${result} ${what}: "${clip(task.prompt, 300)}". ` +
-          `Their summary: ${summary}${passedOn}`,
+          `Their summary: ${summary}${passedOn}` +
+          (outcome.ok ? '' : ` ${FAILURE_RULE}`),
         {
           prompt: REPORT_PROMPT,
           from: source.name,

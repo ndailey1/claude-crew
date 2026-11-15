@@ -5,7 +5,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Board, delegationLimitMessage } from '../src/main/board'
+import { Board, delegationLimitMessage, FAILURE_RULE } from '../src/main/board'
 
 let failed = 0
 const check = (label: string, got: unknown, want: unknown): void => {
@@ -66,6 +66,25 @@ check(
   />= MAX_DELEGATIONS\) return delegationLimitMessage\(MAX_DELEGATIONS\)/.test(
     readFileSync('src/main/crew.ts', 'utf8')
   ),
+  true
+)
+
+// F11: after failures the CEO reports to the Owner instead of doing the manager's job.
+const crewSrc = readFileSync('src/main/crew.ts', 'utf8')
+check('the failure rule says tell the Owner', /tell the Owner plainly/.test(FAILURE_RULE), true)
+check(
+  'the failure rule forbids doing the work itself',
+  /Never do that manager's work yourself/.test(FAILURE_RULE),
+  true
+)
+check(
+  "the CEO's standing instructions carry the rule",
+  /still needs more work\. "\s*\+\s*FAILURE_RULE/.test(crewSrc),
+  true
+)
+check(
+  'a failed report repeats the rule to the CEO',
+  /outcome\.ok \? '' : ` \$\{FAILURE_RULE\}`/.test(crewSrc),
   true
 )
 
