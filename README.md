@@ -35,6 +35,23 @@ npm run dev
 
 `npm run build:mac` (or `build:win`, `build:linux`) makes an installable app.
 
+### Releasing
+
+`npm run release` builds all three files to hand out into `dist-release/`:
+
+- `Claude Crew <version> (Mac Apple-Silicon).dmg`
+- `Claude Crew <version> (Mac Intel).dmg`
+- `Claude Crew <version> (Windows).zip` (unzip and run `Claude Crew.exe`)
+
+Run it on a Mac. It clears `dist-release/` first, type-checks, then builds each file in turn
+(a few minutes; the Windows zip needs no Wine or extra tools).
+
+Each app carries the Agent SDK's native Claude program for its own platform, but npm installs
+only the one for the machine it runs on. So `build:win`, `build:mac` and `release` first run
+`scripts/ensure-sdk.mjs` (a `prebuild` step), which downloads any missing platform package at the
+version pinned in `package-lock.json`, checks its hash, and unpacks it into `node_modules`.
+It changes neither `package.json` nor the lockfile, so nothing needs installing by hand.
+
 Your crews live in the app's data folder (`~/Library/Application Support/claude-crew` on a
 Mac): `crews/` holds each crew's roster, conversations and board, `worktrees/` the managers' git
 worktrees, and `workspaces/` the folders of managers without a repo. In `npm run dev`, managers
