@@ -152,6 +152,20 @@ const agent = (s: any): { status: string; activity: string } => s.snapshot().age
   check('ambient / agent / foreground do not hold', s.outcome?.ok, true)
 }
 
+// 4b. A command that does not say whether it is in the background is not counted as background.
+{
+  const { s } = make()
+  s.handle({
+    type: 'system',
+    subtype: 'task_started',
+    task_id: 'u',
+    task_type: 'local_bash',
+    description: 'make'
+  })
+  s.handle(result('done'))
+  check('a command with no background flag does not hold', s.outcome?.ok, true)
+}
+
 // 5. The roster shows how long it has waited.
 {
   const { s } = make()

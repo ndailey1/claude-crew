@@ -1572,7 +1572,7 @@ export class AgentSession {
               this.bg.set(t.task_id, { description: t.description })
           this.bgChanged()
         } else if (msg.subtype === 'task_started') {
-          if (msg.task_type === 'local_bash' && msg.is_backgrounded !== false) {
+          if (msg.task_type === 'local_bash' && msg.is_backgrounded === true) {
             this.bg.set(msg.task_id, { description: msg.description })
             this.bgChanged()
           }
