@@ -70,7 +70,9 @@ export class Alerts {
                   : plan
                     ? String(input.plan ?? '')
                     : // In the chat's words: "Wants to run a command: build the site".
-                      cap(`wants to ${describe(event.request.toolName, input, this.dirs.get(id)).ask}`)
+                      cap(
+                        `wants to ${describe(event.request.toolName, input, this.dirs.get(id)).ask}`
+                      )
               )
             )
         } else {
