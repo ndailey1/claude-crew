@@ -112,7 +112,10 @@ function createWindow(): void {
     minHeight: 680,
     show: false,
     // A test run's window never takes keyboard focus (see testMode.ts).
-    ...(testMode ? { focusable: false } : {}),
+    // It also starts off-screen and fully transparent, so it never flashes mid-screen before a
+    // script moves it. (Mouse events are not ignored: that would risk blocking real clicks, and
+    // Playwright's clicks do not need the window to be visible anyway.)
+    ...(testMode ? { focusable: false, x: -6000, y: -6000, opacity: 0 } : {}),
     backgroundColor: '#0d1117',
     // macOS keeps its traffic lights inset in the top bar; Windows and Linux get their own
     // minimise/maximise/close buttons drawn over the top bar's right end (coloured per theme).
@@ -508,6 +511,14 @@ function registerIpc(): void {
 // quits, instead of running the same crew twice from the same files. A test launch (say one a
 // manager started, which shares this userData) quits without bringing this one forward.
 if (testMode) app.dock?.hide()
+// A test run must not open a real file dialog either (it would take the keyboard). Scripts that
+// need a pick replace these with their own stubs, as before.
+if (testMode) {
+  dialog.showOpenDialog = (async () => ({ canceled: true, filePaths: [] })) as never
+  dialog.showSaveDialog = (async () => ({ canceled: true, filePath: '' })) as never
+  dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never
+  dialog.showErrorBox = () => {}
+}
 const primary = app.requestSingleInstanceLock({ test: testMode })
 if (!primary) app.quit()
 app.on('second-instance', (_e, _argv, _cwd, data) => {

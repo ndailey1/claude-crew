@@ -3,6 +3,7 @@ import type { AgentSnapshot, CrewEvent } from '../shared/types'
 import { LIMIT_REACHED } from './plan'
 import { cap, describe } from '../shared/describe'
 import { plainFailure } from '../shared/plain'
+import { testMode } from './testMode'
 
 const key = (crewId: string, agentId: string): string => `${crewId}/${agentId}`
 
@@ -121,6 +122,9 @@ export class Alerts {
   }
 
   private badge(): void {
+    // A test run posts no badge or notification: they can sound, prompt for permission or
+    // activate the app.
+    if (testMode) return
     app.setBadgeCount(this.pending.size)
   }
 
@@ -130,6 +134,7 @@ export class Alerts {
   }
 
   private notify(title: string, body: string, onClick: () => void): void {
+    if (testMode) return
     const win = this.window()
     if (!Notification.isSupported() || (win?.isFocused() && win.isVisible())) return
     const note = new Notification({ title, body })
