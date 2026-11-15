@@ -7,6 +7,7 @@ import { MissionLog } from './components/MissionLog'
 import { UsageHistory } from './components/UsageHistory'
 import { CrewList } from './components/CrewList'
 import { CrewPicker } from './components/CrewPicker'
+import { CLAUDE_BANNER_KEY, showBanner } from '../../shared/claudeBanner'
 import { SignInBanner } from './components/SignInBanner'
 import { Comms } from './components/Comms'
 import { AddAgentDialog } from './components/AddAgentDialog'
@@ -200,6 +201,14 @@ function RestartBanner({ crews }: { crews: CrewState['crews'] }): React.JSX.Elem
 function App(): React.JSX.Element {
   const [state] = useCrew()
   const progress = useProgress(state)
+  const [claudeDismissed, setClaudeDismissed] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(CLAUDE_BANNER_KEY)
+    } catch {
+      return null
+    }
+  })
+  const claudeNote = showBanner(state.claude.reason, claudeDismissed)
   const [trophies, setTrophies] = useState(false)
   const [missions, setMissions] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -759,9 +768,21 @@ function App(): React.JSX.Element {
         </div>
       </header>
       <SignInBanner crew={crew} />
-      {state.claude.reason && (
+      {claudeNote && (
         <div className="setup-banner" role="status">
-          <span>Claude Crew is running its own copy of Claude. {state.claude.reason}</span>
+          <span>Claude Crew is running its own copy of Claude. {claudeNote}</span>
+          <button
+            type="button"
+            className="banner-close"
+            aria-label="Dismiss this notice"
+            title="Dismiss"
+            onClick={() => {
+              localStorage.setItem(CLAUDE_BANNER_KEY, claudeNote)
+              setClaudeDismissed(claudeNote)
+            }}
+          >
+            ×
+          </button>
         </div>
       )}
       <RestartBanner crews={state.crews} />

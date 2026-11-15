@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { NOT_MAC_REASON } from '../shared/claudeBanner'
 
 // The Agent SDK's native `claude` program for this platform (claude.exe on Windows). In a packaged
 // app electron-builder unpacks it next to app.asar; from source it sits in node_modules.
@@ -79,7 +80,7 @@ export function checkInstalled(link: string, need: string): InstalledClaude {
     version,
     reason
   })
-  if (process.platform !== 'darwin') return fail('The installed-Claude check runs on macOS only.')
+  if (process.platform !== 'darwin') return fail(NOT_MAC_REASON)
   if (!existsSync(link)) return fail(`Claude isn't installed at ${link}.`)
   const real = realpathSync(link)
   // The signature first: nothing at that path runs until it is Anthropic's.
