@@ -28,8 +28,8 @@ export function transcriptMarkdown(name: string, log: LogEntry[], now = new Date
     else if (e.kind === 'result')
       out.push(
         '',
-        `**${e.result.ok ? 'Done' : 'Failed'}** after ${Math.round(e.result.durationMs / 1000)}s` +
-          (e.result.usage ? ` · ≈ $${e.result.usage.costUsd.toFixed(2)} of work` : ''),
+        // No cost here: costs show only in the Usage view.
+        `**${e.result.ok ? 'Done' : 'Failed'}** after ${Math.round(e.result.durationMs / 1000)}s`,
         '',
         e.result.text,
         ''

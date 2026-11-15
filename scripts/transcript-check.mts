@@ -29,5 +29,20 @@ for (const w of want) {
 const quiet = !md.includes('LONG OUTPUT')
 if (!quiet) failed++
 console.log(`${quiet ? 'PASS' : 'FAIL'}  leaves tool output out`)
+const usage = {
+  costUsd: 0.12,
+  inputTokens: 1,
+  outputTokens: 1,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  turns: 1,
+  tasks: 1
+}
+const costed = transcriptMarkdown('Engineer', [
+  { kind: 'result', ts: 0, result: { ok: true, durationMs: 1000, turns: 1, text: 'x', usage } }
+])
+const noCost = !costed.includes('$')
+if (!noCost) failed++
+console.log(`${noCost ? 'PASS' : 'FAIL'}  shows no cost for a result with usage`)
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)
