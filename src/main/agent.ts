@@ -237,6 +237,13 @@ const MAX_CHECKLIST = 30
 const BG_LIMIT_MS = Number(process.env.CREW_BG_LIMIT_MS) || 45 * 60_000
 const BG_TICK_MS = Number(process.env.CREW_BG_TICK_MS) || 15_000
 const CHECKLIST_NUDGE_AT = 3
+// Managers' commands run with CREW_TEST=1, so an app a manager launches to test a change opens
+// without taking the Owner's keyboard (src/main/testMode.ts). One that means to show the Owner
+// the app, say with npm run dev, sets CREW_TEST=0 for that command.
+function managerBinary(): ReturnType<typeof claudeBinary> {
+  const bin = claudeBinary()
+  return { ...bin, env: { ...bin.env, CREW_TEST: '1' } }
+}
 // How a teammate in plan mode presents its plan: a request for the Owner's go-ahead.
 const PLAN_TOOL = 'ExitPlanMode'
 const AWAY_QUESTION_MESSAGE =
@@ -732,7 +739,7 @@ export class AgentSession {
         query({
           prompt: imagePrompt(prompt),
           options: {
-            ...claudeBinary(),
+            ...managerBinary(),
             cwd: this.config.workdir,
             // Files the Owner pasted into a request are theirs to read without asking.
             additionalDirectories: [attachmentsDir(), ...this.config.extraDirs],
@@ -1018,7 +1025,7 @@ export class AgentSession {
       const q = query({
         prompt,
         options: {
-          ...claudeBinary(),
+          ...managerBinary(),
           cwd: this.config.workdir,
           ...(this.info.sessionId && { resume: this.info.sessionId, forkSession: true }),
           abortController: abort,
