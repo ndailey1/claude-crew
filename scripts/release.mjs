@@ -18,7 +18,8 @@ function run(cmd, args) {
   console.log(`\n> ${cmd} ${args.join(' ')}`)
   const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit' })
   if (r.status !== 0) {
-    console.error(`release: "${cmd} ${args.join(' ')}" failed`)
+    const why = r.error ? `: ${r.error.message}` : ''
+    console.error(`release: "${cmd} ${args.join(' ')}" failed${why}`)
     process.exit(r.status ?? 1)
   }
 }
