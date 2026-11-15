@@ -80,6 +80,8 @@ const lower = (s: string): string =>
 function programOf(command: string): string {
   const word = command
     .trim()
+    // "cd app && npm test" is npm's doing.
+    .replace(/^cd\s+.*?(&&|;)\s*/, '')
     .split(/\s+/)
     .find((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
   const name = word?.split('/').pop() ?? ''

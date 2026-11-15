@@ -72,6 +72,11 @@ check(
   describe('Bash', steps[5][1], wd).done
 )
 check(
+  'a leading cd is not the program',
+  describe('Bash', steps[4][1], wd).done === 'ran a command (npm)',
+  describe('Bash', steps[4][1], wd).done
+)
+check(
   'a connector tool reads as words',
   describe('mcp__github__create_issue', {}).done === 'used Github: create issue',
   describe('mcp__github__create_issue', {}).done
