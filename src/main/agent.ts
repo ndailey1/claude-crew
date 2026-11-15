@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { OWNER_QUESTION_TOOL, WORKER_ASK_RULE } from './ask'
+import { STAFF_ASK_RULE } from './ask'
 import { attachmentsDir, imagePrompt } from './attachments'
 import { claudeBinary } from './claudeBinary'
 import type {
@@ -268,16 +268,7 @@ const SUB_LINGER_MS = 2500
 const CREW_TOOLS = 'mcp__crew'
 // The CEO removing a teammate: the one crew tool that always waits for the Owner's OK.
 export const REMOVE_TOOL = 'mcp__crew__remove_teammate'
-// Read-only staff can still ask the Owner a question (it changes nothing).
-const READ_ONLY_TOOLS = [
-  'Read',
-  'Grep',
-  'Glob',
-  'WebFetch',
-  'WebSearch',
-  'TodoWrite',
-  OWNER_QUESTION_TOOL
-]
+const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite']
 
 function staffAccent(key: string): number {
   return [...key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 997, 7)
@@ -1705,7 +1696,7 @@ export class AgentSession {
           description: `${m.name}, ${m.role}. Delegate work in this area to ${m.name}.`,
           prompt: [
             `You are ${m.name}, ${m.role}, reporting to ${this.config.name}.`,
-            WORKER_ASK_RULE,
+            STAFF_ASK_RULE,
             m.instructions
           ]
             .filter(Boolean)
