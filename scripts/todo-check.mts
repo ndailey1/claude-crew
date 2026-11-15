@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { CrewSnapshot, Todo } from '../src/shared/types'
+import { PAUSED_STOP, type CrewSnapshot, type Todo } from '../src/shared/types'
 
 const tmp = process.env.TODO_TMP
 if (!tmp) throw new Error('Set TODO_TMP to a scratch folder; refusing to use the real crew')
@@ -28,9 +28,9 @@ const check = (name: string, ok: boolean, detail?: unknown): void => {
   )
 }
 
-// The Engineer has a task waiting from last time (so it isn't free), and the list already has
-// an item a teammate suggested. Files left in userData itself move to the crew's folder at
-// start (see src/main/crews.ts).
+// The Engineer has a task waiting from last time (so it isn't free; it was stopped, so it stays
+// held after the restart), and the list already has an item a teammate suggested. Files left
+// in userData itself move to the crew's folder at start (see src/main/crews.ts).
 writeFileSync(
   join(userData, 'sessions.json'),
   JSON.stringify({
@@ -39,7 +39,7 @@ writeFileSync(
       log: [],
       queue: [{ prompt: 'Left from last time', source: 'delegated', request: 'left-over' }],
       current: null,
-      paused: null,
+      paused: PAUSED_STOP,
       totals: null
     }
   })
