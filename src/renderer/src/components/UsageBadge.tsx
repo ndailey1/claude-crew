@@ -1,8 +1,8 @@
-import type { AgentInfo, AgentSnapshot, AgentUsage } from '../../../shared/types'
-import { COST_HINT, todayUsage, tokens, totalTokens, work } from './fmt'
+import type { AgentInfo, AgentUsage } from '../../../shared/types'
+import { todayUsage, tokens, totalTokens } from './fmt'
 
-// Today's work for the agent in Comms, on one line. The last task is in the tooltip; with the
-// chat's technical details it shows too, along with tokens and turns.
+// Today's work for the agent in Comms, on one line: how many tasks. With technical details it
+// adds tokens and the last task's turns. What the work would cost is in Usage only.
 export function UsageBadge({
   usage,
   details = false
@@ -15,29 +15,18 @@ export function UsageBadge({
   return (
     <div
       className="usage-line"
-      title={`${COST_HINT}${last ? ` Last task: ${work(last.costUsd)}.` : ''} All time: ${work(usage.total.costUsd)} over ${usage.total.tasks} task${usage.total.tasks === 1 ? '' : 's'}.`}
+      title={`${usage.total.tasks} task${usage.total.tasks === 1 ? '' : 's'} in all. It's covered by your plan.`}
     >
       <span>
-        Today {work(today?.costUsd ?? 0)} · {today?.tasks ?? 0} task{today?.tasks === 1 ? '' : 's'}
+        {today?.tasks ?? 0} task{today?.tasks === 1 ? '' : 's'} today
         {details && ` · ${tokens(today ? totalTokens(today) : 0)} tokens`}
       </span>
       {details && last && (
         <span>
-          Last task {work(last.costUsd)} · {last.turns} turn{last.turns === 1 ? '' : 's'}
+          Last task {last.turns} turn{last.turns === 1 ? '' : 's'}
         </span>
       )}
     </div>
-  )
-}
-
-// The whole crew's work today, for the roster footer.
-export function CrewSpend({ agents }: { agents: AgentSnapshot[] }): React.JSX.Element | null {
-  const total = agents.reduce((n, a) => n + (todayUsage(a.usage)?.costUsd ?? 0), 0)
-  if (!total) return null
-  return (
-    <span className="crew-spend" title={`${COST_HINT} This is the whole crew, today.`}>
-      {work(total)}
-    </span>
   )
 }
 

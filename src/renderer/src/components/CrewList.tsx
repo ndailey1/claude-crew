@@ -13,7 +13,6 @@ import { Avatar } from './Avatar'
 import { activityOf } from '../../../shared/describe'
 import { progress, stateOf } from './status'
 import { TROPHIES } from '../../../shared/progress'
-import { CrewSpend } from './UsageBadge'
 
 function Row({
   agent,
@@ -260,7 +259,6 @@ export function CrewList({
         <span>
           <span className={`dot ${working ? 'on' : ''}`} /> {working} working
         </span>
-        <CrewSpend agents={agents} />
         <span>{agents.length - working} idle</span>
         <button
           className="link trophy-button"
