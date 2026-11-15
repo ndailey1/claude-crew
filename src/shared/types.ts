@@ -477,12 +477,30 @@ export interface BoardConflict {
   ts: number
 }
 
+// One task the CEO handed out for a request of the Owner's, and how it stands.
+export interface RequestTask {
+  agentId: string
+  task: string
+  // working: queued or running. done: the manager reported it finished.
+  // failed: it failed, or was stopped or thrown out of the queue before it finished.
+  status: 'working' | 'done' | 'failed'
+}
+
+// What the CEO delegated for one request of the Owner's, newest request first.
+export interface RequestProgress {
+  id: string
+  // The Owner's words, shortened; empty if the app never saw them.
+  title: string
+  tasks: RequestTask[]
+}
+
 export interface BoardState {
   claims: BoardClaim[]
   posts: BoardPost[]
   touches: BoardTouch[]
   branches: Record<string, string>
   conflicts: BoardConflict[]
+  requests?: RequestProgress[]
 }
 
 export interface CrewSnapshot {

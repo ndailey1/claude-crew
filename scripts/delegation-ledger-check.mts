@@ -88,6 +88,39 @@ check(
   true
 )
 
+// F10: the Board's per-request list.
+const q = board.recordDelegation('r2', 'ada', 'task one', '  Build   the\nthing  ')
+const q2 = board.recordDelegation('r2', 'bob', 'task two')
+board.recordDelegation('r2', 'cy', 'task three')
+board.completeDelegation('r2', q)
+board.failDelegation('r2', q2)
+const r2 = board.requests()[0]
+check('the newest request comes first', r2.id, 'r2')
+check("the title is the Owner's words on one line", r2.title, 'Build the thing')
+check(
+  'tasks show done, failed and working',
+  r2.tasks.map((t) => `${t.agentId}:${t.status}`),
+  ['ada:done', 'bob:failed', 'cy:working']
+)
+check('a task keeps its text', r2.tasks[0].task, 'task one')
+check('a done task still counts', board.delegated('r2').length, 3)
+check('a done task is still a duplicate', board.hasDelegation('r2', 'ada', 'task one'), true)
+board.completeDelegation('r2', q)
+check('completing twice changes nothing', board.requests()[0].tasks[0].status, 'done')
+check('the snapshot carries the requests', board.snapshot().requests?.[0].id, 'r2')
+const again2 = new Board(
+  join(dir, 'board.json'),
+  () => [],
+  () => {},
+  {} as never
+)
+check(
+  'requests survive a restart',
+  again2.requests()[0].tasks.map((t) => t.status),
+  ['done', 'failed', 'working']
+)
+check('so does the title', again2.requests()[0].title, 'Build the thing')
+
 board.failDelegation(undefined, a)
 board.failDelegation('nope', a)
 board.failDelegation('r1', undefined)

@@ -1514,7 +1514,8 @@ export class Crew {
         task: d.slice(id.length + 1)
       }
     })
-    const delegation = this.board.recordDelegation(request, target.id, task)
+    const asked = running?.source === 'owner' || running?.from === 'To-do' ? running.prompt : ''
+    const delegation = this.board.recordDelegation(request, target.id, task, asked)
     // An item nobody had yet is now on the list of whoever the CEO gave it to.
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (todo && !todo.agentId) this.patchTodo(todo.id, { agentId: target.id })
@@ -1953,8 +1954,10 @@ export class Crew {
       if (todo && task.request && !this.board.active(task.request).length)
         this.patchTodo(todo.id, { status: 'open', request: undefined })
     }
-    if (task.source === 'delegated' && !outcome.ok)
-      this.board.failDelegation(task.request, task.delegation)
+    if (task.source === 'delegated')
+      outcome.ok
+        ? this.board.completeDelegation(task.request, task.delegation)
+        : this.board.failDelegation(task.request, task.delegation)
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed)
     this.ceoStops.delete(id)

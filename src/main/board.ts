@@ -8,6 +8,8 @@ import type {
   BoardClaim,
   BoardConflict,
   BoardState,
+  RequestProgress,
+  RequestTask,
   ChecklistItem,
   CrewEvent,
   HireSpec,
@@ -128,9 +130,19 @@ const EMPTY: BoardState = { claims: [], posts: [], touches: [], branches: {}, co
 interface StoredBoard extends BoardState {
   notes?: Record<string, string[]>
   delegations?: Record<string, string[]>
+  titles?: Record<string, string>
 }
 // Put before a delegation that failed, so it no longer matches its manager's id.
 const FAILED_MARK = 'failed:'
+// Put before a delegation whose manager reported it finished; it still counts and still blocks
+// the same task being sent twice.
+const DONE_MARK = 'done:'
+const unmarked = (d: string): string =>
+  d.startsWith(FAILED_MARK)
+    ? d.slice(FAILED_MARK.length)
+    : d.startsWith(DONE_MARK)
+      ? d.slice(DONE_MARK.length)
+      : d
 // What the CEO is told when a request has used up its delegations.
 export function delegationLimitMessage(limit: number): string {
   return (
@@ -171,6 +183,10 @@ export const FAILURE_RULE =
   'If a manager keeps failing a task, tell the Owner plainly which task failed, who it was ' +
   "for and what went wrong, and let them decide. Never do that manager's work yourself to " +
   "cover for it, and never present your own reading or guess as the manager's result."
+const clipTitle = (t: string): string => {
+  const one = t.replace(/\s+/g, ' ').trim()
+  return one.length > 120 ? one.slice(0, 119) + '…' : one
+}
 // Requests whose delegations are remembered; the oldest are forgotten past this.
 const MAX_REQUESTS = 50
 
@@ -226,6 +242,8 @@ export class Board {
   private notes = new Map<string, string[]>()
   // Per request of the Owner's: "<manager id>\n<task>" for each task the CEO handed out.
   private delegations = new Map<string, string[]>()
+  // The Owner's words for each of those requests, for the Board's list of requests.
+  private titles = new Map<string, string>()
   private sent = new Map<string, number>()
   // To-do items each agent added during its current task (see MAX_TODOS_PER_TASK).
   private suggested = new Map<string, number>()
@@ -245,7 +263,7 @@ export class Board {
   ) {
     try {
       if (existsSync(file)) {
-        const { notes, delegations, ...state } = JSON.parse(
+        const { notes, delegations, titles, ...state } = JSON.parse(
           readFileSync(file, 'utf8')
         ) as StoredBoard
         this.state = { ...EMPTY, ...state }
@@ -257,6 +275,8 @@ export class Board {
             )
         for (const [req, list] of Object.entries(delegations ?? {}))
           if (Array.isArray(list)) this.delegations.set(req, list)
+        for (const [req, title] of Object.entries(titles ?? {}))
+          if (typeof title === 'string') this.titles.set(req, title)
       }
     } catch {
       this.state = EMPTY
@@ -270,14 +290,18 @@ export class Board {
   }
 
   // Returns the entry it recorded, for failDelegation.
-  recordDelegation(request: string, managerId: string, task: string): string {
+  recordDelegation(request: string, managerId: string, task: string, title?: string): string {
+    if (title && !this.titles.has(request)) this.titles.set(request, clipTitle(title))
     const entry = `${managerId}\n${task}`
     const list = [...this.delegated(request), entry]
     this.delegations.delete(request)
     this.delegations.set(request, list)
-    while (this.delegations.size > MAX_REQUESTS)
-      this.delegations.delete(this.delegations.keys().next().value!)
-    this.save()
+    while (this.delegations.size > MAX_REQUESTS) {
+      const oldest = this.delegations.keys().next().value!
+      this.delegations.delete(oldest)
+      this.titles.delete(oldest)
+    }
+    this.changed()
     return entry
   }
 
@@ -285,14 +309,44 @@ export class Board {
   // towards the request's allowance, but marked: the CEO may send the same task again, and
   // active() leaves it out.
   failDelegation(request: string | undefined, entry: string | undefined): void {
+    this.markDelegation(request, entry, FAILED_MARK)
+  }
+
+  // The manager reported the task finished: it stays counted, and shows as done on the Board.
+  completeDelegation(request: string | undefined, entry: string | undefined): void {
+    this.markDelegation(request, entry, DONE_MARK)
+  }
+
+  private markDelegation(
+    request: string | undefined,
+    entry: string | undefined,
+    mark: string
+  ): void {
     const list = request ? this.delegations.get(request) : undefined
     const at = list && entry ? list.indexOf(entry) : -1
     if (!request || !list || at < 0) return
     this.delegations.set(
       request,
-      list.map((d, i) => (i === at ? FAILED_MARK + d : d))
+      list.map((d, i) => (i === at ? mark + d : d))
     )
-    this.save()
+    this.changed()
+  }
+
+  // What the Board shows: each request with its tasks, newest request first.
+  requests(): RequestProgress[] {
+    return [...this.delegations.entries()].reverse().map(([id, list]) => ({
+      id,
+      title: this.titles.get(id) ?? '',
+      tasks: list.map((d): RequestTask => {
+        const status = d.startsWith(FAILED_MARK)
+          ? 'failed'
+          : d.startsWith(DONE_MARK)
+            ? 'done'
+            : 'working'
+        const [agentId, ...rest] = unmarked(d).split('\n')
+        return { agentId, task: rest.join('\n'), status }
+      })
+    }))
   }
 
   // Whether this manager already has this exact task (queued, running or finished) for the request.
@@ -305,12 +359,14 @@ export class Board {
 
   // The delegations that are queued, running or finished (not the failed ones).
   active(request: string): string[] {
-    return this.delegated(request).filter((d) => !d.startsWith(FAILED_MARK))
+    return this.delegated(request)
+      .filter((d) => !d.startsWith(FAILED_MARK))
+      .map(unmarked)
   }
 
   snapshot(): BoardState {
     this.prune()
-    return this.state
+    return { ...this.state, requests: this.requests() }
   }
 
   forAgent(id: string): Coordination {
@@ -1032,14 +1088,15 @@ export class Board {
   private changed(): void {
     this.prune()
     this.save()
-    this.emit({ type: 'board', board: this.state })
+    this.emit({ type: 'board', board: { ...this.state, requests: this.requests() } })
   }
 
   private save(): void {
     const stored: StoredBoard = {
       ...this.state,
       notes: Object.fromEntries(this.notes),
-      delegations: Object.fromEntries(this.delegations)
+      delegations: Object.fromEntries(this.delegations),
+      titles: Object.fromEntries(this.titles)
     }
     try {
       writeJson(this.file, stored)
