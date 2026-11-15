@@ -55,7 +55,7 @@ export function cleanSpec(raw: Partial<HireSpec>): HireSpec | string {
   }
 }
 
-const OFF = 'Hiring is turned off. The Owner can turn on "Let the crew hire" on the Board tab.'
+const OFF = 'Hiring is turned off. The Owner can turn on "Let the crew hire" in Settings.'
 const capText = (h: HiringState): string =>
   `The hire limit is reached (${activeHires(h)} of ${h.cap} managers hired this way). ` +
   'Remove one on the Board tab, or ask the Owner to raise the limit.'

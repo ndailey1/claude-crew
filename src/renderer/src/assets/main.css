@@ -830,9 +830,6 @@ textarea:focus {
 .comms-session {
   margin-left: auto;
 }
-.comms-actions .feed-details-toggle {
-  padding: 3px 0;
-}
 
 /* Feed */
 .feed {
@@ -1056,16 +1053,6 @@ textarea:focus {
   align-items: center;
   margin-bottom: 8px;
 }
-/* The top bar's "at once" picker (run slots). */
-.slots-chip {
-  -webkit-app-region: no-drag;
-  gap: 6px;
-}
-.slots-chip select {
-  font: inherit;
-  padding: 0 2px;
-}
-
 .approval-badge {
   background: var(--warn);
   color: var(--accent-ink);
@@ -2158,7 +2145,7 @@ textarea:focus {
   margin: 0 auto 0 0;
 }
 
-/* Settings popover: theme picker */
+/* Settings: theme picker */
 .theme-list {
   display: flex;
   flex-direction: column;
@@ -2489,8 +2476,67 @@ textarea:focus {
   margin: 4px 0;
   color: var(--muted);
 }
-.settings-pop {
-  width: 220px;
+/* Settings window: the app's own settings, in sections */
+.modal.settings {
+  width: 520px;
+  display: flex;
+  flex-direction: column;
+}
+.modal.settings .panel-foot {
+  justify-content: space-between;
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.settings-section h3 {
+  margin: 0 0 8px;
+}
+.settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-rows .hint {
+  margin: 0;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settings-row button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.settings-row input[type='number'] {
+  width: 5em;
+}
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text);
+}
+.settings .theme-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.settings .theme-option {
+  padding: 4px 8px;
+}
+.settings .saved-prompts,
+.settings .saved-prompts-empty {
+  padding: 0;
+  margin: 0;
 }
 .help-pop {
   width: 260px;
@@ -3415,16 +3461,6 @@ button.ghost.crew-narrow {
 }
 .guide-point .tour-block {
   display: none;
-}
-
-/* Settings: the Game Boy sound effects switch */
-.sound-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 13px;
-  cursor: pointer;
 }
 
 /* New project: the dialog, and the CEO's plan card above the CEO's chat */

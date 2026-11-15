@@ -113,15 +113,21 @@ await page.waitForTimeout(300)
 await page.screenshot({ path: `${shots}/feed-1440x900.png` })
 const plain = await page.locator('.feed').innerText()
 console.log('\n[feed]\n' + plain)
-const toggle = page.locator('.feed-details-toggle')
-if (await toggle.count()) {
-  await toggle.click()
-  await toBottom()
-  await page.waitForTimeout(300)
-  await page.screenshot({ path: `${shots}/feed-details-1440x900.png` })
-  console.log('\n[feed, details]\n' + (await page.locator('.feed').innerText()))
-  await toggle.click()
+// Settings, Chat: the switch for the technical side of the chat.
+const showDetails = async (on: boolean): Promise<void> => {
+  await page.click('button[aria-label="Settings"]')
+  await page
+    .locator('.settings label', { hasText: 'Show technical details' })
+    .locator('input')
+    .setChecked(on)
+  await page.keyboard.press('Escape')
 }
+await showDetails(true)
+await toBottom()
+await page.waitForTimeout(300)
+await page.screenshot({ path: `${shots}/feed-details-1440x900.png` })
+console.log('\n[feed, details]\n' + (await page.locator('.feed').innerText()))
+await showDetails(false)
 console.log('\n[usage]', oneLine(await page.locator('.usage-line').innerText()))
 const raw = /mcp__|\{"/.exec(plain)
 console.log(

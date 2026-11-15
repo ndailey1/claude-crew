@@ -340,15 +340,15 @@ check(
   JSON.stringify(ds)
 )
 // Escape with the focus on a popover's own button.
-await page.click('button[aria-label="Settings"]')
-await page.waitForSelector('.settings-pop')
-await focus('button[aria-label="Settings"]')
+await page.click('.help-button')
+await page.waitForSelector('.help-pop')
+await focus('.help-button')
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 ds = await decisions()
 check(
   "Escape on the popover's button closes it and decides nothing",
-  !(await has('.settings-pop')) && ds.length === 1,
+  !(await has('.help-pop')) && ds.length === 1,
   JSON.stringify(ds)
 )
 // A "While you were away" box over the app: Escape closes it from wherever the focus is, and

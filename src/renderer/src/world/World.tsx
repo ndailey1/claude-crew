@@ -351,7 +351,6 @@ interface Props {
   briefing: Briefing | null
   notice: BoardConflict | null
   palette: Palette
-  onCyclePalette: () => void
   // Guided tour: the room the CEO walks to (null = its desk). While touring, the map's own
   // menus (game invites, YES/NO) stay away so the guide's menus are the only ones.
   guideRoom?: RoomId | null
@@ -378,7 +377,6 @@ export function World({
   briefing,
   notice,
   palette,
-  onCyclePalette,
   guideRoom = null,
   touring = false
 }: Props): React.JSX.Element {
@@ -1185,9 +1183,6 @@ export function World({
             ? 'Walk up to anyone and press Enter'
             : 'Scroll to zoom · drag to pan · click things · P to walk'}
         </span>
-        <button onClick={onCyclePalette} title="Change palette">
-          Palette · {palette.name}
-        </button>
       </footer>
     </section>
   )

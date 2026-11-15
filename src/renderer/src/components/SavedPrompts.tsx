@@ -9,7 +9,6 @@ export function SavedPrompts(): React.JSX.Element {
   }, [])
   return (
     <>
-      <div className="popover-head">Saved prompts</div>
       {list.length === 0 ? (
         <p className="popover-empty saved-prompts-empty">
           None yet. Type /save and a prompt in any Comms box; /its-name brings it back.

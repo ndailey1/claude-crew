@@ -162,7 +162,7 @@ interface Runtime {
   project: ProjectState | null
   // Hiring on request (see hiring.ts).
   hiring: HiringState
-  // At most this many managers work at once; set in the top bar.
+  // At most this many managers work at once; set in Settings.
   slots: number
   // Requests the app sends by itself, again and again (see runSchedules).
   schedules: Schedule[]

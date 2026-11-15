@@ -124,6 +124,8 @@ interface Props {
   palette: Palette
   onDecide: (decision: PermissionDecision, rule?: RuleSuggestion) => void
   tabs: React.ReactNode
+  // Whether the technical side shows too (Settings, Chat).
+  details: boolean
   // Owned by App so unsent text and effort survive switching tabs.
   drafts: Record<string, string>
   setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>
@@ -152,6 +154,7 @@ export function Comms({
   palette,
   onDecide,
   tabs,
+  details,
   drafts,
   setDrafts,
   efforts,
@@ -177,7 +180,6 @@ export function Comms({
   const draft = drafts[agent.id] ?? ''
   const [handoffs, setHandoffs] = useState<Record<string, HandoffSpec | null>>({})
   const handoff = handoffs[agent.id] ?? null
-  const [details, setDetails] = useState(false)
   // The folder, usage and buttons under the name fold away to leave the chat more room.
   const [metaOpen, setMetaOpen] = useState(() => {
     try {
@@ -691,14 +693,6 @@ export function Comms({
                 {agent.sessionId ? agent.sessionId.slice(0, 8) : 'new'}
               </span>
             )}
-            <button
-              className="link feed-details-toggle"
-              aria-pressed={details}
-              onClick={() => setDetails((d) => !d)}
-              title="Also show the technical side: each step's tool and input, board bookkeeping, tokens and turns"
-            >
-              {details ? 'Hide details' : 'Show details'}
-            </button>
           </div>
         </div>
       </details>

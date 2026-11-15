@@ -82,7 +82,7 @@ check(
 await send({ type: 'agent', agentId: ops.id, agent: ops })
 await page.waitForTimeout(2500)
 await page.click('button[aria-label="Settings"]')
-const box = page.locator('.sound-toggle:not(.map-toggle) input')
+const box = page.locator('.settings label', { hasText: 'Sound effects' }).locator('input')
 check('Settings has a sound switch, on by default', await box.isChecked())
 await page.keyboard.press('Escape')
 await blur()
@@ -177,10 +177,7 @@ check(
 await page.reload()
 await page.waitForSelector('.cam-canvas')
 await page.click('button[aria-label="Settings"]')
-check(
-  'the switch stays off after a reload',
-  !(await page.locator('.sound-toggle:not(.map-toggle) input').isChecked())
-)
+check('the switch stays off after a reload', !(await box.isChecked()))
 
 await page.screenshot({ path: resolve(userData, '..', 'sounds-settings.png') })
 await app.close()

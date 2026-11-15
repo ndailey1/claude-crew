@@ -308,14 +308,23 @@ check(
   'result line has no turns by default',
   !/turns/.test(await page.locator('.entry.result').innerText())
 )
-await page.click('.feed-details-toggle')
+// Settings, Chat: the switch for the technical side of the chat.
+const showDetails = async (on: boolean): Promise<void> => {
+  await page.click('button[aria-label="Settings"]')
+  await page
+    .locator('.settings label', { hasText: 'Show technical details' })
+    .locator('input')
+    .setChecked(on)
+  await page.keyboard.press('Escape')
+}
+await showDetails(true)
 await shot('comms-details')
 check(
   'details show tokens and turns',
   /tokens/.test(await page.locator('.usage-line').innerText()) &&
     /turn/.test(await page.locator('.entry.result').innerText())
 )
-await page.click('.feed-details-toggle')
+await showDetails(false)
 await send({ agentId: eng.agent.id, type: 'agent', agent: eng.agent })
 
 // ---- Approval card: plain line, folded command; the inbox ----

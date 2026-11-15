@@ -1,4 +1,3 @@
-import { SavedPrompts } from './components/SavedPrompts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCrew, type CrewState } from './useCrew'
 import { useProgress } from './useProgress'
@@ -18,6 +17,9 @@ import { BriefingPanel } from './components/BriefingPanel'
 import { BoardPanel } from './components/BoardPanel'
 import { ConfigPanel } from './components/ConfigPanel'
 import { ApprovalsInbox } from './components/ApprovalsInbox'
+import { ReviewPanel } from './components/ReviewPanel'
+import { SettingsDialog } from './components/SettingsDialog'
+import { THEMES, type ThemeId } from './components/themes'
 import { Popover } from './components/Popover'
 import { CommandPalette, type Command } from './components/CommandPalette'
 import { changedKeys, type ConfigEdits } from './components/configDraft'
@@ -49,13 +51,8 @@ const COMMS_KEY = 'crew.commsWidth'
 const VIEW_KEY = 'crew.view'
 const THEME_KEY = 'crew.theme'
 const AMBIENCE_KEY = 'crew.ambience'
-const THEMES = [
-  { id: 'midnight', label: 'Midnight', swatch: '#8ea6ff' },
-  { id: 'forest', label: 'Forest', swatch: '#7ee0b0' },
-  { id: 'synthwave', label: 'Synthwave', swatch: '#ff6ec7' },
-  { id: 'daylight', label: 'Daylight', swatch: '#4b63e6' }
-] as const
-type ThemeId = (typeof THEMES)[number]['id']
+// Whether the chat also shows its technical side (Settings, Chat).
+const DETAILS_KEY = 'crew.details'
 type Tab = 'comms' | 'config' | 'briefing' | 'board'
 // A question is answered by picking and a plan is read first: neither takes a quick yes or no.
 const yesOrNo = (r: { toolName: string }): boolean =>
@@ -213,6 +210,17 @@ function App(): React.JSX.Element {
       return true
     }
   })
+  // The chat's technical side (tools, tokens, folders), off unless switched on in Settings.
+  const [details, setDetails] = useState(() => {
+    try {
+      return localStorage.getItem(DETAILS_KEY) === 'on'
+    } catch {
+      return false
+    }
+  })
+  const [settings, setSettings] = useState(false)
+  // The list of working copies no teammate uses, opened from Settings.
+  const [cleanup, setCleanup] = useState(false)
   const [tab, setTab] = useState<Tab>('comms')
   const [commanding, setCommanding] = useState(false)
   // The campus (every crew as a building) takes the office's place on screen.
@@ -592,7 +600,8 @@ function App(): React.JSX.Element {
       label: `Theme: ${t.label}`,
       run: () => setTheme(t.id)
     })),
-    { label: `Sound effects: turn ${sound ? 'off' : 'on'}`, run: () => toggleSound(!sound) }
+    { label: `Sound effects: turn ${sound ? 'off' : 'on'}`, run: () => toggleSound(!sound) },
+    { label: 'Open Settings', run: () => setSettings(true) }
   ]
 
   return (
@@ -650,23 +659,6 @@ function App(): React.JSX.Element {
             </button>
           )}
           <AwayToggle away={state.away} />
-          <label
-            className="chip slots-chip"
-            title="At most this many managers work at once; the rest wait at their desks with an hourglass"
-          >
-            <span className="chip-label">At once</span>
-            <select
-              value={state.slots}
-              onChange={(e) => void window.api.setSlots(Number(e.target.value))}
-              aria-label="Managers working at once"
-            >
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
           <UsageMeter rateLimit={state.rateLimit} />
           <button
             className="chip palette-button"
@@ -675,77 +667,20 @@ function App(): React.JSX.Element {
           >
             {MOD}K
           </button>
-          <Popover
-            label="Settings"
-            className="settings-pop"
-            trigger={(open, toggle) => (
-              <button
-                className={`icon-button ${open ? 'on' : ''}`}
-                onClick={toggle}
-                aria-label="Settings"
-                aria-expanded={open}
-                aria-haspopup="dialog"
-                title="Settings"
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
-                  <path
-                    fill="currentColor"
-                    d="M2 3h7v2H2zm9 0h3v2h-3zM9 2h2v4H9zM2 11h3v2H2zm5 0h7v2H7zM5 10h2v4H5z"
-                  />
-                </svg>
-              </button>
-            )}
+          <button
+            className={`icon-button ${settings ? 'on' : ''}`}
+            onClick={() => setSettings(true)}
+            aria-label="Settings"
+            aria-haspopup="dialog"
+            title="Settings"
           >
-            <>
-              <div className="popover-head">Theme</div>
-              <div className="theme-list" role="radiogroup" aria-label="Theme">
-                {THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    role="radio"
-                    aria-checked={theme === t.id}
-                    className={`theme-option ${theme === t.id ? 'on' : ''}`}
-                    onClick={() => setTheme(t.id)}
-                  >
-                    <span className="theme-dot" style={{ background: t.swatch }} />
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-              <div className="popover-head">Sound</div>
-              <label
-                className="sound-toggle"
-                title="Little Game Boy-style beeps and jingles when something happens"
-              >
-                <input
-                  type="checkbox"
-                  checked={sound}
-                  onChange={(e) => toggleSound(e.target.checked)}
-                />
-                Sound effects
-              </label>
-              <div className="popover-head">Map</div>
-              <label
-                className="sound-toggle map-toggle"
-                title="Clouds gather on the map as your Claude plan's allowance runs low, and it rains when it is used up"
-              >
-                <input
-                  type="checkbox"
-                  checked={ambience}
-                  onChange={(e) => {
-                    setAmbience(e.target.checked)
-                    try {
-                      localStorage.setItem(AMBIENCE_KEY, e.target.checked ? 'on' : 'off')
-                    } catch {
-                      // storage unavailable: the choice lasts for this session
-                    }
-                  }}
-                />
-                Weather on the map
-              </label>
-              <SavedPrompts />
-            </>
-          </Popover>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+              <path
+                fill="currentColor"
+                d="M2 3h7v2H2zm9 0h3v2h-3zM9 2h2v4H9zM2 11h3v2H2zm5 0h7v2H7zM5 10h2v4H5z"
+              />
+            </svg>
+          </button>
           <Popover
             label="Help"
             className="help-pop"
@@ -882,7 +817,6 @@ function App(): React.JSX.Element {
             onDecide={worldDecide}
             onAnswer={worldAnswer}
             palette={palette}
-            onCyclePalette={() => setPaletteIdx((i) => (i + 1) % PALETTES.length)}
             guideRoom={tour.running ? guideRoom : null}
             touring={!!tour.running}
           />
@@ -929,6 +863,7 @@ function App(): React.JSX.Element {
               crew={team}
               palette={palette}
               tabs={tabs}
+              details={details}
               onDecide={decideFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
               onAnswer={answerFor(asker?.agent.id ?? '', asker?.permission?.id ?? '')}
               drafts={drafts}
@@ -970,6 +905,51 @@ function App(): React.JSX.Element {
           palette={palette}
           onOpen={(id) => focus(id, undefined, 'comms')}
           onClose={() => setMissions(false)}
+        />
+      )}
+      {settings && (
+        <SettingsDialog
+          theme={theme}
+          onTheme={setTheme}
+          palette={paletteIdx}
+          onPalette={setPaletteIdx}
+          ambience={ambience}
+          onAmbience={(on) => {
+            setAmbience(on)
+            try {
+              localStorage.setItem(AMBIENCE_KEY, on ? 'on' : 'off')
+            } catch {
+              // storage unavailable: the choice lasts for this session
+            }
+          }}
+          sound={sound}
+          onSound={toggleSound}
+          slots={state.slots}
+          hiring={state.hiring}
+          autoBriefing={state.autoBriefing}
+          details={details}
+          onDetails={(on) => {
+            setDetails(on)
+            try {
+              localStorage.setItem(DETAILS_KEY, on ? 'on' : 'off')
+            } catch {
+              // storage unavailable: the choice lasts for this session
+            }
+          }}
+          onCleanup={() => {
+            setSettings(false)
+            setCleanup(true)
+          }}
+          onClose={() => setSettings(false)}
+        />
+      )}
+      {cleanup && (
+        <ReviewPanel
+          agentId=""
+          agentName=""
+          hasRepo={false}
+          busy={false}
+          onClose={() => setCleanup(false)}
         />
       )}
       {commanding && <CommandPalette commands={commands} onClose={() => setCommanding(false)} />}

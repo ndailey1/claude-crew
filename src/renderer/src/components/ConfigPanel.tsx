@@ -25,7 +25,6 @@ import { ConnectorsSkills } from './ConnectorsSkills'
 import { ScheduleCard } from './ScheduleCard'
 import { errorText } from './fmt'
 import { PolicySections } from './PolicySections'
-import { ReviewPanel } from './ReviewPanel'
 
 const COLORS = 6
 // Typed fields save a moment after the last keystroke, and when the field loses focus.
@@ -119,7 +118,6 @@ export function ConfigPanel({
   const running = snapshot.agent.running
   const [models, setModels] = useState<ModelOption[]>([])
   const [status, flash] = useFlash()
-  const [cleanup, setCleanup] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -751,23 +749,6 @@ export function ConfigPanel({
                 With a code folder, each teammate gets their own copy, so nobody overwrites anyone.
                 Picking any other folder disconnects them.
               </p>
-              <div className="config-label">Unused working copies</div>
-              <button
-                type="button"
-                onClick={() => setCleanup(true)}
-                title="Finds git worktrees and crew/… branches that no teammate uses any more"
-              >
-                Find unused working copies…
-              </button>
-              {cleanup && (
-                <ReviewPanel
-                  agentId={id}
-                  agentName={draft.name}
-                  hasRepo={false}
-                  busy={running}
-                  onClose={() => setCleanup(false)}
-                />
-              )}
               <div className="config-label">Rules for other tools</div>
               <ApprovalRules
                 agentId={id}

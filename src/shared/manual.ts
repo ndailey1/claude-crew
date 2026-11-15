@@ -38,8 +38,7 @@ export const MANUAL: ManualSection[] = [
     text:
       "Top bar, left to right: the CLAUDE CREW name, the crew menu (the current crew's name " +
       'with a ▾, for saved crews), then on the right the approvals chip ("No approvals" or who ' +
-      'needs you), the Away switch, At once (how many managers may work at the same time; the ' +
-      'rest wait at their desks with an hourglass), the Your plan meter, the command palette ' +
+      'needs you), the Away switch, the Your plan meter, the command palette ' +
       'button, the Settings button (sliders icon) and ' +
       'the ? Help button (Ask Guide, the tour, shortcuts). Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
@@ -76,7 +75,8 @@ export const MANUAL: ManualSection[] = [
       'Export (saves the conversation as a Markdown file), Terminal (read-only: every ' +
       'command they ran with its output, and every one you ran), ' +
       'Remove (takes them off the crew; their folder stays), ' +
-      'Show details (the technical side) and Stop while they work. Under the costs, Context ' +
+      'and Stop while they work. (Show technical details, in Settings under Chat, adds the ' +
+      'technical side: tools, tokens and turns.) Under the costs, Context ' +
       'shows how much of the conversation Claude holds in mind out of what fits (amber from ' +
       '60%, red from 85%); Compact sums the conversation up to free room, when they are not ' +
       'on a task. "Then hand to" under the ' +
@@ -241,7 +241,7 @@ export const MANUAL: ManualSection[] = [
       'plan: clear normally, ' +
       'cloudy when the allowance is nearly used up, and raining when it is used up and the ' +
       'crew is waiting for it to reset. Settings (the sliders icon) has a Weather on the map ' +
-      'switch to turn that off. Buttons ' +
+      "switch to turn that off, and Office colours to change the map's colours. Buttons " +
       'under the map: Map (whole office), Follow (jumps to whoever is busy), Walk the office ' +
       '(walk around as yourself with the arrow keys; P also toggles it; walk up to someone and ' +
       'press Enter to talk) and Build (rearrange the office, then Save: drag a room to move ' +
@@ -250,7 +250,7 @@ export const MANUAL: ManualSection[] = [
       'selected room and Shift+arrows resize it; Undo and Redo, also Cmd/Ctrl+Z and ' +
       'Shift+Cmd/Ctrl+Z, step back and forward through your changes; leaving Build with ' +
       'changes you have not saved asks first). Scroll to zoom, drag ' +
-      'to pan, click a room to look at it, Palette changes the colours. Double-click someone in ' +
+      'to pan, click a room to look at it. Double-click someone in ' +
       'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
       "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
       'whiteboard opens the Board, the Briefing room table opens Briefing, the front desk opens ' +
@@ -370,8 +370,15 @@ export const MANUAL: ManualSection[] = [
   {
     title: 'Settings and the tour',
     text:
-      'The Settings button (sliders icon, top right) picks a colour theme (Midnight, Forest, ' +
-      'Synthwave, Daylight). The ? button next to it opens the Help menu: Ask Guide, Take the ' +
+      "The Settings button (sliders icon, top right) opens one window with the app's own " +
+      'settings, in sections. Appearance: the colour theme (Midnight, Forest, Synthwave, ' +
+      'Daylight), Office colours and Weather on the map. Sound: sound effects. Crew: Managers ' +
+      'working at the same time (the rest wait at their desks with an hourglass), Let the ' +
+      'crew hire and Most hires at the same time. Briefing: whether the daily briefing runs ' +
+      'by itself every morning. Chat: Show technical details. Saved prompts: the list, with × ' +
+      'to delete one. Clean-up: Find unused working copies. Every change applies at once. ' +
+      "Each teammate's own settings (model, access, rules and so on) are in the Config tab. " +
+      'The ? button next to it opens the Help menu: Ask Guide, Take the ' +
       'tour (to start the guided tour again) and the keyboard shortcuts. The tour is led by the CEO ' +
       'and includes a short demo where a Web Designer builds a one-page website for you. After ' +
       'the essentials the CEO asks whether to go on: Show me the rest covers the message box, ' +
