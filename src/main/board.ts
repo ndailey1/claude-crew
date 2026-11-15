@@ -223,12 +223,28 @@ export class Board {
     return this.delegations.get(request) ?? []
   }
 
-  recordDelegation(request: string, managerId: string, task: string): void {
-    const list = [...this.delegated(request), `${managerId}\n${task}`]
+  // Returns the entry it recorded, for forgetDelegation.
+  recordDelegation(request: string, managerId: string, task: string): string {
+    const entry = `${managerId}\n${task}`
+    const list = [...this.delegated(request), entry]
     this.delegations.delete(request)
     this.delegations.set(request, list)
     while (this.delegations.size > MAX_REQUESTS)
       this.delegations.delete(this.delegations.keys().next().value!)
+    this.save()
+    return entry
+  }
+
+  // A delegated task that failed, was stopped or never ran no longer counts: the CEO may hand
+  // out the same task again, and it doesn't use up the request's allowance.
+  forgetDelegation(request: string | undefined, entry: string | undefined): void {
+    const list = request ? this.delegations.get(request) : undefined
+    const at = list && entry ? list.indexOf(entry) : -1
+    if (!request || !list || at < 0) return
+    this.delegations.set(
+      request,
+      list.filter((_, i) => i !== at)
+    )
     this.save()
   }
 

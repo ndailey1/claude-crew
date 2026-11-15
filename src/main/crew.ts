@@ -1486,14 +1486,15 @@ export class Crew {
     )
       return (
         `Not delegated again: ${target.name} already has that exact task from you for this ` +
-        'request. Tell the Owner it is in motion and end your turn.'
+        'request, and it is queued, running or finished (a failed or stopped one can be sent ' +
+        'again). Check read_board or their report, tell the Owner and end your turn.'
       )
     if (done.length >= MAX_DELEGATIONS)
       return (
         `Not delegated: you have already handed out ${MAX_DELEGATIONS} tasks for this request of ` +
         "the Owner's. Report to the Owner instead, and let them decide what's next."
       )
-    this.board.recordDelegation(request, target.id, task)
+    const delegation = this.board.recordDelegation(request, target.id, task)
     // An item nobody had yet is now on the list of whoever the CEO gave it to.
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (todo && !todo.agentId) this.patchTodo(todo.id, { agentId: target.id })
@@ -1501,7 +1502,13 @@ export class Crew {
       .filter(Boolean)
       .join('\n\n')
     const session = this.session(target.id)
-    const pos = session.enqueue({ prompt, source: 'delegated', from: from.name, request })
+    const pos = session.enqueue({
+      prompt,
+      source: 'delegated',
+      from: from.name,
+      request,
+      delegation
+    })
     this.emit({ type: 'visit', from: from.id, to: target.id, why: 'delegate' })
     // The queue may be on hold (budget, plan, after a restart): then nothing has started.
     const paused = session.snapshot().agent.paused
@@ -1928,6 +1935,8 @@ export class Crew {
       if (todo && task.request && !this.board.delegated(task.request).length)
         this.patchTodo(todo.id, { status: 'open', request: undefined })
     }
+    if (task.source === 'delegated' && !outcome.ok)
+      this.board.forgetDelegation(task.request, task.delegation)
     const handed = this.handOff(source, task, outcome)
     this.reportToCeo(source, task, outcome, handed)
     if (task.source === 'delegated') this.todoTaskEnded(task.request, outcome.ok)
@@ -2093,6 +2102,7 @@ export class Crew {
   // the agent (a manager's report to the CEO, say) waits as a note for its next turn.
   private unqueued(id: string, tasks: QueuedTask[]): void {
     for (const t of tasks) {
+      if (t.source === 'delegated') this.board.forgetDelegation(t.request, t.delegation)
       if (t.source === 'delegated' || t.from === 'To-do') this.todoTaskEnded(t.request, false)
       if (t.note) this.board.deliver(id, t.note)
     }
