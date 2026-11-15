@@ -105,6 +105,11 @@ check(
 check('a task keeps its text', r2.tasks[0].task, 'task one')
 check('a done task still counts', board.delegated('r2').length, 3)
 check('a done task is still a duplicate', board.hasDelegation('r2', 'ada', 'task one'), true)
+check(
+  'active entries carry no mark (the brief reads the manager id from them)',
+  board.active('r2'),
+  ['ada\ntask one', 'cy\ntask three']
+)
 board.completeDelegation('r2', q)
 check('completing twice changes nothing', board.requests()[0].tasks[0].status, 'done')
 check('the snapshot carries the requests', board.snapshot().requests?.[0].id, 'r2')
