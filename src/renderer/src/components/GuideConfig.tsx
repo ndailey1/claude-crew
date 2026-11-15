@@ -2,7 +2,7 @@ import type { AgentSnapshot } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
-import { COST_HINT, todayUsage, work } from './fmt'
+import { todayUsage } from './fmt'
 
 // Guide's Config: nothing to change. Its model, effort and access are fixed so it stays a cheap,
 // safe helper; this only shows them.
@@ -16,7 +16,7 @@ export function GuideConfig({
   tabs: React.ReactNode
 }): React.JSX.Element {
   const { agent, usage } = snapshot
-  const today = todayUsage(usage)?.costUsd ?? 0
+  const today = todayUsage(usage)?.tasks ?? 0
   const card = (title: string, children: React.ReactNode): React.JSX.Element => (
     <section className="config-card open" data-section={title}>
       <div className="config-card-head">
@@ -57,8 +57,8 @@ export function GuideConfig({
           )}
           {card(
             'Usage',
-            <p className="hint" title={COST_HINT}>
-              Today: {work(today)}.
+            <p className="hint">
+              Today: {today} answer{today === 1 ? '' : 's'}.
             </p>
           )}
         </div>

@@ -1,17 +1,14 @@
 import { useState } from 'react'
-import type { AgentSnapshot, HiringState } from '../../../shared/types'
+import type { HiringState } from '../../../shared/types'
 import { errorText } from './fmt'
 
 interface Props {
   hiring: HiringState
-  crew: AgentSnapshot[]
 }
 
-const money = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
-
 // The crew's hires (the switch and the limit are in Settings): who was hired, asked for, declined or removed,
-// with the reason and what each hire has cost so far.
-export function HiresList({ hiring, crew }: Props): React.JSX.Element {
+// with the reason. What a hire's work would cost is in Usage only.
+export function HiresList({ hiring }: Props): React.JSX.Element {
   const [error, setError] = useState('')
   const hired = hiring.hires.filter((h) => h.status === 'hired').length
   const run = (p: Promise<unknown>): void => {
@@ -34,25 +31,21 @@ export function HiresList({ hiring, crew }: Props): React.JSX.Element {
           </p>
         </div>
       ))}
-      {hiring.hires.map((h) => {
-        const spent = crew.find((c) => c.agent.id === h.agentId)?.usage.total.costUsd ?? 0
-        return (
-          <div key={h.id} className="prose">
-            <p>
-              <b>{h.name}</b> ({h.role}) — {h.status}
-              {h.status === 'hired' && <> · spent {money(spent)}</>}
-            </p>
-            <p className="hint">
-              Asked by {h.by}: {h.why || 'no reason given'}
-              <br />
-              CEO: {h.reason}
-            </p>
-            {h.status === 'hired' && (
-              <button onClick={() => run(window.api.hiring.remove(h.id))}>Remove</button>
-            )}
-          </div>
-        )
-      })}
+      {hiring.hires.map((h) => (
+        <div key={h.id} className="prose">
+          <p>
+            <b>{h.name}</b> ({h.role}) — {h.status}
+          </p>
+          <p className="hint">
+            Asked by {h.by}: {h.why || 'no reason given'}
+            <br />
+            CEO: {h.reason}
+          </p>
+          {h.status === 'hired' && (
+            <button onClick={() => run(window.api.hiring.remove(h.id))}>Remove</button>
+          )}
+        </div>
+      ))}
       {!hiring.requests.length && !hiring.hires.length && (
         <p className="hint">
           {hiring.enabled

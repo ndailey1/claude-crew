@@ -1,16 +1,6 @@
 import type { AgentUsage, Effort, Usage } from '../../../shared/types'
 import { plainMessage } from '../../../shared/plain'
 
-export const usd = (n: number): string =>
-  `$${n === 0 ? '0' : n < 0.01 ? n.toFixed(3) : n < 100 ? n.toFixed(2) : Math.round(n)}`
-
-// Tooltip for every cost figure.
-export const COST_HINT =
-  "An estimate of what this work would cost by the hour. It's covered by your plan."
-
-// Every cost figure reads "≈ $0.12 of work": an estimate, never a bill.
-export const work = (n: number): string => `≈ ${usd(n)} of work`
-
 export const tokens = (n: number): string =>
   n < 1000
     ? String(n)

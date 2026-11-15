@@ -185,9 +185,8 @@ if (qa && rec) {
     text.slice(0, 200)
   )
   check(
-    'it shows what it has cost and a Remove button',
-    text.includes('spent $') &&
-      (await page.locator('.hires button:text-is("Remove")').count()) === 1
+    'it shows a Remove button and no cost',
+    !text.includes('$') && (await page.locator('.hires button:text-is("Remove")').count()) === 1
   )
 
   // ---- Remove ----

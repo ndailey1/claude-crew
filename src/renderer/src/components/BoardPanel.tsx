@@ -93,7 +93,7 @@ export function BoardPanel({
           />
         </section>
         <RequestList requests={board.requests ?? []} crew={crew} />
-        <HiresList hiring={hiring} crew={crew} />
+        <HiresList hiring={hiring} />
         <HandoffList handoffs={handoffs} crew={crew} />
         {conflicts.map((c) => (
           <div key={c.id} className="briefing-update speaking">
