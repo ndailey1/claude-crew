@@ -40,14 +40,16 @@ export const MANUAL: ManualSection[] = [
       'with a ▾, for saved crews) and + New project, then on the right the approvals chip (only ' +
       'while something waits for you: it names who ' +
       'needs you), a work conflicts chip and Stop all (each only when there is something to act ' +
-      'on), the Away switch, the Plan meter (the percentage of your plan used and when it resets, ' +
+      'on), the Chat view button, the Away switch, the Plan meter (the percentage of your plan used and when it resets, ' +
       'or "Plan: OK" when Claude sends no percentage), the Settings button (sliders icon) and ' +
       'the ? Help button (Ask Guide, the tour, shortcuts). Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
       'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
       '(each with a status dot, and a "!" on anyone who needs you; click a face to select ' +
       'them, » brings the full list back). Middle: the office map. Right column: four tabs, Chat, Profile, Briefing ' +
-      'and Board, showing whoever is selected in the crew list.'
+      'and Board, showing whoever is selected in the crew list. The Chat view button in the top bar ' +
+      'swaps the two: the tabs take the middle and the office sits on the right; Office view ' +
+      'puts them back. The app remembers which you chose.'
   },
   {
     title: 'Giving the CEO a job',
