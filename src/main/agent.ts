@@ -108,6 +108,8 @@ export interface QueuedTask {
   grant?: { toolName: string; key: string }
   // Interrupted by an app restart; resumed with a note to continue.
   resumed?: boolean
+  // The app's own follow-up (see needsAskRetry): no task bubble, and never answered with another.
+  hidden?: boolean
   // What the Owner typed: continues the Owner's last conversation with this teammate instead of
   // starting a fresh one.
   followUp?: boolean
@@ -167,6 +169,8 @@ export interface TaskOutcome {
   // Ended while this was still running in the background (it outlasted the wait limit, or the
   // session ended first): the report says NOT FINISHED rather than finished.
   unfinished?: string
+  // The turn used AskUserQuestion at least once.
+  asked?: boolean
 }
 
 // What the session needs from the crew around it.
@@ -412,6 +416,7 @@ export class AgentSession {
   private listed = false
   // The last thing the teammate said this task, kept for the report if a cap cuts it short.
   private lastSaid = ''
+  private askedTool = false
   // Set while the plan's usage limit is rejecting requests, so a task that ends on it says so.
   private limitHit: RateLimit | null = null
   private streamed: { text: string; thinking: boolean } | null = null
@@ -681,7 +686,7 @@ export class AgentSession {
     this.update({ running: true, paused: null, queued: this.queue.length })
     this.setStatus('thinking', 'Getting started…')
     // The request shows in the chat at once, before the session is up.
-    if (!task.shown) {
+    if (!task.shown && !task.hidden) {
       task.shown = true
       const shown = task.display ?? task.prompt
       this.push({
@@ -821,6 +826,7 @@ export class AgentSession {
       this.steps = 0
       this.listed = false
       this.lastSaid = ''
+      this.askedTool = false
       this.limitHit = null
       this.bg.clear()
       this.stopWait()
@@ -902,6 +908,7 @@ export class AgentSession {
         }
         this.hooks?.taskEnded(task, {
           ...outcome,
+          asked: this.askedTool,
           ok: outcome.ok && !aborted,
           ...(aborted && { stopped: true })
         })
@@ -1638,6 +1645,7 @@ export class AgentSession {
           } else if (block.type === 'tool_use') {
             const input = (block.input ?? {}) as Record<string, unknown>
             const tool = toolRef(block.name, input)
+            if (block.name === 'AskUserQuestion') this.askedTool = true
             this.push({ kind: 'tool_use', ts, toolUseId: block.id, ...tool })
             if (block.name === 'TodoWrite' && Array.isArray(input.todos))
               this.setChecklist(

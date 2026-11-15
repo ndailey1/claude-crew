@@ -13,7 +13,9 @@ export const CEO_ASK_RULE =
   'Whenever you need the Owner to choose or decide (before work starts, when a manager is ' +
   'blocked on a decision, which of several options to take), ask ' +
   HOW +
-  ' Once they have picked, carry on with the work.'
+  ' Once they have picked, carry on with the work. Never end a reply with an offer or a ' +
+  'yes/no follow-up ("Want me to...?") in plain text: ask it with AskUserQuestion, or drop it ' +
+  'and just do the obvious next step.'
 
 // A manager: their own questions, and the ones their staff hand back.
 export const WORKER_ASK_RULE =
@@ -33,3 +35,37 @@ export const STAFF_ASK_RULE =
   'decision:" that gives the question and two to four choices, the one you recommend first. ' +
   'Ask only what you cannot reasonably decide yourself; otherwise choose the most sensible ' +
   'option and say which.'
+
+// The last sentence of a reply, as plain text (markdown marks and trailing quotes or brackets
+// aside), or '' when there is none.
+function lastSentence(text: string): string {
+  const t = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[*_`~>#]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const parts = t.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g)
+  return parts ? parts[parts.length - 1].trim() : ''
+}
+
+// Whether a reply ends by asking the Owner something in plain text: its last sentence ends in "?".
+export function endsWithQuestion(text: string): boolean {
+  return /\?["')\]]*$/.test(lastSentence(text))
+}
+
+// The CEO's turn ended: send it one hidden follow-up when it ended on a plain-text question
+// without using AskUserQuestion. Never twice in a row (`retried`), never after a failed turn.
+export function needsAskRetry(
+  ok: boolean,
+  text: string,
+  askedWithTool: boolean,
+  retried: boolean
+): boolean {
+  return ok && !askedWithTool && !retried && endsWithQuestion(text)
+}
+
+// The hidden follow-up itself.
+export const ASK_RETRY_PROMPT =
+  'Your last reply ended with a question in plain text. If you need the Owner to answer it, ask ' +
+  'it now with the AskUserQuestion tool, with two to four choices. If you do not need an answer, ' +
+  'restate it as a statement (or just do the obvious next step) and do not ask again.'

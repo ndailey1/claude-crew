@@ -23,7 +23,7 @@ import {
   type BoardAgent,
   type Settled
 } from './board'
-import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
+import { ASK_RETRY_PROMPT, CEO_ASK_RULE, WORKER_ASK_RULE, needsAskRetry } from './ask'
 import { cleanName } from './crews'
 import { ceoTurnEnd, closeTodo, staleTodos, takeKind, todoVerdict } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
@@ -2156,6 +2156,21 @@ export class Crew {
         else if (verdict === 'open') this.patchTodo(todo.id, { status: 'open', request: undefined })
       }
     }
+    // The CEO ended on a plain-text question: one hidden follow-up asks for choices instead.
+    if (
+      isCeo(source) &&
+      !this.runtime.away.on &&
+      !outcome.stopped &&
+      !outcome.unfinished &&
+      needsAskRetry(outcome.ok, outcome.text, !!outcome.asked, !!task.hidden)
+    )
+      this.session(CEO_ID).enqueue({
+        prompt: ASK_RETRY_PROMPT,
+        source: 'dm',
+        hidden: true,
+        request: task.request,
+        resumeId: this.session(CEO_ID).snapshot().agent.sessionId ?? undefined
+      })
     if (task.source === 'delegated') {
       outcome.ok
         ? this.board.completeDelegation(task.request, task.delegation)
