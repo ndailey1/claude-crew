@@ -129,6 +129,14 @@ interface StoredBoard extends BoardState {
 }
 // Put before a delegation that failed, so it no longer matches its manager's id.
 const FAILED_MARK = 'failed:'
+// What the CEO is told when a request has used up its delegations.
+export function delegationLimitMessage(limit: number): string {
+  return (
+    `Not delegated: you have already handed out ${limit} tasks for this request of the Owner's. ` +
+    `Tell the Owner plainly that the limit of ${limit} is reached, what is done and what is ` +
+    'left, and that any new message from them lets you carry on.'
+  )
+}
 // Requests whose delegations are remembered; the oldest are forgotten past this.
 const MAX_REQUESTS = 50
 

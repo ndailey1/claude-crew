@@ -14,7 +14,7 @@ import {
   type StoredSession,
   type TaskOutcome
 } from './agent'
-import { Board, writeJson, type BoardAgent } from './board'
+import { Board, delegationLimitMessage, writeJson, type BoardAgent } from './board'
 import { cleanName } from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
@@ -1486,13 +1486,7 @@ export class Crew {
         'request, and it is queued, running or finished (a failed or stopped one can be sent ' +
         'again). Check read_board or their report, tell the Owner and end your turn.'
       )
-    if (done.length >= MAX_DELEGATIONS)
-      return (
-        `Not delegated: you have already handed out ${MAX_DELEGATIONS} tasks for this request of ` +
-        "the Owner's. Tell the Owner plainly that the limit of " +
-        `${MAX_DELEGATIONS} is reached, what is done and what is left, and that any new message ` +
-        'from them lets you carry on.'
-      )
+    if (done.length >= MAX_DELEGATIONS) return delegationLimitMessage(MAX_DELEGATIONS)
     const delegation = this.board.recordDelegation(request, target.id, task)
     // An item nobody had yet is now on the list of whoever the CEO gave it to.
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')

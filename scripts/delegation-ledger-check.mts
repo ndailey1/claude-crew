@@ -5,7 +5,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Board } from '../src/main/board'
+import { Board, delegationLimitMessage } from '../src/main/board'
 
 let failed = 0
 const check = (label: string, got: unknown, want: unknown): void => {
@@ -49,10 +49,23 @@ for (let i = 0; i < 100; i++) {
 }
 check('an always-failing task stops at the limit', sent, CAP)
 
-const src = readFileSync('src/main/crew.ts', 'utf8')
+const msg = delegationLimitMessage(CAP)
+check('the limit message names the limit', msg.includes(`limit of ${CAP} is reached`), true)
 check(
-  'the limit message names the limit and how to go on',
-  /the limit of[\s\S]*is reached[\s\S]*any new message/.test(src),
+  'the limit message tells the CEO to report what is left',
+  /what is done and what is\s+left/.test(msg),
+  true
+)
+check(
+  'the limit message says a new message lets it carry on',
+  msg.includes('any new message'),
+  true
+)
+check(
+  'crew.ts sends that message at the limit',
+  />= MAX_DELEGATIONS\) return delegationLimitMessage\(MAX_DELEGATIONS\)/.test(
+    readFileSync('src/main/crew.ts', 'utf8')
+  ),
   true
 )
 
