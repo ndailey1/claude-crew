@@ -43,11 +43,12 @@ const shot = async (file: string, wait = 0, full = false): Promise<void> => {
   else await page.locator('.cam-screen').screenshot({ path: `${shots}/${file}.png` })
 }
 
-for (let i = 0; i < 3; i++) {
-  const palette = page.locator('.cam-panel .panel-foot > button')
-  if ((await palette.innerText()).toUpperCase().includes('COLOR')) break
-  await palette.click()
-}
+await page.click('button[aria-label="Settings"]')
+await page
+  .locator('.settings label', { hasText: 'Office colours' })
+  .locator('select')
+  .selectOption({ label: 'Color' })
+await page.keyboard.press('Escape')
 
 // Briefing: idle agents gather around the table
 await world("w.setBriefing(true, 'researcher')")
