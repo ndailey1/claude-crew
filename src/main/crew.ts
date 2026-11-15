@@ -14,13 +14,7 @@ import {
   type StoredSession,
   type TaskOutcome
 } from './agent'
-import {
-  Board,
-  delegationBrief,
-  FAILURE_RULE,
-  writeJson,
-  type BoardAgent
-} from './board'
+import { Board, delegationBrief, FAILURE_RULE, writeJson, type BoardAgent } from './board'
 import { cleanName } from './crews'
 import { todoDone } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
@@ -1954,7 +1948,8 @@ export class Crew {
     // Guide's answers are for the Owner alone: no hand-offs, away digest or CEO report.
     if (!source || isGuide(source)) return
     // The CEO finished with a to-do item without handing any of it out (it asked the Owner
-    // something, say): the item is open again rather than under way for ever.
+    // something, say) or its turn failed: the item is open again rather than under way for
+    // ever. Otherwise the item may now be done (todoSettle).
     if (isCeo(source)) {
       const todo = this.runtime.todos.find(
         (t) => t.request === task.request && t.status === 'doing'
