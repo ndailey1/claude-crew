@@ -56,7 +56,7 @@ export function HiresList({ hiring, crew }: Props): React.JSX.Element {
         <p className="hint">
           {hiring.enabled
             ? 'Nobody has asked for a hire yet.'
-            : 'Off. Turn on Let the crew hire in Settings and managers can ask the CEO for help; each hire has its own spending limit.'}
+            : 'Off. Turn on Let the crew hire in Settings and managers can ask the CEO for help.'}
         </p>
       )}
     </div>

@@ -28,7 +28,7 @@ export interface Described {
   ask: string
   doing: string
   done: string
-  // Crew-board bookkeeping, shown only under "Show details".
+  // Crew-board bookkeeping, shown only with "Show technical details" (Settings, Chat).
   housekeeping?: boolean
 }
 
