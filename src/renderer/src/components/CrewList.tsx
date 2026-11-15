@@ -12,7 +12,7 @@ import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { activityOf } from './describe'
 import { progress, stateOf } from './status'
-import { levelOf, TROPHIES, xpOf } from '../../../shared/progress'
+import { TROPHIES } from '../../../shared/progress'
 import { CrewSpend } from './UsageBadge'
 
 function Row({
@@ -21,12 +21,9 @@ function Row({
   selected,
   sub,
   steps,
-  level,
   onClick,
   onDoubleClick
 }: {
-  // Shown after the name (the CEO and managers have one).
-  level?: number
   agent: AgentInfo
   // How far their checklist is ("2/5"), while there is one to follow.
   steps?: string | null
@@ -74,11 +71,6 @@ function Row({
           <span className="crew-activity">{activity}</span>
         )}
       </span>
-      {level !== undefined && (
-        <span className="crew-level" title={`Level ${level}: levels come from finished tasks`}>
-          Lv {level}
-        </span>
-      )}
       {steps && (
         <span className="crew-steps" title={`Steps done: ${steps.replace('/', ' of ')}`}>
           {steps}
@@ -209,7 +201,7 @@ export function CrewList({
             </span>
           </span>
         </button>
-        {agents.map(({ agent, subagents, staff, checklist, usage }) => {
+        {agents.map(({ agent, subagents, staff, checklist }) => {
           const members = [
             ...staff.map((p) => subagents.find((s) => s.id === p.id) ?? p),
             ...subagents.filter((s) => s.kind === 'contractor')
@@ -222,7 +214,6 @@ export function CrewList({
               <Row
                 agent={agent}
                 steps={progress(checklist, agent.running)}
-                level={agent.id === GUIDE_ID ? undefined : levelOf(xpOf(usage.total))}
                 palette={palette}
                 selected={agent.id === selectedId}
                 onClick={() => onSelect(agent.id)}

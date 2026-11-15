@@ -1116,14 +1116,6 @@ textarea:focus {
 }
 
 /* Levels, trophies and their toasts (useProgress.ts) */
-.crew-level {
-  flex-shrink: 0;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: var(--panel-2);
-  font: 600 10px var(--mono);
-  color: var(--warn);
-}
 .trophy-button {
   color: var(--warn);
   font-weight: 600;
@@ -3216,7 +3208,6 @@ button.ghost.crew-narrow {
 }
 .crew-panel.narrow .panel-head,
 .crew-panel.narrow .crew-meta,
-.crew-panel.narrow .crew-level,
 .crew-panel.narrow .crew-steps,
 .crew-panel.narrow .crew-queued,
 .crew-panel.narrow .crew-foot {

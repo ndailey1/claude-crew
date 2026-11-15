@@ -1,7 +1,7 @@
 // Levels and trophies, without any Claude calls. First the rules (src/shared/progress.ts): XP
 // from finished tasks, the level steps, and what earns each trophy. Then the app, with a crew
-// that has some history and finished tasks faked in the dashboard: levels show in the crew
-// list, what was already earned raises no toast, a new level and a new trophy each do, the
+// that has some history and finished tasks faked in the dashboard: levels show in Trophies and
+// levels, what was already earned raises no toast, a new level and a new trophy each do, the
 // shelf lists them, and trophies are kept with the crew.
 // Usage: PROGRESS_TMP=<scratch dir> npx tsx scripts/progress-check.mts (after a build)
 import './test-env.mts'
@@ -126,18 +126,26 @@ const send = (event: unknown): Promise<void> =>
   app.evaluate(({ BrowserWindow }, ev) => {
     BrowserWindow.getAllWindows()[0].webContents.send('crew:event', ev)
   }, event)
-const level = (id: string): Promise<string | null> =>
-  page.locator(`.crew-row[data-agent="${id}"] .crew-level`).textContent()
 const toasts = page.locator('.toast')
 const star = page.locator('.trophy-button')
+// Levels show in Trophies and levels only (the star count opens it), not on the crew rows.
+const level = async (id: string): Promise<string> => {
+  await star.click()
+  const who = page.locator(`.level-list li[data-agent="${id}"] .level-who`)
+  const text = (await who.count()) ? ((await who.textContent()) ?? '') : ''
+  await page.keyboard.press('Escape')
+  return text
+}
 
 await page.waitForTimeout(800)
-check("a teammate's level shows in the crew list", (await level('engineer')) === 'Lv 2')
-check('someone with no tasks is level 1', (await level('researcher')) === 'Lv 1')
 check(
-  'Guide has no level',
-  (await page.locator('.crew-row[data-agent="guide"] .crew-level').count()) === 0
+  "a teammate's level shows in Trophies and levels",
+  (await level('engineer')).endsWith('level 2'),
+  await level('engineer')
 )
+check('someone with no tasks is level 1', (await level('researcher')).endsWith('level 1'))
+check('Guide has no level', (await level('guide')) === '')
+check('crew rows carry no level badge', !/Lv \d/.test(await page.locator('.crew-list').innerText()))
 check('what was already earned raises no toast', (await toasts.count()) === 0)
 check('and is already on the shelf', (await star.textContent()) === `★ 1/${TROPHIES.length}`)
 
@@ -149,7 +157,7 @@ check(
   ((await toasts.first().textContent()) ?? '').toLowerCase().includes('engineer reached level 3'),
   await toasts.allTextContents()
 )
-check('and shows in the crew list', (await level('engineer')) === 'Lv 3')
+check('and shows in Trophies and levels', (await level('engineer')).endsWith('level 3'))
 await toasts.first().click()
 check('a click sends the toast away', (await toasts.count()) === 0)
 

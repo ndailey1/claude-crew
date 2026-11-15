@@ -51,7 +51,7 @@ export function TrophyDialog({ crew, earned, palette, onClose }: Props): React.J
             const xp = xpOf(a.usage.total)
             const level = levelOf(xp)
             return (
-              <li key={a.agent.id}>
+              <li key={a.agent.id} data-agent={a.agent.id}>
                 <Avatar
                   accent={a.agent.accent}
                   look={lookOf(a.agent)}

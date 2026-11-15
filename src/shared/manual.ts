@@ -106,11 +106,11 @@ export const MANUAL: ManualSection[] = [
     title: 'Levels and trophies',
     text:
       'Teammates level up as they finish tasks (20 XP a task, plus a little for the work in ' +
-      "it): the crew list shows each one's level after their name, like Lv 3. The crew also " +
+      "it); everyone's level is in Trophies and levels. The crew also " +
       'earns trophies for milestones, such as a first finished task, ten tasks, every manager ' +
       'having done one, approving a plan, a schedule running, finishing five to-do items or ' +
       'running three crews. A new level or trophy pops up over the top of the map with a ' +
-      'jingle and goes after a few seconds (or click it). To see them all, click the star count at the bottom of the crew list (like ' +
+      'jingle and goes after a few seconds (or click it). To see the trophies and levels, click the star count at the bottom of the crew list (like ' +
       "★ 3/11), or the awards on the wall of the CEO's office on the map. It is only for fun: " +
       'levels and trophies change nothing about how anyone works.'
   },
