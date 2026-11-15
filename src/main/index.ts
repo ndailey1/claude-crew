@@ -4,6 +4,7 @@ import { readdirSync, type Dirent } from 'node:fs'
 import { basename, dirname, join, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { testMode } from './testMode'
 import icon from '../../resources/icon.png?asset'
 import { Alerts } from './alerts'
 import { pruneAttachments, saveAttachment } from './attachments'
@@ -109,6 +110,8 @@ function createWindow(): void {
     minWidth: 1180,
     minHeight: 680,
     show: false,
+    // A test run's window never takes keyboard focus (see testMode.ts).
+    ...(testMode ? { focusable: false } : {}),
     backgroundColor: '#0d1117',
     // macOS keeps its traffic lights inset in the top bar; Windows and Linux get their own
     // minimise/maximise/close buttons drawn over the top bar's right end (coloured per theme).
@@ -128,7 +131,7 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('ready-to-show', () => (testMode ? mainWindow?.showInactive() : mainWindow?.show()))
   mainWindow.on('closed', () => (mainWindow = null))
   // The dashboard loads the whole crew when it opens, so only a click on a notification
   // needs to find its way to an agent after that.
@@ -170,8 +173,12 @@ function showWindow(agentId?: string): void {
     return
   }
   if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
-  mainWindow.focus()
+  if (testMode) {
+    mainWindow.showInactive()
+  } else {
+    mainWindow.show()
+    mainWindow.focus()
+  }
   if (agentId) mainWindow.webContents.send('crew:focus', agentId)
 }
 
@@ -468,6 +475,7 @@ function registerIpc(): void {
 
 // One copy of the app at a time: a second launch brings the running one to the front and
 // quits, instead of running the same crew twice from the same files.
+if (testMode) app.dock?.hide()
 const primary = app.requestSingleInstanceLock()
 if (!primary) app.quit()
 app.on('second-instance', () => showWindow())

@@ -1,4 +1,5 @@
 import { BrowserWindow, shell } from 'electron'
+import { testMode } from './testMode'
 
 // The preview: a teammate's dev server (or any web page) in a window of its own, opened from a
 // Preview button. One window, reused; links that open new windows go to the browser instead.
@@ -21,6 +22,7 @@ export function openPreview(raw: unknown): void {
       height: 800,
       title: 'Preview',
       backgroundColor: '#ffffff',
+      ...(testMode ? { focusable: false } : {}),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
     win.webContents.setWindowOpenHandler(({ url: next }) => {
@@ -34,6 +36,10 @@ export function openPreview(raw: unknown): void {
     win.on('closed', () => (win = null))
   }
   void win.loadURL(url.toString())
-  win.show()
-  win.focus()
+  if (testMode) {
+    win.showInactive()
+  } else {
+    win.show()
+    win.focus()
+  }
 }
