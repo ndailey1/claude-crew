@@ -3,8 +3,27 @@ import type { Todo } from '../shared/types'
 // When a to-do item the CEO is working on is done: every task it handed out has finished AND
 // the CEO has nothing more to do for the request (no step of its own running or waiting, such
 // as the report on the last task, which may lead to a further delegation).
-export function todoDone(finished: number, handedOut: number, ceoHasWork: boolean): boolean {
-  return !ceoHasWork && handedOut > 0 && finished >= handedOut
+// A failed task nobody re-sent (`unretried`) keeps the item from being done.
+export function todoDone(
+  finished: number,
+  handedOut: number,
+  ceoHasWork: boolean,
+  unretried = 0
+): boolean {
+  return !ceoHasWork && handedOut > 0 && finished >= handedOut && unretried === 0
+}
+
+// What becomes of an item under way once a task has ended: 'done', 'open' (everything handed
+// out is in and the CEO is through, but a failed task was never re-sent, or nothing is left
+// to wait for), or 'wait' (more work to come).
+export function todoVerdict(
+  finished: number,
+  handedOut: number,
+  ceoHasWork: boolean,
+  unretried: number
+): 'done' | 'open' | 'wait' {
+  if (todoDone(finished, handedOut, ceoHasWork, unretried)) return 'done'
+  return !ceoHasWork && finished >= handedOut ? 'open' : 'wait'
 }
 
 const NOTE_MAX = 300

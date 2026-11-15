@@ -519,6 +519,23 @@ export class Board {
     )
   }
 
+  // Failed delegations of a request that no later delegation to the same manager replaced:
+  // the CEO has not re-sent that work. (A reworded re-send counts; it is the same manager.)
+  unretried(request: string): number {
+    const list = this.delegated(request)
+    return list.filter(
+      (d, i) =>
+        d.startsWith(FAILED_MARK) &&
+        !list
+          .slice(i + 1)
+          .some(
+            (l) =>
+              !l.startsWith(FAILED_MARK) &&
+              unmarked(l).split('\n')[0] === unmarked(d).split('\n')[0]
+          )
+    ).length
+  }
+
   // The delegations that are queued, running or finished (not the failed ones).
   active(request: string): string[] {
     return this.delegated(request)

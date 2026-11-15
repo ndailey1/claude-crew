@@ -25,7 +25,7 @@ import {
 } from './board'
 import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
-import { closeTodo, todoDone } from './todo-flow'
+import { closeTodo, todoVerdict } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
@@ -1151,8 +1151,11 @@ export class Crew {
   private todoTaskEnded(request: string | undefined, ok: boolean): void {
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (!todo || !request) return
-    if (!ok) return this.patchTodo(todo.id, { status: 'open', request: undefined })
-    this.patchTodo(todo.id, { finished: (todo.finished ?? 0) + 1 })
+    if (ok) this.patchTodo(todo.id, { finished: (todo.finished ?? 0) + 1 })
+    // A failure keeps the link while the CEO still has work for the request (its failure
+    // report is queued), so a re-sent task is counted; todoSettle decides what becomes of it.
+    else if (!this.session(CEO_ID).hasWorkFor(request))
+      return this.patchTodo(todo.id, { status: 'open', request: undefined })
     this.todoSettle(request)
   }
 
@@ -1161,15 +1164,14 @@ export class Crew {
   private todoSettle(request: string, ending?: QueuedTask): void {
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (!todo) return
-    const ceo = this.session(CEO_ID)
-    if (
-      todoDone(
-        todo.finished ?? 0,
-        this.board.active(request).length,
-        ceo.hasWorkFor(request, ending)
-      )
+    const verdict = todoVerdict(
+      todo.finished ?? 0,
+      this.board.active(request).length,
+      this.session(CEO_ID).hasWorkFor(request, ending),
+      this.board.unretried(request)
     )
-      this.patchTodo(todo.id, { status: 'done', doneAt: Date.now() })
+    if (verdict === 'done') this.patchTodo(todo.id, { status: 'done', doneAt: Date.now() })
+    else if (verdict === 'open') this.patchTodo(todo.id, { status: 'open', request: undefined })
   }
 
   // The crew tools' add_todo: a manager's suggestion goes on its own list; the CEO may name
