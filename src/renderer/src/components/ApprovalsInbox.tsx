@@ -4,7 +4,7 @@ import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { ceoFraming } from './ceo'
-import { describe } from './describe'
+import { describe } from '../../../shared/describe'
 import { questionsOf } from './questions'
 import { Popover } from './Popover'
 

@@ -1,7 +1,7 @@
 import type { PermissionDecision, PermissionRequest, RuleSuggestion } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
-import { describe } from './describe'
+import { describe } from '../../../shared/describe'
 import { AlwaysAllow } from './RuleOffer'
 import { QuestionPanel } from './QuestionPanel'
 import { PlanPanel } from './PlanPanel'

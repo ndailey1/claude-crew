@@ -3,7 +3,7 @@ import type { AwayItem, AwayState } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { Avatar } from './Avatar'
 import { Clamp } from './Clamp'
-import { describe, inputOf } from './describe'
+import { describe, inputOf } from '../../../shared/describe'
 import { clock, errorText } from './fmt'
 import { useEscape } from './useEscape'
 

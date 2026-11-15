@@ -4,7 +4,7 @@ import { RunnableCode } from './RunnableCode'
 import { localUrls } from '../previewUrls'
 import remarkGfm from 'remark-gfm'
 import type { AgentSnapshot, LogEntry } from '../../../shared/types'
-import { cap, describe, inputOf, type Described, type ToolIcon } from './describe'
+import { cap, describe, inputOf, type Described, type ToolIcon } from '../../../shared/describe'
 import { COST_HINT, work } from './fmt'
 import { toolName } from './status'
 

@@ -1,5 +1,5 @@
 import { CEO_ID, type AgentSnapshot, type PermissionRequest } from '../../../shared/types'
-import { describe, firstLine } from './describe'
+import { describe, firstLine } from '../../../shared/describe'
 
 // The CEO's one line about a teammate's approval request, built from what the app already
 // knows (no model call): whose task the teammate is on, and what they want to do. Approvals

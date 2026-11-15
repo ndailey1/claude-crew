@@ -70,6 +70,8 @@ export const REQUIRED_ROOMS: RoomKind[] = ['hangout', 'lobby', 'ceo', 'briefing'
 export interface ToolRef {
   name: string
   summary: string
+  // A command's one-line description, as the teammate wrote it; shown in place of the command.
+  about?: string
 }
 
 export interface AgentInfo {
@@ -138,7 +140,15 @@ export type LogEntry =
       plan?: boolean
     }
   | { kind: 'text'; ts: number; text: string }
-  | { kind: 'tool_use'; ts: number; toolUseId: string; name: string; summary: string }
+  | {
+      kind: 'tool_use'
+      ts: number
+      toolUseId: string
+      name: string
+      summary: string
+      // A command's one-line description, as the teammate wrote it (see ToolRef).
+      about?: string
+    }
   | { kind: 'tool_result'; ts: number; toolUseId: string; isError: boolean; text: string }
   | {
       kind: 'permission'

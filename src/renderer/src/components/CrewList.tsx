@@ -10,7 +10,7 @@ import {
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
-import { activityOf } from './describe'
+import { activityOf } from '../../../shared/describe'
 import { progress, stateOf } from './status'
 import { TROPHIES } from '../../../shared/progress'
 import { CrewSpend } from './UsageBadge'

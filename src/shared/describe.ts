@@ -1,4 +1,4 @@
-import type { AgentInfo } from '../../../shared/types'
+import type { AgentInfo } from './types'
 
 // What a tool call does, in plain words, for the feed, approvals, map and roster.
 // Write with { file_path } reads "Created index.html" once done, "Creating index.html" while
@@ -71,6 +71,21 @@ function resource(raw: string, workdir?: string): string {
   return r === '.' ? 'their folder' : shortPath(r, workdir)
 }
 
+// "Create the file" reads "create the file" mid-sentence; "NPM install" and "I…" stay.
+const lower = (s: string): string =>
+  /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s
+
+// The program a command starts with ("git" for "cd app && git status" is not attempted: the
+// first word is enough to tell a build from a search), or '' when it has no plain name.
+function programOf(command: string): string {
+  const word = command
+    .trim()
+    .split(/\s+/)
+    .find((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
+  const name = word?.split('/').pop() ?? ''
+  return /^[a-z][a-z0-9._-]{0,19}$/i.test(name) ? name : ''
+}
+
 function host(url: string): string {
   try {
     return new URL(url).host.replace(/^www\./, '')
@@ -122,8 +137,14 @@ export function describe(
     case 'Read':
       return said('read', ['read', 'reading', 'read'], file())
     case 'Bash': {
-      const cmd = firstLine(str('command'))
-      return said('run', ['run', 'running', 'ran'], cmd ? `a command: ${cmd}` : 'a command')
+      // The teammate's own line about the command; the command itself stays one click away.
+      const about = firstLine(str('description'))
+      const program = programOf(str('command'))
+      return said(
+        'run',
+        ['run', 'running', 'ran'],
+        about ? `a command: ${lower(about)}` : program ? `a command (${program})` : 'a command'
+      )
     }
     case 'BashOutput':
       return said('run', ['check on', 'checking on', 'checked on'], 'a running command')
@@ -213,18 +234,27 @@ export function describe(
       return said('delegate', ['hand', 'handing', 'handed'], `${to} a task${job ? `: ${job}` : ''}`)
     }
   }
-  // Anything else by its own name: "mcp__github__create_issue" is "create issue (github)".
+  // Anything else in words: "mcp__github__create_issue" is "use Github: create issue", and
+  // "NotebookRead" is "use a tool: notebook read".
   const parts = tool.split('__')
+  const words = (s: string): string =>
+    s
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .trim()
   const name =
     tool.startsWith('mcp__') && parts.length >= 3
-      ? `${parts.slice(2).join(' ').replace(/_/g, ' ')} (${parts[1]})`
-      : tool || 'a tool'
+      ? `${cap(words(parts[1]))}: ${words(parts.slice(2).join(' ')).toLowerCase()}`
+      : tool
+        ? `a tool: ${words(tool).toLowerCase()}`
+        : 'a tool'
   return said('tool', ['use', 'using', 'used'], name)
 }
 
 // The feed keeps one string per call: the first of command, file_path, pattern, url, query,
 // description or prompt that the input had, or else the whole input as JSON (see
 // summarizeToolInput in main/agent.ts). This turns it back into an input describe() can read.
+// `about` is the teammate's own line about a command, kept beside the summary.
 const SUMMARY_KEY: Record<string, string> = {
   Bash: 'command',
   Write: 'file_path',
@@ -239,7 +269,8 @@ const SUMMARY_KEY: Record<string, string> = {
   Agent: 'description'
 }
 
-export function inputOf(tool: string, summary: string): Record<string, unknown> {
+export function inputOf(tool: string, summary: string, about?: string): Record<string, unknown> {
+  if (about && tool === 'Bash') return { command: summary, description: about }
   if (summary.startsWith('{')) {
     try {
       const parsed = JSON.parse(summary)
@@ -257,6 +288,6 @@ export function activityOf(agent: AgentInfo): string {
   const tool = agent.tool
   if (!tool || (agent.status !== 'running_tool' && agent.status !== 'waiting_approval'))
     return agent.activity
-  const d = describe(tool.name, inputOf(tool.name, tool.summary), agent.workdir)
+  const d = describe(tool.name, inputOf(tool.name, tool.summary, tool.about), agent.workdir)
   return agent.status === 'waiting_approval' ? `Wants to ${d.ask}` : cap(d.doing)
 }

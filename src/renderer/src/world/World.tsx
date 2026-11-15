@@ -11,7 +11,7 @@ import {
   type PermissionDecision,
   type PermissionRequest
 } from '../../../shared/types'
-import { activityOf, describe, inputOf, type Described } from '../components/describe'
+import { activityOf, describe, inputOf, type Described } from '../../../shared/describe'
 import { errorText } from '../components/fmt'
 import { GameOverlay } from '../games/GameOverlay'
 import type { GameResult } from '../games/common'

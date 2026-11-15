@@ -6,7 +6,7 @@ import {
   type DemoInfo,
   type Effort
 } from '../../../shared/types'
-import { describe } from '../components/describe'
+import { describe } from '../../../shared/describe'
 import { OWNER_ID, type View } from '../world/engine'
 import { FAILURES, ownerRequest, type DemoWatch, type Failure } from './demo'
 
