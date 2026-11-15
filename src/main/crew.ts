@@ -1161,14 +1161,14 @@ export class Crew {
   }
 
   // Marks the item done if everything handed out has finished and the CEO is through with the
-  // request. `ending` is the CEO task that has just ended, if that is what called.
-  private todoSettle(request: string, ending?: QueuedTask): void {
+  // request.
+  private todoSettle(request: string): void {
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (!todo) return
     const verdict = todoVerdict(
       todo.finished ?? 0,
       this.board.active(request).length,
-      this.session(CEO_ID).hasWorkFor(request, ending),
+      this.session(CEO_ID).hasWorkFor(request),
       this.board.unretried(request)
     )
     if (verdict === 'done') this.patchTodo(todo.id, { status: 'done', doneAt: Date.now() })
