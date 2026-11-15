@@ -96,7 +96,9 @@ export const MANUAL: ManualSection[] = [
       'Approval rules. Deny means no; the teammate tries another way. "Approving" something ' +
       'just means clicking Allow. To be asked about every change and command, set that ' +
       "teammate's Access to Ask first in Config. Removing a teammate always asks. On the map, " +
-      'YES and NO answer the oldest request.'
+      'YES and NO answer the oldest request. When the CEO or a manager needs a decision from ' +
+      'you, they ask with clickable choices (two to four, the one they suggest first): click ' +
+      'one, or type your own answer instead.'
   },
   {
     title: 'Levels and trophies',
