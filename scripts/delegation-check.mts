@@ -1,8 +1,8 @@
 // Reliability of the CEO's delegation loop and the gates around it, live on Haiku with tiny
 // tasks: two reports arriving close together both reach the CEO; a report that arrives while
 // the CEO's queue is paused waits in the queue (and survives a restart); Stop with delegated
-// tasks queued keeps them on hold and wakes the CEO once to say what is unfinished, and Resume runs them; the CEO stops a
-// manager with stop_work; a plan-only hold lifts once the account check
+// tasks queued keeps them on hold and wakes the CEO once to say what is unfinished, and Resume
+// runs them; the CEO stops a manager with stop_work; a plan-only hold lifts once the account check
 // turns ok (an Owner task is refused meanwhile, a hand-off waits); away mode answers a pending
 // question without an "Approve now" item; the CEO's queue goes on by itself after a restart;
 // the CEO asks an either/or question with clickable choices; removing a manager takes its game
@@ -206,6 +206,9 @@ const queuedBehind = await waitFor('the second task to queue behind the sleep', 
 check('second delegated task queued behind the first', !!queuedBehind)
 await settle(['ceo'])
 const before = reportsFrom((await agentOf('ceo')).log, 'Engineer').length
+const stoppedFrom = (log: LogEntry[]): number =>
+  tasks(log).filter((t) => t.from === 'Engineer' && /was stopped/.test(t.text)).length
+const stoppedBefore = stoppedFrom((await agentOf('ceo')).log)
 await page.evaluate(() => window.api.stop('engineer'))
 const held = await waitFor('the Engineer to stop', async () => {
   const eng = await agentOf('engineer')
@@ -216,9 +219,6 @@ check(
   held?.agent.queued === 1 && held.agent.paused === 'Stopped',
   JSON.stringify({ queued: held?.agent.queued, paused: held?.agent.paused })
 )
-const stoppedFrom = (log: LogEntry[]): number =>
-  tasks(log).filter((t) => t.from === 'Engineer' && /was stopped/.test(t.text)).length
-const stoppedBefore = stoppedFrom((await agentOf('ceo')).log)
 const toldOwner = await waitFor('the CEO to be told the task was stopped', async () => {
   const c = await agentOf('ceo')
   return stoppedFrom(c.log) > stoppedBefore && !c.agent.running && c
