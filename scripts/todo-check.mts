@@ -1,6 +1,6 @@
 // The to-do list. Without any Claude calls: Add to to-do under a message box and + To-do on
 // something a teammate said put items on the list (on that manager's own list, or for the CEO
-// to route from the CEO's Comms); the Board shows the crew's queue with one line per item and
+// to route from the CEO's Chat); the Board shows the crew's queue with one line per item and
 // a manager's To-do shows theirs in full; When free keeps an item waiting while its manager
 // has work on; Done, Reopen and Remove work; the list is saved; a removed teammate's items
 // stay for the CEO to route.
@@ -113,13 +113,13 @@ await addButton.click()
 await page.locator('.todo-added').waitFor()
 const first = await todo((t) => t.summary === 'Add a dark mode toggle')
 check(
-  "typed in a manager's Comms: on that manager's list, from you",
+  "typed in a manager's Chat: on that manager's list, from you",
   first?.agentId === 'engineer' && first.byId === null && first.status === 'open',
   first
 )
 check('numbered after the items already there', first?.id === '8', first?.id)
 check(
-  'Comms says so and the box is cleared',
+  'Chat says so and the box is cleared',
   ((await page.locator('.todo-added').textContent()) ?? '').includes('item 8') &&
     (await page.locator('.composer textarea').inputValue()) === ''
 )
@@ -135,7 +135,7 @@ await page.waitForFunction(async () =>
   (await window.api.snapshot()).todos.some((t) => t.summary === 'Write a changelog')
 )
 check(
-  "typed in the CEO's Comms: nobody's yet, for the CEO to route",
+  "typed in the CEO's Chat: nobody's yet, for the CEO to route",
   (await todo((t) => t.summary === 'Write a changelog'))?.agentId === null
 )
 
@@ -186,7 +186,7 @@ check(
   ((await suggested.locator('.todo-details').textContent()) ?? '').includes('src/search.ts')
 )
 await select('Researcher')
-await page.locator('.tabs button', { hasText: 'Comms' }).click()
+await page.locator('.tabs button', { hasText: 'Chat' }).click()
 await page.click('.comms-more')
 const mine = page.locator('.comms-menu button', { hasText: 'To-do' })
 check("a manager's To-do entry counts their items", (await mine.textContent()) === 'To-do (2)')

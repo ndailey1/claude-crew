@@ -155,7 +155,7 @@ await page.keyboard.press('Enter')
 await page.waitForTimeout(400)
 check(
   'Enter presses the focused tab button, not the menu',
-  (await activeTab()) === 'Config' && !(await has('.gb-request')) && (await menuOpen()),
+  (await activeTab()) === 'Profile' && !(await has('.gb-request')) && (await menuOpen()),
   `tab ${await activeTab()}, request form=${await has('.gb-request')}`
 )
 // An arrow reaches the menu from anywhere and brings the keys to the map, so Enter picks next.
@@ -187,7 +187,7 @@ check('Enter picks "Ask for..." with the focus on the page', await has('.gb-requ
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 check('Escape leaves the request form', !(await has('.gb-request')))
-await page.click('.tabs button:text-is("Comms")')
+await page.click('.tabs button:text-is("Chat")')
 
 // ---- A game: the composer keeps its keys, Escape leaves, and there is a mouse way out ----
 // Talk to the CEO, "Play a game", first game.
@@ -398,7 +398,7 @@ await app.evaluate(({ BrowserWindow }) => {
 })
 await page.waitForTimeout(300)
 check('The away box is gone', !(await has('.digest-modal')))
-// Enter on the Deny button in Comms.
+// Enter on the Deny button in Chat.
 await page.click(`.crew-row[data-agent="${asker.id}"]`)
 await page.waitForSelector('.approval button.danger')
 await focus('.approval button.danger')
@@ -406,7 +406,7 @@ await page.keyboard.press('Enter')
 await page.waitForTimeout(400)
 ds = await decisions()
 check(
-  'Enter on the Deny button in Comms denies, never allows',
+  'Enter on the Deny button in Chat denies, never allows',
   ds.length === 2 && denied(ds) === 2 && allowed(ds) === 0,
   JSON.stringify(ds)
 )
@@ -417,10 +417,10 @@ await page.waitForTimeout(300)
 ds = await decisions()
 check(
   'Enter on a tab button switches the tab and decides nothing',
-  (await activeTab()) === 'Config' && ds.length === 2,
+  (await activeTab()) === 'Profile' && ds.length === 2,
   `tab ${await activeTab()}, ${JSON.stringify(ds)}`
 )
-await page.click('.tabs button:text-is("Comms")')
+await page.click('.tabs button:text-is("Chat")')
 // Build mode: no map menu, and Enter decides nothing.
 await page.click('.seg button:text-is("Build")')
 await page.waitForTimeout(400)

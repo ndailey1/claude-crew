@@ -507,7 +507,7 @@ export function ReviewPanel({
       .catch(() => undefined)
   }, [hasRepo])
   useEffect(check, [check])
-  // A portal, so it can open from inside a form (Config) without its buttons submitting it.
+  // A portal, so it can open from inside a form (Profile) without its buttons submitting it.
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div

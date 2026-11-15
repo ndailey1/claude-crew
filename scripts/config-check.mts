@@ -19,7 +19,7 @@ await page.setViewportSize({ width: 1440, height: 900 })
 await page.waitForSelector('.comms-agent')
 
 await page.click('.crew-row:has-text("Researcher")')
-await page.click('.tabs button:has-text("Config")')
+await page.click('.tabs button:has-text("Profile")')
 for (const title of ['Purpose', 'Personality', 'Model', 'Access'])
   await page.click(`.config-card-head:has-text("${title}")`)
 
@@ -59,7 +59,7 @@ console.log('[c3] persisted:', {
   blockedTools: stored.blockedTools
 })
 
-await page.click('.tabs button:has-text("Comms")')
+await page.click('.tabs button:has-text("Chat")')
 await page.fill('.composer textarea', 'Reply with exactly one word: ok')
 await page.click('button:has-text("Send task")')
 await page.locator('.crew-row:has-text("Researcher") .crew-status:has-text("Done")').waitFor({
@@ -87,7 +87,7 @@ console.log('[c5] task meta:', await page.locator('.entry.task .entry-meta').las
 console.log('[c5] reply:', (await page.locator('.entry.text .prose').allInnerTexts()).at(-1))
 
 // Restore defaults so other tests aren't affected.
-await page.click('.tabs button:has-text("Config")')
+await page.click('.tabs button:has-text("Profile")')
 await page.evaluate(() =>
   window.api.updateAgent('researcher', {
     purpose: '',

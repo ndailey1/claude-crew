@@ -1,6 +1,6 @@
 // The Settings window: each setting that moved there (managers at the same time, hiring, office
 // colours, technical details, unused working copies) takes effect, and the technical details
-// switch is remembered after a relaunch. The ⋯ menu in Comms holds the old buttons, and the crew
+// switch is remembered after a relaunch. The ⋯ menu in Chat holds the old buttons, and the crew
 // list has no level badge. Throwaway userData under SETTINGS_TMP; sends no tasks.
 //   npx electron-vite build && SETTINGS_TMP=/some/scratch npx tsx scripts/settings-check.mts
 import { samePath } from './test-env.mts'

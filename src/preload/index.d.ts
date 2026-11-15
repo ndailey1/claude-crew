@@ -144,7 +144,7 @@ interface CrewApi {
   models(): Promise<ModelOption[]>
   /** The to-do list: things to do later, for the Owner and the CEO to keep track of. */
   todos: {
-    /** From a manager's Comms it goes on that manager's list; otherwise the CEO routes it. */
+    /** From a manager's Chat it goes on that manager's list; otherwise the CEO routes it. */
     add(text: string, agentId: string | null): Promise<string>
     /** 'now' sends it to the CEO at once; 'free' waits until its manager has nothing on. */
     start(id: string, when: 'now' | 'free'): Promise<void>

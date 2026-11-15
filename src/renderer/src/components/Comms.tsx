@@ -170,9 +170,9 @@ export function Comms({
 }: Props): React.JSX.Element {
   const { agent, log } = snapshot
   const permission = asker?.permission
-  // The CEO's Comms is a chat with your CEO: no folder, hand-offs or Remove.
+  // The CEO's Chat is a chat with your CEO: no folder, hand-offs or Remove.
   const ceo = agent.id === CEO_ID
-  // Guide's Comms is for questions about the app: no model, effort, hand-offs or Remove.
+  // Guide's Chat is for questions about the app: no model, effort, hand-offs or Remove.
   const guide = agent.id === GUIDE_ID
   const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const error = failure?.id === agent.id ? failure.text : null
@@ -296,7 +296,7 @@ export function Comms({
       alive = false
     }
   }, [wantPrompts])
-  // The other managers, who can be @mentioned (from a manager's Comms, they get a copy).
+  // The other managers, who can be @mentioned (from a manager's Chat, they get a copy).
   const mates = crew
     .map((s) => s.agent)
     .filter(
@@ -371,7 +371,7 @@ export function Comms({
   }
 
   // Keeps something for later instead of doing it now: what was typed (which then clears), or
-  // something the teammate said. From a manager's Comms it goes on that manager's list.
+  // something the teammate said. From a manager's Chat it goes on that manager's list.
   const addTodo = useCallback(
     async (text: string, fromDraft = false): Promise<void> => {
       const id = agent.id
@@ -470,7 +470,7 @@ export function Comms({
         // Model and Effort are picked for one request: the next goes back to the defaults.
         setTaskModels((m) => ({ ...m, [agent.id]: '' }))
         setEfforts((m) => ({ ...m, [agent.id]: '' }))
-        // From a manager's Comms, @mentioned managers (or @everyone) get the same request.
+        // From a manager's Chat, @mentioned managers (or @everyone) get the same request.
         const copies = ceo || guide || text !== undefined ? [] : mentioned(typedText, mates)
         if (copies.length) {
           const id = agent.id

@@ -100,7 +100,7 @@ function Handoffs({
   )
 }
 
-// Approval rules and hand-offs, as cards in the Config tab. Each saves by itself. The CEO has
+// Approval rules and hand-offs, as cards in the Profile tab. Each saves by itself. The CEO has
 // neither: it never asks for approvals and delegates instead of handing off.
 export function PolicySections({
   snapshot,

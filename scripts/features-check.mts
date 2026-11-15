@@ -412,7 +412,7 @@ check(
 await page.click('.tabs button:has-text("Board")')
 await page.waitForTimeout(400)
 await shot('7-board-handoffs')
-await page.click('.tabs button:has-text("Comms")')
+await page.click('.tabs button:has-text("Chat")')
 
 // ---------- 7. At most N managers at once; the CEO never waits ----------
 console.log('\n# Run slots')
@@ -571,9 +571,9 @@ out = await page.evaluate((id) => window.api.removeOrphan(id), br!.id)
 check('merged branch deleted', out.ok && !git(repo, 'branch', '--list', `crew/${temp}`), out.output)
 await page.keyboard.press('Escape')
 
-// ---------- Config screenshots ----------
+// ---------- Profile screenshots ----------
 await select('Ops')
-await page.click('.tabs button:has-text("Config")')
+await page.click('.tabs button:has-text("Profile")')
 for (const t of ['Approval rules', 'Hand-offs'])
   await page.click(`.config-card-head:has-text("${t}")`)
 await page.waitForTimeout(300)

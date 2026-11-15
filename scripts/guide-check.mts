@@ -1,7 +1,7 @@
 // Guide, the permanent help agent: it exists on a fresh crew and on one saved before it
 // existed (and a tampered copy in crew.json is reset); it is not a manager (hand-off list,
 // crew count, Board); its model is Haiku and nothing about it can be changed or removed; its
-// Comms has no Model, Effort or hand-off and offers starter questions; the ? button and key
+// Chat has no Model, Effort or hand-off and offers starter questions; the ? button and key
 // open it. Then a few live turns on Haiku: asked to create a file it answers in words and
 // creates nothing; asked how to approve something it answers in plain words, and any point_at
 // highlights only an allowed target; each answer costs very little.
@@ -171,19 +171,19 @@ await launch(fresh)
   await page.locator('.panel-head .tabs button', { hasText: 'Board' }).click()
   const board = await page.locator('.comms-panel').textContent()
   check('Board leaves Guide out', !board?.includes('Guide'), board?.slice(0, 200))
-  await page.locator('.panel-head .tabs button', { hasText: 'Comms' }).click()
+  await page.locator('.panel-head .tabs button', { hasText: 'Chat' }).click()
 
-  // The ? key (nothing focused) and Ask Guide in the ? menu open Guide's Comms.
+  // The ? key (nothing focused) and Ask Guide in the ? menu open Guide's Chat.
   await page.locator('.crew-row[data-agent="ceo"]').click()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('?')
   check('? key opens Guide', (await page.locator('.comms-name').textContent()) === 'Guide')
   await page.locator('.crew-row[data-agent="ceo"]').click()
-  await page.locator('.panel-head .tabs button', { hasText: 'Config' }).click()
+  await page.locator('.panel-head .tabs button', { hasText: 'Profile' }).click()
   await page.locator('.help-button').click()
   await page.locator('.help-pop button', { hasText: 'Ask Guide' }).click()
   check(
-    "Ask Guide in the ? menu opens Guide's Comms",
+    "Ask Guide in the ? menu opens Guide's Chat",
     (await page.locator('.comms-name').textContent()) === 'Guide'
   )
   const comms = page.locator('.comms-panel')
@@ -194,17 +194,17 @@ await launch(fresh)
   check('three starter questions', starters.length === 3, starters)
   await page.screenshot({ path: join(shots, 'guide-comms.png') })
 
-  // Config shows the fixed settings without a model picker or inputs.
-  await page.locator('.panel-head .tabs button', { hasText: 'Config' }).click()
+  // Profile shows the fixed settings without a model picker or inputs.
+  await page.locator('.panel-head .tabs button', { hasText: 'Profile' }).click()
   const config = page.locator('.comms-panel')
   check(
-    'Config has nothing to change',
+    'Profile has nothing to change',
     (await config.locator('select, input, textarea').count()) === 0
   )
-  check('Config says Haiku', (await config.textContent())?.includes('Haiku') ?? false)
-  check('Config shows no cost', !((await config.textContent()) ?? '$').includes('$'))
+  check('Profile says Haiku', (await config.textContent())?.includes('Haiku') ?? false)
+  check('Profile shows no cost', !((await config.textContent()) ?? '$').includes('$'))
   await page.screenshot({ path: join(shots, 'guide-config.png') })
-  await page.locator('.panel-head .tabs button', { hasText: 'Comms' }).click()
+  await page.locator('.panel-head .tabs button', { hasText: 'Chat' }).click()
 }
 
 // ---- point_at 'approvals chip': the chip is only there while something waits ----

@@ -5,7 +5,7 @@ import { Avatar } from './Avatar'
 import { Modal } from './Modal'
 
 // The managers' work on one board: what is queued, being worked on, waiting for the Owner, and
-// what finished or failed in the last day. A card opens that teammate's Comms.
+// what finished or failed in the last day. A card opens that teammate's Chat.
 
 interface Card {
   key: string
@@ -124,7 +124,7 @@ export function MissionLog({ crew, palette, onOpen, onClose }: Props): React.JSX
                   onOpen(c.agent.id)
                   onClose()
                 }}
-                title={`Open ${c.agent.name}'s Comms`}
+                title={`Open ${c.agent.name}'s Chat`}
               >
                 <span className="mission-who">
                   <Avatar

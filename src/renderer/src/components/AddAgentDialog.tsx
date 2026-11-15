@@ -180,7 +180,7 @@ export function AddAgentDialog({ onClose, onCreated }: Props): React.JSX.Element
           </label>
           {error && <div className="composer-error">{error}</div>}
           <p className="hint">
-            It gets a folder of its own; you can connect it to a code folder later in Config →
+            It gets a folder of its own; you can connect it to a code folder later in Profile →
             Advanced.
           </p>
         </div>

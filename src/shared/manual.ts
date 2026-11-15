@@ -46,18 +46,18 @@ export const MANUAL: ManualSection[] = [
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
       'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
       '(each with a status dot, and a "!" on anyone who needs you; click a face to select ' +
-      'them, » brings the full list back). Middle: the office map. Right column: four tabs, Comms, Config, Briefing ' +
+      'them, » brings the full list back). Middle: the office map. Right column: four tabs, Chat, Profile, Briefing ' +
       'and Board, showing whoever is selected in the crew list.'
   },
   {
     title: 'Giving the CEO a job',
     text:
-      'Click CEO in the crew list (it is selected when the app opens) so the Comms tab shows ' +
+      'Click CEO in the crew list (it is selected when the app opens) so the Chat tab shows ' +
       'the CEO\'s chat. Type what you need in the box at the bottom, for example "Have the ' +
       'Web Designer add a hobbies section", and click Send (or press Enter; Shift+Enter makes ' +
       'a new line). The CEO replies in a sentence or two saying who it handed the job to (a ' +
       'small job it does itself and says so), and ' +
-      'that teammate starts working: they walk to their desk on the map and their own Comms ' +
+      'that teammate starts working: they walk to their desk on the map and their own Chat ' +
       'shows each step. When they finish they report to the CEO, and the CEO tells you how it ' +
       'went in its chat. If the CEO needs you to choose something first, it shows clickable ' +
       'options: pick one and click Send answer (or Skip). Sending while someone is busy queues ' +
@@ -66,9 +66,9 @@ export const MANUAL: ManualSection[] = [
   {
     title: 'Talking to a teammate directly',
     text:
-      'Click any manager in the crew list to open their Comms and give them a task straight ' +
+      'Click any manager in the crew list to open their Chat and give them a task straight ' +
       'from the box at the bottom (Send task); the CEO is told so it stays in the loop. A ' +
-      "manager's Comms also shows one status line under their name: today's tasks, how full " +
+      "manager's Chat also shows one status line under their name: today's tasks, how full " +
       'the context is, and a Check changes button whenever there are changes to look at. The ⋯ ' +
       'button at the end of that line opens the rest: Check changes (when they work on a ' +
       'project with saved versions), Start fresh (starts a new ' +
@@ -87,7 +87,7 @@ export const MANUAL: ManualSection[] = [
       'sentence, with what Claude said behind Show details. (Show technical details, in ' +
       'Settings under Chat, adds the technical side everywhere in the app: tools, tokens ' +
       "and turns, each teammate's folder, branch and session, the files and branches on " +
-      'the Board, the commands behind Check changes, and the Advanced card in Config.) ' +
+      'the Board, the commands behind Check changes, and the Advanced card in Profile.) ' +
       'The context figure ' +
       'is how much of the conversation Claude holds in mind out of what fits; from 60% it ' +
       'becomes a bar with a Compact button (amber, red from 85%). Compact sums the ' +
@@ -99,15 +99,15 @@ export const MANUAL: ManualSection[] = [
     text:
       'Teammates start on Auto access: a checker lets safe actions through, and a risky one ' +
       '(or anything a teammate set to Ask first wants to change, run or look up) asks the Owner. ' +
-      'Its character shows a "!" on the map (and walks over to you if it waits a while), a card appears in its Comms, and the ' +
+      'Its character shows a "!" on the map (and walks over to you if it waits a while), a card appears in its Chat, and the ' +
       'approvals chip at the top (shown only while something waits) counts what is waiting (click the chip to answer everything ' +
       'in one place: each request is marked Low risk, Check or High risk, and with several ' +
       'waiting you can Allow all of them, or just the low-risk ones). The CEO adds a line saying what the request is for. Allow means yes, ' +
       'just this once. Always allow means yes, and do not ask again for the same kind of thing: ' +
-      "it saves an approval rule you can see and delete in that teammate's Config, under " +
+      "it saves an approval rule you can see and delete in that teammate's Profile, under " +
       'Approval rules. Deny means no; the teammate tries another way. "Approving" something ' +
       'just means clicking Allow. To be asked about every change and command, set that ' +
-      "teammate's Access to Ask first in Config. Removing a teammate always asks. On the map, " +
+      "teammate's Access to Ask first in Profile. Removing a teammate always asks. On the map, " +
       'YES and NO answer the oldest request. When the CEO or a manager needs a decision from ' +
       'you, they ask with clickable choices (two to four, the one they suggest first): click ' +
       'one, or type your own answer instead.'
@@ -134,7 +134,7 @@ export const MANUAL: ManualSection[] = [
       'CEO to put something on the list. The whole list is at the top of the Board tab, one ' +
       'line per item (click an item to read its details); a long entry of yours shows ' +
       "its first words. Each manager's own items, in full, are behind the To-do " +
-      "button in their Comms. An item added in the CEO's Comms belongs to nobody yet: the CEO " +
+      "button in their Chat. An item added in the CEO's Chat belongs to nobody yet: the CEO " +
       'picks who does it. To carry one out, click Start now (the CEO hands it to its manager ' +
       'right away; if they are busy it joins their queue) or When free (it starts by itself ' +
       'once that manager has nothing running or queued). It is marked done when the work is ' +
@@ -146,7 +146,7 @@ export const MANUAL: ManualSection[] = [
     title: 'Steps (the checklist)',
     text:
       'When a manager works on something with several steps, a Steps box appears at the top ' +
-      'of its Comms: every step with a tick when it is done, an arrow on the one being worked ' +
+      'of its Chat: every step with a tick when it is done, an arrow on the one being worked ' +
       'on, and a bar showing how far along it is ("Steps · 2 of 5 done"). The manager keeps it ' +
       'up to date by itself. The crew list shows the same count (like 2/5) next to their name. ' +
       'Click the box to fold it away. It goes once everything is done and they have stopped, ' +
@@ -157,11 +157,11 @@ export const MANUAL: ManualSection[] = [
     text:
       "Under a manager's message box is a tick box, Plan first, and wait for my go-ahead. With " +
       'it ticked, the teammate only reads and plans, changing nothing, then shows a Plan ready ' +
-      'card in its Comms. Read the plan opens the whole plan. Approve plan starts the work with ' +
+      'card in its Chat. Read the plan opens the whole plan. Approve plan starts the work with ' +
       'their usual access (on Auto, risky steps still ask). To change it, open the plan, type what ' +
       'should be different and click Ask for changes: they revise it and show it again. Turn ' +
       'it down ends the task. The ' +
-      'request is marked "plan first" in Comms. On the map a waiting plan offers SEE PLAN and ' +
+      'request is marked "plan first" in Chat. On the map a waiting plan offers SEE PLAN and ' +
       'APPROVE, and the approvals list has Read the plan. A teammate whose Access is Plan only ' +
       'never moves on from the plan, even when you approve it.'
   },
@@ -172,12 +172,12 @@ export const MANUAL: ManualSection[] = [
       'this one task: a faster one (like Haiku) is cheaper and quicker, a smarter one (like ' +
       "Opus) is better at hard jobs; Default uses the teammate's own setting. Effort is how " +
       'hard they think: Low is quick and light, High thinks longer and more carefully. ' +
-      "Default is fine most of the time. A teammate's usual model is set in Config, under Model."
+      "Default is fine most of the time. A teammate's usual model is set in Profile, under Model."
   },
   {
-    title: 'Config',
+    title: 'Profile',
     text:
-      'Select a teammate, then click the Config tab (next to Comms). Every change saves by ' +
+      'Select a teammate, then click the Profile tab (next to Chat). Every change saves by ' +
       'itself and shows Saved on its card. Cards: Identity & look (name, job, team room, ' +
       'colour, hat), Staff (helpers a manager can hand pieces to), Purpose, Instructions ' +
       '(what they always follow), Personality, Model, Access (what they may do without ' +
@@ -199,7 +199,7 @@ export const MANUAL: ManualSection[] = [
       "conventions; edit and Save; each crew's CEO has its own) and Advanced (the folder or " +
       'project they work in, and Also ' +
       'works in: up to five other folders, another repo say, they may also read and change; ' +
-      'changes there ask you as usual). The CEO has a Config too, with fewer cards.'
+      'changes there ask you as usual). The CEO has a Profile too, with fewer cards.'
   },
   {
     title: 'What the $ figures mean',
@@ -233,7 +233,7 @@ export const MANUAL: ManualSection[] = [
       "in the command palette) shows the managers' work and to-do items on one board (not " +
       'your chats with the CEO): Up next, ' +
       'Working, Needs you, and what was done or failed today; click a card to open that ' +
-      'teammate\'s Comms. On the map view, a standing hand-off (Config, "Then hand to") is ' +
+      'teammate\'s Chat. On the map view, a standing hand-off (Profile, "Then hand to") is ' +
       "drawn as a dotted line from one teammate's room to the other's, moving while the " +
       'first one works.'
   },
@@ -266,7 +266,7 @@ export const MANUAL: ManualSection[] = [
       'to pan, click a room to look at it; hovering over each of those buttons says what it ' +
       'does, and the ? menu lists scroll and drag with the keyboard shortcuts. Double-click someone in ' +
       'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
-      "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
+      "desk, bookshelf or computer rack in a manager's office opens that manager's Profile, a " +
       'whiteboard opens the Board, the Briefing room table opens Briefing, the front desk opens ' +
       "Guide, the CEO's desk opens the CEO's chat, and the hangout's games can be played."
   },
@@ -281,7 +281,7 @@ export const MANUAL: ManualSection[] = [
       'letter types a character, so there they wait until you click outside the box). ? opens ' +
       'Guide and P walks the office, whenever you are not typing in a box. On the map, scroll ' +
       'zooms and dragging moves around. The ? menu lists all of these. In the palette, ' +
-      '"Config:" and a name opens that teammate\'s settings, and a question or plan waiting ' +
+      '"Profile:" and a name opens that teammate\'s settings, and a question or plan waiting ' +
       'for you has its own entry.'
   },
   {
@@ -300,7 +300,7 @@ export const MANUAL: ManualSection[] = [
       "Run button under it: click it and the command runs in that teammate's folder, with " +
       'its output right there; Stop ends it, Run again repeats it. You never type into a ' +
       'terminal. A risky command (deleting, pushing, sudo and the like) asks you first. ' +
-      "Everything run this way also shows in the teammate's Terminal (in the ⋯ menu of their Comms). " +
+      "Everything run this way also shows in the teammate's Terminal (in the ⋯ menu of their Chat). " +
       'When a command starts a local web server (it prints an address like localhost:5173), a ' +
       'Preview button appears next to its output; links to such an address in a reply get one ' +
       'too. Preview opens the page in a window of its own, and Cmd+R reloads it there.'
@@ -313,8 +313,8 @@ export const MANUAL: ManualSection[] = [
       'by a prompt keeps it, named after its first words; typing /its-name later (it is in the ' +
       'same list) puts it back in the box to send or change. Saved prompts work in every crew; ' +
       'Settings (the sliders icon) lists them, with × to delete one. Typing @ lists the other ' +
-      "managers and the teammate's files. In a manager's Comms, @mentioning other managers (or " +
-      "@everyone) sends them the same request too; in the CEO's Comms the CEO decides who " +
+      "managers and the teammate's files. In a manager's Chat, @mentioning other managers (or " +
+      "@everyone) sends them the same request too; in the CEO's Chat the CEO decides who " +
       'does what, as usual.'
   },
   {
@@ -338,7 +338,7 @@ export const MANUAL: ManualSection[] = [
       'in your own words, and the CEO picks all of that for you. Either way the CEO shows a ' +
       "card with the plan and each manager's settings; click Hire this team, or tell the CEO " +
       'what to change. Nobody is hired before you click it, and you can change any of it in ' +
-      'Config later. For a new project the plan is saved as PLAN.md in the folder, with the ' +
+      'Profile later. For a new project the plan is saved as PLAN.md in the folder, with the ' +
       "CEO's project notes as its CLAUDE.md, and the CEO hands out the first steps; for an " +
       'imported one the folder is left as it is, and the CEO suggests a first step for you to ' +
       'OK. Every crew keeps working at the same time; one is on ' +
@@ -357,7 +357,7 @@ export const MANUAL: ManualSection[] = [
     title: 'Check changes and saved points',
     text:
       'For teammates working on a project with saved versions (a git project), the Check ' +
-      'changes button in their Comms shows what they changed: each green line is something ' +
+      'changes button in their Chat shows what they changed: each green line is something ' +
       'new. Save a point keeps this version as a saved point you can always go back to (a git ' +
       'commit; a note is written for you). Get the latest brings in what has changed in the ' +
       'main project (with technical details on, the tooltips name the git commands). Publish ' +
@@ -382,7 +382,7 @@ export const MANUAL: ManualSection[] = [
       'you click Resume or Clear, or send them something new; Stop all in the top bar does ' +
       'that for everyone at once, and you can also ask the CEO to stop a manager. If the app ' +
       'was closed while work was waiting, a banner offers Resume all or Clear. A paused queue ' +
-      "shows Resume and Clear in that teammate's Comms."
+      "shows Resume and Clear in that teammate's Chat."
   },
   {
     title: 'Settings and the tour',
@@ -394,12 +394,12 @@ export const MANUAL: ManualSection[] = [
       'crew hire and Most hires at the same time. Briefing: whether the daily briefing runs ' +
       'by itself every morning. Chat: Show technical details. Saved prompts: the list, with × ' +
       'to delete one. Clean-up: Find unused working copies. Every change applies at once. ' +
-      "Each teammate's own settings (model, access, rules and so on) are in the Config tab. " +
+      "Each teammate's own settings (model, access, rules and so on) are in the Profile tab. " +
       'The ? button next to it opens the Help menu: Ask Guide, Take the ' +
       'tour (to start the guided tour again) and the keyboard shortcuts. The tour is led by the CEO ' +
       'and includes a short demo where a Web Designer builds a one-page website for you. After ' +
       'the essentials the CEO asks whether to go on: Show me the rest covers the message box, ' +
-      'Plan first, queues, the to-do list, more of Config, crews, shortcuts and the fun extras ' +
+      'Plan first, queues, the to-do list, more of Profile, crews, shortcuts and the fun extras ' +
       '(about three minutes); Finish here ends the tour there. If ' +
       'the app is closed partway through, the tour picks up where it was the next time it ' +
       'opens; Skip tour (or Escape, then Leave the tour) closes it until you start it again, ' +

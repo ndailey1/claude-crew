@@ -12,7 +12,7 @@ login (Pro or Max), not an API key.
 ## What it does
 
 - **CEO and managers:** ask the CEO for anything. It does small jobs itself, delegates the rest
-  to the right manager, follows the work and reports back. Managers can also be given tasks directly in Comms.
+  to the right manager, follows the work and reports back. Managers can also be given tasks directly in Chat.
 - **Approvals:** teammates work on Auto access by default: safe actions go through and anything
   risky waits for your OK, colour-coded by risk, with Always allow rules and an approvals inbox.
   Set a teammate to Ask first to approve every change and command. Away mode lets the crew carry

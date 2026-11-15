@@ -36,7 +36,7 @@ export function plainFailure(raw: string, who: string): Plain {
     )
   if (/ENOENT|no such file or directory/i.test(text))
     return said(
-      `${who} couldn't start: their folder is missing or was moved. Check it under Config, then send the request again.`
+      `${who} couldn't start: their folder is missing or was moved. Check it under Profile, then send the request again.`
     )
   if (/error during execution|exited with code|process exited|SIGKILL|SIGTERM/i.test(text))
     return said(

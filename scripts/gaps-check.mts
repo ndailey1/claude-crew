@@ -1,4 +1,4 @@
-// Behaviour checks for the command palette and shortcuts, live streaming in Comms, attachments
+// Behaviour checks for the command palette and shortcuts, live streaming in Chat, attachments
 // in the composer and clickable office furniture. Runs against a throwaway userData and sends
 // no tasks: stream and log events are faked in the renderer only.
 // Run after `npx electron-vite build`: tsx scripts/gaps-check.mts
@@ -49,13 +49,13 @@ await page.keyboard.press(`${mod}+k`)
 await page.keyboard.press('Escape')
 check('Escape closes the palette', (await page.locator('.palette').count()) === 0)
 
-// "Config: <name>" goes straight to that teammate's settings.
+// "Profile: <name>" goes straight to that teammate's settings.
 await page.keyboard.press(`${mod}+k`)
-await page.keyboard.type('config: research')
+await page.keyboard.type('profile: research')
 await page.keyboard.press('Enter')
 check(
-  "the palette opens a teammate's Config in one step",
-  (await tabOn()).startsWith('Config') && (await commsName()) === 'researcher',
+  "the palette opens a teammate's Profile in one step",
+  (await tabOn()).startsWith('Profile') && (await commsName()) === 'researcher',
   await tabOn()
 )
 
@@ -63,7 +63,7 @@ check(
 await page.locator('.tabs button', { hasText: 'Briefing' }).focus()
 await page.keyboard.press('?')
 check('? opens Guide with a button focused', (await commsName()) === 'guide', await commsName())
-await page.locator('.tabs button', { hasText: 'Comms' }).focus()
+await page.locator('.tabs button', { hasText: 'Chat' }).focus()
 await page.keyboard.press('p')
 await page.waitForTimeout(300)
 check(
@@ -128,7 +128,7 @@ check(
     JSON.stringify(responded) === JSON.stringify([[fourth.id, 'req-1', 'allow']]),
   JSON.stringify(responded)
 )
-// A question has its own entry in the palette, which opens the Comms it waits in.
+// A question has its own entry in the palette, which opens the Chat it waits in.
 const question = {
   ...request,
   id: 'req-2',
@@ -156,7 +156,7 @@ check(
 )
 await page.keyboard.press('Enter')
 check(
-  'which opens the Comms it waits in',
+  'which opens the Chat it waits in',
   (await commsName()) === fourth.name.toLowerCase(),
   await commsName()
 )
@@ -248,14 +248,14 @@ check(
 )
 await page.mouse.click(...spots.get('Open the Board')!)
 check('a whiteboard opens the Board', (await tabOn()).startsWith('Board'), await tabOn())
-const config = tips.find((t) => /^Open .+'s Config$/.test(t))
+const config = tips.find((t) => /^Open .+'s Profile$/.test(t))
 if (config) {
-  const who = config.replace(/^Open (.+)'s Config$/, '$1').toLowerCase()
+  const who = config.replace(/^Open (.+)'s Profile$/, '$1').toLowerCase()
   await page.mouse.click(...spots.get(config)!)
-  check('a desk opens its owner’s Config', (await tabOn()).startsWith('Config'), await tabOn())
-  await page.locator('.tabs button', { hasText: 'Comms' }).click()
+  check('a desk opens its owner’s Profile', (await tabOn()).startsWith('Profile'), await tabOn())
+  await page.locator('.tabs button', { hasText: 'Chat' }).click()
   check('for the right teammate', (await commsName()) === who, `${await commsName()} vs ${who}`)
-} else check('a desk opens its owner’s Config', false, tips.join(', '))
+} else check('a desk opens its owner’s Profile', false, tips.join(', '))
 
 await app.close()
 console.log(failed ? `${failed} check(s) failed` : 'All checks passed')

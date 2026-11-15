@@ -1,7 +1,7 @@
 import type { ApprovalRule } from '../../../shared/types'
 
 // The kinds of rule a newcomer needs, in plain words. Any other tool is a rule of its own
-// under Config → Advanced.
+// under Profile → Advanced.
 export const RULE_KINDS: { tool: string; label: string; placeholder: string }[] = [
   { tool: 'Bash', label: 'Commands', placeholder: 'Commands that start with…, e.g. npm test' },
   {

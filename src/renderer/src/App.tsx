@@ -166,7 +166,7 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
 }
 
 // Tasks left waiting when the app last closed, in every crew: one banner, resumed or cleared
-// for all of them at once (each teammate's Comms has the same choice for their own queue).
+// for all of them at once (each teammate's Chat has the same choice for their own queue).
 function RestartBanner({ crews }: { crews: CrewState['crews'] }): React.JSX.Element | null {
   const count = crews.crews.reduce((n, c) => n + c.held, 0)
   if (!count) return null
@@ -255,7 +255,7 @@ function App(): React.JSX.Element {
   const [attached, setAttached] = useState<Record<string, string[]>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
   const [taskModels, setTaskModels] = useState<Record<string, string>>({})
-  // Unsaved Config edits survive switching agents and tabs.
+  // Unsaved Profile edits survive switching agents and tabs.
   const [configEdits, setConfigEdits] = useState<ConfigEdits>({})
   // Pending approval request ids in the order they arrived.
   const [arrivals, setArrivals] = useState<string[]>([])
@@ -369,7 +369,7 @@ function App(): React.JSX.Element {
     }),
     []
   )
-  // Nothing picked yet: Comms opens on the CEO, the crew's single point of contact.
+  // Nothing picked yet: Chat opens on the CEO, the crew's single point of contact.
   const selectedId =
     selected && state.byId[selected]
       ? selected
@@ -502,14 +502,14 @@ function App(): React.JSX.Element {
   const tabs = (
     <span className="tabs">
       <button className={tab === 'comms' ? 'on' : ''} onClick={() => setTab('comms')}>
-        Comms
+        Chat
       </button>
       <button
         className={tab === 'config' ? 'on' : ''}
         onClick={() => setTab('config')}
         title={configDirty ? 'Changes still being saved' : undefined}
       >
-        Config{configDirty ? ' ●' : ''}
+        Profile{configDirty ? ' ●' : ''}
       </button>
       <button className={tab === 'briefing' ? 'on' : ''} onClick={() => setTab('briefing')}>
         Briefing{briefingLive ? ' ●' : ''}
@@ -554,7 +554,7 @@ function App(): React.JSX.Element {
           }
         ]
       : []),
-    // A question to answer or a plan to read: straight to the Comms it waits in.
+    // A question to answer or a plan to read: straight to the Chat it waits in.
     ...crew.flatMap((a) =>
       a.permission && !yesOrNo(a.permission)
         ? [
@@ -591,11 +591,11 @@ function App(): React.JSX.Element {
         run: () => void window.api.stop(a.agent.id)
       })),
     ...(working.length ? [{ label: 'Stop all', run: stopAll }] : []),
-    { label: 'Open Comms', run: () => setTab('comms') },
-    { label: 'Open Config', run: () => setTab('config') },
+    { label: 'Open Chat', run: () => setTab('comms') },
+    { label: 'Open Profile', run: () => setTab('config') },
     { label: 'Open Briefing', run: () => setTab('briefing') },
     ...crew.map((a) => ({
-      label: `Config: ${a.agent.name}`,
+      label: `Profile: ${a.agent.name}`,
       run: () => focus(a.agent.id, undefined, 'config')
     })),
     { label: 'Open Board', run: openBoard },

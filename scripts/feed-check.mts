@@ -1,5 +1,5 @@
-// The Comms feed and approvals in plain words: one tiny Haiku task (on your Claude plan) for the
-// tour's Web Designer, on a throwaway crew. Screenshots an approval (Comms, map YES/NO, inbox)
+// The Chat feed and approvals in plain words: one tiny Haiku task (on your Claude plan) for the
+// tour's Web Designer, on a throwaway crew. Screenshots an approval (Chat, map YES/NO, inbox)
 // and the finished feed, with and without "Show details", at 1440×900.
 // userData, the demo folder and the shots all live under FEED_TMP.
 //   npx electron-vite build && FEED_TMP=/some/scratch npx tsx scripts/feed-check.mts

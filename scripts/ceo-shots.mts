@@ -1,4 +1,4 @@
-// Screenshots of the CEO as an AI teammate, on a throwaway crew: the roster, the CEO's Comms,
+// Screenshots of the CEO as an AI teammate, on a throwaway crew: the roster, the CEO's Chat,
 // one delegation that needs an approval (the Owner asks the CEO, Ops does it, asks for the
 // Owner's OK with the CEO's framing, the CEO reports back), the briefing headline, the
 // "while you were away" headline, and the Owner walking the office. A handful of tiny Haiku
@@ -175,7 +175,7 @@ console.log('digest headline:', (await snap()).away.digest?.headline)
 await page.click('.digest-modal button:has-text("Got it")')
 
 // ---- The Owner walks the office ----
-await page.click('.tabs button:has-text("Comms")')
+await page.click('.tabs button:has-text("Chat")')
 await page.click('.seg button:text-is("Walk the office")')
 await page.waitForTimeout(800)
 for (const key of ['a', 'a', 's', 's', 's', 'a']) {

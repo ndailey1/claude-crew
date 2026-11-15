@@ -1,5 +1,5 @@
-// Behaviour checks for the UI pass: roster clicks, Config saves, approvals inbox order,
-// Comms approval panel, the composer's @ picker and slash commands, reduced motion. Runs against
+// Behaviour checks for the UI pass: roster clicks, Profile saves, approvals inbox order,
+// Chat approval panel, the composer's @ picker and slash commands, reduced motion. Runs against
 // a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-check.mts
 import { samePath } from './test-env.mts'
@@ -203,11 +203,11 @@ check(
   )
 }
 
-// Config saves by itself: a typed name is stored a moment after typing stops (normalized by
+// Profile saves by itself: a typed name is stored a moment after typing stops (normalized by
 // the main process) with a "Saved" tick on its card, and a draft on its way survives switching
 // agents.
 await row('Engineer').click()
-await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.tabs button', { hasText: 'Profile' }).click()
 await page.locator('.config-card-head', { hasText: 'Identity' }).click()
 const nameInput = page.locator('.config-body label', { hasText: 'Name' }).locator('input')
 await nameInput.fill(' Engi ')
@@ -222,14 +222,14 @@ check(
 await page.waitForTimeout(300)
 check(
   'no unsaved dot once saved',
-  !(await page.locator('.tabs button', { hasText: 'Config' }).innerText()).includes('●')
+  !(await page.locator('.tabs button', { hasText: 'Profile' }).innerText()).includes('●')
 )
 await nameInput.fill('Engie')
 await row('Researcher').click()
 await page.waitForTimeout(200)
-await page.locator('.tabs button', { hasText: 'Comms' }).click()
+await page.locator('.tabs button', { hasText: 'Chat' }).click()
 await row('Engineer').click()
-await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.tabs button', { hasText: 'Profile' }).click()
 await page.locator('.config-card-head', { hasText: 'Identity' }).click()
 await page.waitForTimeout(1500)
 check(
@@ -239,7 +239,7 @@ check(
 )
 await nameInput.fill('Engineer')
 await page.waitForTimeout(1500)
-await page.locator('.tabs button', { hasText: 'Comms' }).click()
+await page.locator('.tabs button', { hasText: 'Chat' }).click()
 
 // Inbox: oldest request first, whatever the roster order.
 const snap = await page.evaluate(() => window.api.snapshot())
@@ -276,7 +276,7 @@ await page.locator('.inbox-chip').click()
 await page.locator('.inbox-item .inbox-who button').first().click()
 await page.waitForTimeout(200)
 check(
-  'a name in the inbox opens their Comms and the inbox steps aside',
+  'a name in the inbox opens their Chat and the inbox steps aside',
   (await page.locator('.inbox-pop').count()) === 0 &&
     (await page.locator('.comms-name').innerText()).toLowerCase() === b.agent.name.toLowerCase(),
   await page.locator('.comms-name').innerText()
@@ -304,8 +304,8 @@ await page.screenshot({ path: `${shots}/check-briefing.png` })
 await page.locator('.tabs button', { hasText: 'Board' }).click()
 await page.screenshot({ path: `${shots}/check-board.png` })
 
-// The selected agent's own request still shows in Comms.
-await page.locator('.tabs button', { hasText: 'Comms' }).click()
+// The selected agent's own request still shows in Chat.
+await page.locator('.tabs button', { hasText: 'Chat' }).click()
 await row(b.agent.name).click()
 await page.waitForTimeout(300)
 check('approval panel in comms', await page.locator('.comms-panel .approval').isVisible())
@@ -383,7 +383,7 @@ await page.mouse.up()
 await page.waitForTimeout(200)
 const [comms1, map1] = [await commsW(), await mapW()]
 check(
-  'dragging the edge 150px left widens Comms by 150px',
+  'dragging the edge 150px left widens Chat by 150px',
   Math.abs(comms1 - comms0 - 150) <= 3,
   `${comms0} -> ${comms1}`
 )

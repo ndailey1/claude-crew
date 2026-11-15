@@ -348,7 +348,7 @@ async function checkAlpha(page: Page, label: string): Promise<void> {
     s.board.posts.some((p) => p.summary === 'Login page done')
   )
   await page.click('.crew-row[data-agent="ada"]')
-  await page.click('.tabs button:has-text("Comms")')
+  await page.click('.tabs button:has-text("Chat")')
   check(
     `${label}: Ada's chat shows the old task`,
     await page
@@ -611,7 +611,7 @@ if (process.env.LIVE === '1') {
   )
   await page.click('.crew-row[data-agent="guide"]')
   check(
-    "live: nothing of Alpha's in the old crew's Comms",
+    "live: nothing of Alpha's in the old crew's Chat",
     !(await page
       .getByText(question)
       .first()

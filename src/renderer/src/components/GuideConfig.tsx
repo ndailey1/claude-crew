@@ -4,7 +4,7 @@ import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { todayUsage } from './fmt'
 
-// Guide's Config: nothing to change. Its model, effort and access are fixed so it stays a cheap,
+// Guide's Profile: nothing to change. Its model, effort and access are fixed so it stays a cheap,
 // safe helper; this only shows them.
 export function GuideConfig({
   snapshot,

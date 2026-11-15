@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 
 // The handle on the right panel's left edge: drag it, or press the arrow keys on it, to make
-// Comms wider or narrower; double-click or Home puts it back. Comms never goes below
+// Chat wider or narrower; double-click or Home puts it back. Chat never goes below
 // COMMS_MIN and the map never below MAP_MIN (main.css enforces the same, so a wide width
 // saved on a big window gives way on a small one).
 export const COMMS_MIN = 380
@@ -11,7 +11,7 @@ const STEP = 24
 const cssWidth = (el: Element | null): number =>
   el ? parseFloat(getComputedStyle(el).width) || 0 : 0
 
-// What Comms is now and the widest it may be, in CSS px.
+// What Chat is now and the widest it may be, in CSS px.
 function range(side: HTMLElement): { w: number; max: number } {
   const w = cssWidth(side)
   return {
@@ -37,7 +37,7 @@ export function CommsSplitter({
       className="splitter"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize Comms"
+      aria-label="Resize Chat"
       title="Drag to resize; double-click to reset"
       tabIndex={0}
       onPointerDown={(e) => {

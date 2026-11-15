@@ -164,7 +164,7 @@ else {
       hidden
     )
     const rules = (await agentOf('ops')).policy.rules.length
-    check('Inbox "Always allow" saves a visible rule in Config', rules > 0, `${rules} rule(s)`)
+    check('Inbox "Always allow" saves a visible rule in Profile', rules > 0, `${rules} rule(s)`)
     await page.keyboard.press('Escape')
   }
 }
@@ -195,7 +195,7 @@ await idle('ops')
 }
 
 // ---- 10. Typing during a game keeps every character
-await page.click('.tabs button:has-text("Comms")')
+await page.click('.tabs button:has-text("Chat")')
 await page.evaluate(() => {
   location.hash = '#debug'
   location.reload()
@@ -221,7 +221,7 @@ else {
   const value = await box.inputValue()
   const open = await page.locator('.game-canvas').count()
   check(
-    'Typing in Comms during a game keeps every character and the game stays open',
+    'Typing in Chat during a game keeps every character and the game stays open',
     value === 'was dz x' && open === 1,
     `typed "${value}", game open ${open}`
   )

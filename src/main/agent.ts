@@ -1200,7 +1200,7 @@ export class AgentSession {
                   { type: 'setMode', mode: this.config.access, destination: 'session' }
                 ]
               }
-            : // Standing approvals are the app's own rules (shown in Config, matched in decide);
+            : // Standing approvals are the app's own rules (shown in Profile, matched in decide);
               // Claude's suggested permissions are never passed on, since they would write
               // <workdir>/.claude/settings.local.json, which the Owner never sees.
               { behavior: 'allow', updatedInput: p.request.input }

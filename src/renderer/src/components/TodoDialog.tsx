@@ -23,7 +23,7 @@ export function TodoDialog({ agentId, name, todos, crew, onClose }: Props): Reac
           todos={todos.filter((t) => t.agentId === agentId)}
           crew={crew}
           detailed
-          empty={`Nothing on ${name}'s list. Things you send here from their Comms, and fixes or improvements they suggest while working, are kept here in full.`}
+          empty={`Nothing on ${name}'s list. Things you send here from their Chat, and fixes or improvements they suggest while working, are kept here in full.`}
         />
       </div>
       <footer className="panel-foot">

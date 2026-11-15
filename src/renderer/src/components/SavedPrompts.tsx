@@ -11,7 +11,7 @@ export function SavedPrompts(): React.JSX.Element {
     <>
       {list.length === 0 ? (
         <p className="popover-empty saved-prompts-empty">
-          None yet. Type /save and a prompt in any Comms box; /its-name brings it back.
+          None yet. Type /save and a prompt in any Chat box; /its-name brings it back.
         </p>
       ) : (
         <ul className="saved-prompts">

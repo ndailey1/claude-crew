@@ -753,7 +753,7 @@ textarea:focus {
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
-/* Comms */
+/* Chat */
 .comms-panel.empty {
   display: grid;
   place-items: center;
@@ -1094,7 +1094,7 @@ textarea:focus {
   gap: 8px;
   margin-top: 10px;
 }
-/* A card squeezed into a short Comms scrolls inside itself; its answer buttons stay pinned
+/* A card squeezed into a short Chat scrolls inside itself; its answer buttons stay pinned
    to its bottom edge (over the card's padding) so they are never scrolled out of sight. */
 .approval > .approval-actions {
   position: sticky;
@@ -1479,7 +1479,7 @@ textarea:focus {
   color: var(--muted);
 }
 
-/* Config: scheduled requests (components/ScheduleCard.tsx) */
+/* Profile: scheduled requests (components/ScheduleCard.tsx) */
 .schedule-list {
   display: flex;
   flex-direction: column;
@@ -1525,7 +1525,7 @@ textarea:focus {
   width: 60px;
 }
 
-/* Config: connectors and skills (components/ConnectorsSkills.tsx) */
+/* Profile: connectors and skills (components/ConnectorsSkills.tsx) */
 .caps-list label > span {
   overflow-wrap: anywhere;
 }
@@ -2687,7 +2687,7 @@ textarea:focus {
   font-size: 11px;
 }
 
-/* Usage (Comms meta line + roster tag) */
+/* Usage (Chat meta line + roster tag) */
 .usage-line {
   display: flex;
   flex-wrap: wrap;
@@ -2755,7 +2755,7 @@ textarea:focus {
   color: var(--warn);
 }
 
-/* Rules and standing hand-offs (Config) */
+/* Rules and standing hand-offs (Profile) */
 .rules {
   display: flex;
   flex-direction: column;

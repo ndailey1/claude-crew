@@ -37,7 +37,7 @@ export interface TourCtx {
   demoAgent: AgentSnapshot | null
   answers: DemoAnswers | null
   failure: Failure | null
-  // A manager who isn't the demo's, to show Comms with.
+  // A manager who isn't the demo's, to show Chat with.
   sample: AgentSnapshot | null
   // The manager the user is asked to click in the roster step.
   pick: AgentSnapshot | null
@@ -99,7 +99,7 @@ const demoOffice = (c: TourCtx): Camera | null =>
   c.demo ? { room: `office-${c.demo.agentId}` } : designRoom(c)
 // Settings and the other right-panel tabs show this teammate (the demo's when there is one).
 const configAgent = (c: TourCtx): AgentSnapshot | null => c.demoAgent ?? c.sample
-// A manager to show the message box and the rest of Config with (the demo's when there is one).
+// A manager to show the message box and the rest of Profile with (the demo's when there is one).
 const manager = (c: TourCtx): AgentSnapshot | null =>
   c.demoAgent ?? c.crew.find((a) => a.agent.kind === 'manager' && a.agent.id !== CEO_ID) ?? null
 const showManager = (c: TourCtx, host: TourHost, tab: Tab): void => {
@@ -189,10 +189,10 @@ export const STEPS: Step[] = [
   {
     id: 'comms',
     section: 'basics',
-    title: 'Comms',
+    title: 'Chat',
     say: () =>
-      'Clicking someone opens their Comms, on the right. It works like a chat: everything ' +
-      'they say and do shows up here.\n' +
+      'Clicking someone opens their Chat, on the right: everything they ' +
+      'say and do shows up here.\n' +
       'You can give any teammate a task directly from the box at the bottom, and ' +
       "I'll be told so I stay in the loop.",
     target: () => ['.comms-panel'],
@@ -454,18 +454,18 @@ export const STEPS: Step[] = [
       "Allow means yes, just this once. Always allow means yes, and don't ask again for the " +
       "same thing. Deny means no, and they'll try another way.\n" +
       'Asking first keeps you safe: no files change and no commands run unless you say so, ' +
-      'or a rule you saved does. Your saved rules live in Config.',
+      'or a rule you saved does. Your saved rules live in Profile.',
     target: () => ['.inbox-chip', '.topbar-right'],
     camera: () => ({ room: 'ceo' })
   },
   {
     id: 'config',
     section: 'more',
-    title: 'Config',
+    title: 'Profile',
     say: () =>
-      "Config holds each teammate's settings: their name and job, the instructions they " +
+      "Profile holds each teammate's settings: their name and job, the instructions they " +
       'always follow, and which Claude model they use.\n' +
-      'Faster models are cheaper; smarter ones handle harder jobs. I have a Config too, so ' +
+      'Faster models are cheaper; smarter ones handle harder jobs. I have a Profile too, so ' +
       'you can change how I run things.',
     target: () => ['.config-scroll'],
     enter: (c, host) => {
@@ -636,9 +636,9 @@ export const STEPS: Step[] = [
   {
     id: 'config-more',
     section: 'more',
-    title: 'More in Config',
+    title: 'More in Profile',
     say: () =>
-      'Config has more cards. Connectors & skills are the extras your Claude account has ' +
+      'Profile has more cards. Connectors & skills are the extras your Claude account has ' +
       "set up; untick any this teammate shouldn't use.\n" +
       'Schedule sends them a request by itself, every morning or every week say, while the ' +
       'app is open. Project notes are standing notes they read before every task.',
@@ -713,7 +713,7 @@ export const STEPS: Step[] = [
     title: 'Around the office',
     say: () =>
       "The office isn't just for show. Click furniture to open things: a manager's desk " +
-      'opens their Config, a whiteboard the Board, and the front desk Guide.\n' +
+      'opens their Profile, a whiteboard the Board, and the front desk Guide.\n' +
       'The hangout has games you can play while the crew works. In Walk the office, walk up ' +
       'to a teammate and press Enter to talk.\n' +
       'The weather follows your Claude plan: clouds mean it is running low, and rain means ' +

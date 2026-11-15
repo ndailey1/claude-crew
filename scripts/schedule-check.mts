@@ -151,7 +151,7 @@ check('and nothing was added to it', eng.agent.queued === 1 && !!eng.agent.pause
 
 // The card.
 await page.locator('.crew-row:not(.sub)', { hasText: 'Engineer' }).first().click()
-await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.tabs button', { hasText: 'Profile' }).click()
 const card = page.locator('.config-card[data-section="Schedule"]')
 check(
   'the closed card counts them',

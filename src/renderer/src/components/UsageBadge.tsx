@@ -1,7 +1,7 @@
 import type { AgentInfo, AgentUsage } from '../../../shared/types'
 import { todayUsage, tokens, totalTokens } from './fmt'
 
-// Today's work for the agent in Comms, on one line: how many tasks. With technical details it
+// Today's work for the agent in Chat, on one line: how many tasks. With technical details it
 // adds tokens and the last task's turns. What the work would cost is in Usage only.
 export function UsageBadge({
   usage,
@@ -30,7 +30,7 @@ export function UsageBadge({
   )
 }
 
-// Shown in Comms while the queue is on hold (after a restart, the plan's usage limit or Stop).
+// Shown in Chat while the queue is on hold (after a restart, the plan's usage limit or Stop).
 export function QueueNotice({ agent }: { agent: AgentInfo }): React.JSX.Element | null {
   if (!agent.paused) return null
   return (

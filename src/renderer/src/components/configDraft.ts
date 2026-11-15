@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentSettings } from '../../../shared/types'
 
-// Unsaved Config edits per agent: only the fields the user touched, so saving never
+// Unsaved Profile edits per agent: only the fields the user touched, so saving never
 // overwrites a field that changed elsewhere in the meantime.
 export type ConfigEdits = Record<string, Partial<AgentSettings>>
 
@@ -20,7 +20,7 @@ export interface SaveStatus {
   text: string
 }
 
-// What each Config card says about its last save: "Saved" fades after a moment, a problem
+// What each Profile card says about its last save: "Saved" fades after a moment, a problem
 // stays until the next change.
 export function useFlash(): [
   Record<string, SaveStatus | null>,

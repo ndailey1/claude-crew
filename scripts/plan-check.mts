@@ -95,7 +95,7 @@ await page.locator('.gb-menu button', { hasText: 'SEE PLAN' }).click()
 const card = page.locator('.plan-card')
 await card.waitFor()
 check(
-  'SEE PLAN opens the plan in Comms',
+  'SEE PLAN opens the plan in Chat',
   (await page.locator('.comms-name').innerText()).toLowerCase() === 'engineer'
 )
 check(

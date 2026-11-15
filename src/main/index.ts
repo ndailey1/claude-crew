@@ -451,7 +451,7 @@ function registerIpc(): void {
     if (!root) throw new Error('That folder is not inside a git repository')
     return root
   })
-  // Picks a folder and only returns it (Config's "Also works in" saves it with the rest).
+  // Picks a folder and only returns it (Profile's "Also works in" saves it with the rest).
   handle('crew:pickDir', async () => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {

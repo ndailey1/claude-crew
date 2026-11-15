@@ -132,7 +132,7 @@ import {
 } from '../shared/types'
 
 // Approval rules, caps and standing hand-offs live next to the settings in crew.json, but are
-// edited separately (the Config form's Save never touches them).
+// edited separately (the Profile form's Save never touches them).
 export type StoredAgent = AgentSettings & { id: string; workdir: string } & Partial<AgentPolicy>
 
 // A past conversation as kept on disk: with what resuming it needs.
@@ -332,7 +332,7 @@ const DEFAULT_CREW: Omit<StoredAgent, 'workdir' | keyof typeof SETTING_DEFAULTS>
 // The CEO: an AI agent every crew has, which takes the Owner's requests, does the small jobs
 // itself (it has the full toolset, on Auto access), hands the rest to the managers through the
 // crew tools and reports back. Sonnet: enough judgement to route well, still quick per turn.
-// The Owner can change the model, instructions, personality and budget in Config, but can't
+// The Owner can change the model, instructions, personality and budget in Profile, but can't
 // remove the CEO.
 const CEO_AGENT = {
   id: CEO_ID,
@@ -994,7 +994,7 @@ export class Crew {
         connectors: servers
           .filter((s) => s.source !== 'sdk')
           .map((s) => ({ name: s.name, status: s.status, from: s.source ?? s.scope ?? '' })),
-        // The CEO's Config has no skills card.
+        // The CEO's Profile has no skills card.
         skills: isCeo(agent)
           ? []
           : commands
@@ -1032,8 +1032,8 @@ export class Crew {
   // summary of each. The CEO is the top of the chain: an item is carried out by sending it to
   // the CEO, which hands it to its manager (or picks one for an item nobody has yet).
 
-  // The Owner sends something to the list from a teammate's Comms (what they typed, or
-  // something the teammate said). From a manager's Comms it goes on that manager's list.
+  // The Owner sends something to the list from a teammate's Chat (what they typed, or
+  // something the teammate said). From a manager's Chat it goes on that manager's list.
   addOwnerTodo(text: string, agentId: string | null): string {
     const details = String(text ?? '')
       .trim()
@@ -1356,7 +1356,7 @@ export class Crew {
     const s = this.runtime.schedules.find((x) => x.id === id)
     if (!s) throw new Error('That schedule is gone')
     if (this.session(s.agentId).paused)
-      throw new Error('Their queue is paused: resume it in Comms first')
+      throw new Error('Their queue is paused: resume it in Chat first')
     await this.run(s.agentId, s.prompt, undefined, null, undefined, 'Schedule')
   }
 
@@ -2020,7 +2020,7 @@ export class Crew {
       return key ? `Nothing stopped: no manager named "${name}" is working.` : 'Nobody is working.'
     return (
       `Stopped ${stopped.map((a) => a.name).join(', ')}. Anything queued for them waits until ` +
-      'the Owner resumes or clears it in their Comms.'
+      'the Owner resumes or clears it in their Chat.'
     )
   }
 
@@ -2951,7 +2951,7 @@ export class Crew {
     // Settled meanwhile (stopped, away mode, answered elsewhere): nothing to save or answer.
     const request = session.request(requestId)
     if (!request) return
-    // "Always" saves a standing rule the Owner can see in Config: the one they edited, else
+    // "Always" saves a standing rule the Owner can see in Profile: the one they edited, else
     // the one suggested for the request.
     const chosen = decision === 'always' ? (rule?.tool ? rule : request.suggestedRule) : null
     const saved = chosen?.tool ? this.addRule(id, chosen) : undefined

@@ -43,9 +43,9 @@ await page.fill('.handoff-pick input', 'Turn them into a changelog page')
 await shot('a-composer-handoff')
 await page.fill('.composer textarea', '')
 
-// Config: rules, hand-offs.
+// Profile: rules, hand-offs.
 await select('Researcher')
-await page.click('.tabs button:has-text("Config")')
+await page.click('.tabs button:has-text("Profile")')
 for (const t of ['Approval rules', 'Hand-offs'])
   await page.click(`.config-card-head:has-text("${t}")`)
 await page.locator('.config-card-head:has-text("Approval rules")').scrollIntoViewIfNeeded()
@@ -53,7 +53,7 @@ await shot('b-config-budget-rules')
 await select('PM')
 await page.locator('.config-card-head:has-text("Hand-offs")').scrollIntoViewIfNeeded()
 await shot('c-config-handoffs')
-await page.click('.tabs button:has-text("Comms")')
+await page.click('.tabs button:has-text("Chat")')
 
 // A live approval card with the rule offer open (on Auto, the default, no card would come).
 await page.evaluate(() => window.api.updateAgent('designer', { model: 'haiku', access: 'default' }))

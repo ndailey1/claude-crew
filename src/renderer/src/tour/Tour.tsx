@@ -578,7 +578,7 @@ export function Tour({
     }
     // Not done until it is finished or left: a tour cut short by a quit resumes on the next start.
     void window.api.tour.save({ step: stepId, done: false })
-    // In a small window what the step talks about may be scrolled right out of sight (Config's
+    // In a small window what the step talks about may be scrolled right out of sight (Profile's
     // lower cards): bring it in, last first, so the first stays in view when they all fit. One
     // already partly on screen stays put (a tall approval card keeps its buttons in view).
     const timer = setTimeout(() => {

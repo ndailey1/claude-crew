@@ -1,6 +1,6 @@
 // Screenshots of the screens reworded for newcomers, at 1440×900 (2x): plan chip, away chip,
-// restart banner, Comms with costs and a queued request, approval card with its folded
-// command, question with a typed answer, Config cards (saved tick, limits check, Advanced),
+// restart banner, Chat with costs and a queued request, approval card with its folded
+// command, question with a typed answer, Profile cards (saved tick, limits check, Advanced),
 // Review on a throwaway code folder, Import and + Agent dialogs, the crew picker, the Board.
 // Approvals, usage and log entries are faked in the renderer only; away mode is switched on
 // and off for real and a teammate is hired and removed (no model calls).
@@ -217,7 +217,7 @@ await send({ agentId: eng.agent.id, type: 'agent', agent: eng.agent })
 await send({ agentId: ops.agent.id, type: 'agent', agent: ops.agent })
 await send({ type: 'crews', crews })
 
-// ---- Comms: costs, a result line, a queued request ----
+// ---- Chat: costs, a result line, a queued request ----
 const usage = {
   costUsd: 0.1234,
   inputTokens: 12000,
@@ -436,9 +436,9 @@ for (const a of [ops, des]) {
   await send({ agentId: a.agent.id, type: 'agent', agent: a.agent })
 }
 
-// ---- Config: saved tick, rules, Advanced ----
+// ---- Profile: saved tick, rules, Advanced ----
 await select('Engineer')
-await tab('Config')
+await tab('Profile')
 await page.click('.config-card-head:has-text("Identity")')
 const nameInput = page.locator('.config-body label', { hasText: 'Name' }).locator('input')
 await nameInput.fill('Engi')
@@ -470,7 +470,7 @@ check(
 )
 await page.click('.config-card-head:has-text("Model")')
 await shot('config-ceo-model')
-await tab('Comms')
+await tab('Chat')
 
 // ---- Review: a teammate connected to a throwaway code folder ----
 const { execFileSync } = await import('node:child_process')
@@ -538,7 +538,7 @@ await shot('crew-picker')
 await page.keyboard.press('Escape')
 await tab('Board')
 await shot('board-empty')
-await tab('Comms')
+await tab('Chat')
 
 // ---- Build mode: leaving with unsaved changes asks; auto-arrange over changes asks ----
 await page.click('.seg button:text-is("Build")')

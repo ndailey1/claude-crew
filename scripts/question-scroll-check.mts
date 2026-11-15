@@ -1,4 +1,4 @@
-// A long request in Comms (here the CEO asking four questions at once) scrolls inside its card:
+// A long request in Chat (here the CEO asking four questions at once) scrolls inside its card:
 // on the map it offers SEE QUESTIONS (opens the card) and SKIP, not YES/NO;
 // its Send answers button is in sight without scrolling (pinned to the card's bottom), the
 // mouse wheel over the card still reaches every question, the chat above keeps some
@@ -125,8 +125,8 @@ for (const [w, h] of [
 // ---- On the map: several questions offer SEE QUESTIONS / SKIP, never YES / NO ----
 await page.setViewportSize({ width: 1440, height: 900 })
 await page
-  .click('.tabs button:text-is("Config")')
-  .catch(() => page.click('button:text-is("Config")'))
+  .click('.tabs button:text-is("Profile")')
+  .catch(() => page.click('button:text-is("Profile")'))
 await page.waitForTimeout(300)
 const menu = (await page.textContent('.cam-screen .gb-menu'))?.trim()
 check(
@@ -137,11 +137,11 @@ check(
 await page.mouse.move(5, 5)
 await page.click('.cam-screen .gb-menu button:text-is("SEE QUESTIONS")')
 await page.waitForTimeout(400)
-const tab = (await page.textContent('button.on:is(:text-is("Comms"), :text-is("Config"))'))?.trim()
+const tab = (await page.textContent('button.on:is(:text-is("Chat"), :text-is("Profile"))'))?.trim()
 const sent = await app.evaluate(() => (globalThis as unknown as { __sent: string[] }).__sent)
 check(
-  'SEE QUESTIONS opens the Comms card without answering',
-  tab === 'Comms' && !sent.length,
+  'SEE QUESTIONS opens the Chat card without answering',
+  tab === 'Chat' && !sent.length,
   `tab ${tab}, sent ${sent.join(',')}`
 )
 

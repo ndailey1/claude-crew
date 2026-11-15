@@ -110,18 +110,18 @@ for (const theme of themes) {
     await page.waitForTimeout(1500)
     const name = (s: string): string => `${shots}/${tag}-${theme}-${size}-${s}.png`
     console.log(theme, size, JSON.stringify(await crispness()))
-    await page.locator('.tabs button', { hasText: 'Comms' }).click()
+    await page.locator('.tabs button', { hasText: 'Chat' }).click()
     await page.screenshot({ path: name('1-map-comms') })
-    // The app opens on the CEO, whose Config has no Access card: show a manager's.
+    // The app opens on the CEO, whose Profile has no Access card: show a manager's.
     await page.locator('.crew-row:not(.sub)', { hasText: 'Engineer' }).first().click()
-    await page.locator('.tabs button', { hasText: 'Config' }).click()
+    await page.locator('.tabs button', { hasText: 'Profile' }).click()
     const head = page
       .locator('.config-card-head, .config-section-head')
       .filter({ hasText: 'Access' })
     await head.click()
     await page.screenshot({ path: name('2-config') })
     await head.click()
-    await page.locator('.tabs button', { hasText: 'Comms' }).click()
+    await page.locator('.tabs button', { hasText: 'Chat' }).click()
     const inbox = page.locator('.inbox-chip')
     if (await inbox.count()) {
       await inbox.click()

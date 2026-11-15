@@ -1,5 +1,5 @@
 // Screenshots of the managers' looks: the map at two window sizes, a zoomed crop of every
-// character, the roster and the Config look picker. Runs against a throwaway userData, with
+// character, the roster and the Profile look picker. Runs against a throwaway userData, with
 // the window moved off-screen so a stray mouse can't change hover states. No agent tasks run:
 // working states are faked through the world's debug hook.
 // Usage: SHOTS=dir USER_DATA=dir TAG=after npx tsx scripts/looks-shots.mts (after a build)
@@ -241,11 +241,11 @@ await sheet('characters-2560', 'view')
 await emulate(1440, 900)
 await page.waitForTimeout(1000)
 
-// Comms header and the Config look picker for one of the hires.
+// Chat header and the Profile look picker for one of the hires.
 await page.click('.crew-row:has-text("QA")')
 await page.waitForTimeout(500)
 await capture('comms', await box('.comms-agent'))
-await page.click('.tabs button:has-text("Config")')
+await page.click('.tabs button:has-text("Profile")')
 await page.click('[data-section="Identity & look"] .config-card-head')
 await page.waitForTimeout(300)
 await capture('config', await box('[data-section="Identity & look"]'))

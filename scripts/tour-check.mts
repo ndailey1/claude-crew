@@ -276,7 +276,7 @@ async function basics(): Promise<void> {
   await shoot('comms')
   await page.keyboard.press('z')
   await read('ceo-comms')
-  check('CEO step shows the CEO in Comms', (await page.textContent('.comms-name')) === 'CEO')
+  check('CEO step shows the CEO in Chat', (await page.textContent('.comms-name')) === 'CEO')
   await shoot('ceo-comms')
   await page.keyboard.press('z')
   await beat('effort')
@@ -333,7 +333,7 @@ async function live(): Promise<void> {
   await page.keyboard.press('z')
 
   await read('demo-send')
-  check('Request step shows the CEO in Comms', (await page.textContent('.comms-name')) === 'CEO')
+  check('Request step shows the CEO in Chat', (await page.textContent('.comms-name')) === 'CEO')
   const draft = await page.inputValue('.composer textarea')
   check(
     'Request to the CEO is pre-filled from the answers',
@@ -383,7 +383,7 @@ async function live(): Promise<void> {
   })
   check('Allow is on screen without scrolling', allowShown)
   await page.click('.approval button.primary')
-  check('Approved from the Comms panel', true)
+  check('Approved from the Chat panel', true)
 
   // Usually a few seconds; screenshot it if it's still there.
   const after = await Promise.race([

@@ -16,7 +16,7 @@ interface Props {
   palette?: Palette
 }
 
-// A teammate's plan, waiting for the Owner. The card in Comms says so and opens the whole plan
+// A teammate's plan, waiting for the Owner. The card in Chat says so and opens the whole plan
 // in a dialog (a plan is a page of text; the card has a few lines of room): approve it (the
 // work starts), ask for changes (it comes back revised) or turn it down. Nothing changes
 // before that.

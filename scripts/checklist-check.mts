@@ -1,5 +1,5 @@
 // The checklist. Without any Claude calls (steps are faked in the dashboard): a Steps box is
-// pinned in Comms with what is done, what is being done and how far along it is; the crew list
+// pinned in Chat with what is done, what is being done and how far along it is; the crew list
 // shows the same count; it goes once everything is done and the teammate has stopped.
 // With LIVE=1 (one small task on your Claude plan, in a scratch folder): a manager given a
 // three-step job keeps the checklist itself, through to every step done.

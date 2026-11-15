@@ -44,7 +44,7 @@ function Section({
 }
 
 // The app's own settings in one place. Everything here applies at once; each teammate's
-// settings are in the Config tab.
+// settings are in the Profile tab.
 export function SettingsDialog({
   theme,
   onTheme,
@@ -179,7 +179,7 @@ export function SettingsDialog({
         <Section title="Chat">
           <label
             className="settings-check"
-            title="Also show the technical side, everywhere in the app: each step's tool and input, board bookkeeping, tokens and turns, folders, branches and the commands behind Check changes, and the Advanced card in Config"
+            title="Also show the technical side, everywhere in the app: each step's tool and input, board bookkeeping, tokens and turns, folders, branches and the commands behind Check changes, and the Advanced card in Profile"
           >
             <input
               type="checkbox"
@@ -208,7 +208,7 @@ export function SettingsDialog({
       </div>
       <footer className="panel-foot">
         <span className="hint">
-          Changes apply at once. Each teammate&apos;s settings are in Config.
+          Changes apply at once. Each teammate&apos;s settings are in Profile.
         </span>
         <button onClick={onClose}>Close</button>
       </footer>

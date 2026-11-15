@@ -38,7 +38,7 @@ await page
   .waitFor({ timeout: 90_000 })
 await page.waitForTimeout(1500)
 await shot('2-comms-follow')
-await page.click('.tabs button:has-text("Config")')
+await page.click('.tabs button:has-text("Profile")')
 await page.click('.config-card-head:has-text("Staff")')
 await shot('3-config')
 await page.click('.tabs button:has-text("Briefing")')

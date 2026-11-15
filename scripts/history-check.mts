@@ -76,13 +76,13 @@ const comms = (page: Page, text: string): Promise<boolean> =>
   page.locator('.comms-panel .feed').getByText(text).first().isVisible()
 
 let { app, page } = await launch()
-check('the seeded conversation shows in Comms', await comms(page, 'Build the login page'))
+check('the seeded conversation shows in Chat', await comms(page, 'Build the login page'))
 
-// Start fresh: Comms empties, the conversation is in History.
+// Start fresh: Chat empties, the conversation is in History.
 await page.click('.comms-more')
 await page.click('.comms-menu button:has-text("Start fresh")')
 await page.waitForSelector('.comms-panel .feed.empty')
-check('start fresh: Comms is empty', (await engineer(page)).log.length === 0)
+check('start fresh: Chat is empty', (await engineer(page)).log.length === 0)
 check('start fresh: a new session', (await engineer(page)).agent.sessionId === null)
 await page.click('.comms-more')
 await page.click('.comms-menu button:has-text("History")')
@@ -113,7 +113,7 @@ check(
 )
 await page.click('.modal.history button:has-text("Resume this conversation")')
 await page.waitForSelector('.modal.history', { state: 'detached' })
-check('resume: back in Comms', await comms(page, 'Build the login page'))
+check('resume: back in Chat', await comms(page, 'Build the login page'))
 const resumed = await engineer(page)
 check('resume: the session id is back', resumed.agent.sessionId === 'sess-first', resumed.agent)
 check('resume: the log is back', resumed.log.length === 3)

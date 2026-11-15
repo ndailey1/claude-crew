@@ -3,8 +3,8 @@
 // clicks, opens or changes anything. "roster row" also needs a teammate's name.
 
 export const POINT_TARGETS = {
-  'comms tab': '.panel-head .tabs button:nth-child(1)',
-  'config tab': '.panel-head .tabs button:nth-child(2)',
+  'chat tab': '.panel-head .tabs button:nth-child(1)',
+  'profile tab': '.panel-head .tabs button:nth-child(2)',
   'briefing tab': '.panel-head .tabs button:nth-child(3)',
   'board tab': '.panel-head .tabs button:nth-child(4)',
   'approvals chip': '.inbox-chip',
@@ -41,7 +41,7 @@ export const POINT_MS = 4000
 // Guide has no limits either (see EMPTY_CAPS).
 export const GUIDE_CAPS = { taskTurns: null, taskUsd: null, dayUsd: null }
 
-// Shown as clickable chips in Guide's Comms.
+// Shown as clickable chips in Guide's Chat.
 export const GUIDE_STARTERS = [
   'What does Approve mean?',
   'How do I give the CEO a job?',

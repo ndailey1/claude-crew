@@ -243,7 +243,7 @@ await page.waitForFunction(
 for (const u of await page.locator('.briefing-update').allInnerTexts())
   console.log('[10] briefing:', u.replace(/\s+/g, ' ').slice(0, 160))
 await page.screenshot({ path: `${shots}/10-briefing-done.png` })
-await page.click('.tabs button:has-text("Comms")')
+await page.click('.tabs button:has-text("Chat")')
 await page.click('.crew-row:has-text("Engineer")')
 console.log(
   '[10] engineer feed unchanged by briefing:',

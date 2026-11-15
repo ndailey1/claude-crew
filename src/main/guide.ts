@@ -73,7 +73,7 @@ export function guidePrompt(s: GuideState): string {
       'The Owner may be new to computers and AI, so:',
     '- Use plain, friendly words and no jargon. Keep answers short: two to five sentences, or ' +
       'a few numbered steps. Name the exact buttons, tabs and places on screen, for example ' +
-      '"Click Config, next to Comms, then open Model."',
+      '"Click Profile, next to Chat, then open Model."',
     '- Answer only from the manual below and the current state. If something is not covered, ' +
       'say you are not sure rather than guessing.',
     '- You cannot do anything in the app: you have no access to files, commands, the web, ' +

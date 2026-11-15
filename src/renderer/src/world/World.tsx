@@ -73,7 +73,7 @@ function askLine(name: string, tool: string, ask: string): string {
   return tool === 'AskUserQuestion'
     ? `${name} has a question for you: ${firstLine(ask.replace(/^ask you a question:?\s*/, ''), 100)}`
     : tool === 'ExitPlanMode'
-      ? `${name} has a plan for you! Read it in Comms.`
+      ? `${name} has a plan for you! Read it in Chat.`
       : `${name} wants to ${firstLine(ask, 80)}! Allow it?`
 }
 
@@ -157,7 +157,7 @@ function ChoiceMenu({ options, onPick, onCancel }: ChoiceProps): React.JSX.Eleme
       // Only keys meant for the map: focus on the page itself or inside the map's screen, and
       // nothing open over the app (see mapHasKeys). An arrow reaches the menu from anywhere and
       // brings the keys with it (see arrowReachesMap); any other key on a focused button or
-      // field elsewhere stays there, so Enter on "Deny" in Comms never answers here.
+      // field elsewhere stays there, so Enter on "Deny" in Chat never answers here.
       if (typingIn(e.target)) return
       if (!mapHasKeys() && !arrowReachesMap(e)) return
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
@@ -622,7 +622,7 @@ export function World({
             }))
           })
         )
-      return say(`${name}: I have a question for you. Could you answer it in Comms?`, close)
+      return say(`${name}: I have a question for you. Could you answer it in Chat?`, close)
     }
     if (request && request.agentId === agent.id) {
       const ask = `${name}: May I ${firstLine(describe(request.toolName, request.input, agent.workdir).ask, 120)}?`
@@ -810,7 +810,7 @@ export function World({
       case 'racks':
       case 'bookshelf':
         return owner
-          ? { label: `Open ${owner.name}'s Config`, run: () => onOpen('config', owner.id) }
+          ? { label: `Open ${owner.name}'s Profile`, run: () => onOpen('config', owner.id) }
           : null
       default:
         return null
@@ -964,14 +964,14 @@ export function World({
     mapMenus && !approvalId && invite && agents.some((a) => a.id === invite.agent.id)
       ? invite
       : null
-  // A single pick-one question is answered from the map's menu; anything richer, in Comms.
+  // A single pick-one question is answered from the map's menu; anything richer, in Chat.
   const asked = askingRequest?.toolName === 'AskUserQuestion' ? questionsOf(askingRequest) : []
   const mapQuestion =
     asked.length === 1 && !asked[0].multiSelect && asked[0].options.length <= 4 ? asked[0] : null
-  // A plan is read in Comms, not answered YES or NO from the map.
+  // A plan is read in Chat, not answered YES or NO from the map.
   const planAsked = askingRequest?.toolName === 'ExitPlanMode'
   const seeInComms = (): void =>
-    // A helper's request waits in its manager's Comms.
+    // A helper's request waits in its manager's Chat.
     onSelect(
       agents.find((a) => a.id === askingRequest!.agentId)?.parentId ?? askingRequest!.agentId,
       undefined,
@@ -1031,13 +1031,13 @@ export function World({
             />
             {approvalMenu && !mapQuestion && asked.length > 0 && (
               // Several questions (or several picks) don't fit a map menu: open the card in
-              // Comms, or skip like the card's own Skip button.
+              // Chat, or skip like the card's own Skip button.
               <ChoiceMenu
                 key={approvalMenu}
                 options={['SEE QUESTIONS', 'SKIP']}
                 onPick={(i) =>
                   i === 0
-                    ? // A helper's question waits in its manager's Comms.
+                    ? // A helper's question waits in its manager's Chat.
                       onSelect(
                         agents.find((a) => a.id === askingRequest!.agentId)?.parentId ??
                           askingRequest!.agentId,

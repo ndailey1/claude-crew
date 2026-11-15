@@ -26,7 +26,7 @@ interface Props {
   activity: string
   crewSize: number
   onClose: () => void
-  // The CEO has the draft: Comms should show the CEO.
+  // The CEO has the draft: Chat should show the CEO.
   onHandedOver: () => void
 }
 

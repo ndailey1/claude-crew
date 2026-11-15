@@ -1,4 +1,4 @@
-// Connectors & skills in Config: the card lists what this computer's Claude setup gives a
+// Connectors & skills in Profile: the card lists what this computer's Claude setup gives a
 // teammate (asked of Claude without sending it anything), unticking one saves it as switched
 // off for that teammate only, and it is kept in the crew's roster file. What is listed depends
 // on the computer, so the checks adapt to it.
@@ -65,9 +65,9 @@ check(
   (await page.evaluate(() => window.api.capabilities('ceo'))).skills.length === 0
 )
 
-// The card in the Engineer's Config.
+// The card in the Engineer's Profile.
 await page.locator('.crew-row:not(.sub)', { hasText: 'Engineer' }).first().click()
-await page.locator('.tabs button', { hasText: 'Config' }).click()
+await page.locator('.tabs button', { hasText: 'Profile' }).click()
 const card = page.locator('.config-card[data-section="Connectors & skills"]')
 await card.locator('.config-card-head').click()
 await card.locator('.caps-list').first().waitFor({ timeout: 30_000 })

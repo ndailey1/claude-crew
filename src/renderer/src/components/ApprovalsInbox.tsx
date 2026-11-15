@@ -60,7 +60,7 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
       )}
     >
       {(close) => {
-        // Answer, Read the plan and a name lead to that teammate's Comms: the list steps aside.
+        // Answer, Read the plan and a name lead to that teammate's Chat: the list steps aside.
         const go = (id: string): void => {
           close()
           onOpen(id)

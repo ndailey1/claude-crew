@@ -286,7 +286,7 @@ if (from !== 'remove') {
     await page.evaluate((id) => window.api.crews.switch(id), firstCrew)
     await page.waitForSelector('.crew-row[data-agent="designer"]', { timeout: 120_000 })
     await page.waitForTimeout(1200)
-    await page.click('.tabs button:has-text("Comms")')
+    await page.click('.tabs button:has-text("Chat")')
     await beat('switched-back')
   }
 } // from !== 'remove'

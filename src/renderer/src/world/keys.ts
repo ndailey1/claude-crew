@@ -7,7 +7,7 @@ export const overlayOpen = (): boolean =>
 // The map's menus (YES/NO, PLAY/LATER, talking to someone), the walk keys, P and a game's
 // controls only answer keys meant for the map: the focus has to be on the page itself (the
 // body) or inside the map's screen, and nothing may be open over the app. A focused button or
-// field elsewhere keeps its own keys, so Enter on "Deny" in Comms or Escape in a popover
+// field elsewhere keeps its own keys, so Enter on "Deny" in Chat or Escape in a popover
 // never also says YES or NO on the map.
 export function mapHasKeys(): boolean {
   const el = document.activeElement
