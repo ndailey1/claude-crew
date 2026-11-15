@@ -17,7 +17,6 @@ import {
 import {
   Board,
   delegationBrief,
-  delegationLimitMessage,
   FAILURE_RULE,
   writeJson,
   type BoardAgent
@@ -199,11 +198,6 @@ const DAILY_BRIEFING_HOUR = 8
 
 // Hand-offs can bounce between agents (A→B→A…); a chain stops after this many.
 export const MAX_HANDOFF_DEPTH = 3
-// The CEO may hand out this many tasks for one request of the Owner's (follow-ups included),
-// so a report that leads to another delegation can't go round for ever. Every attempt counts,
-// failed ones too (a failed task may be sent again, but not endlessly). A new message from the
-// Owner starts a new request and a fresh count.
-export const MAX_DELEGATIONS = 20
 const MAX_HANDOFF_EVENTS = 30
 const MAX_AWAY_ITEMS = 200
 // How long a summary waits for a busy CEO before giving up.
@@ -1466,8 +1460,8 @@ export class Crew {
   }
 
   // delegate: the CEO hands a task to a manager on the Owner's behalf. Loops are kept out:
-  // only the CEO has the tool, it can't delegate to itself, and each request of the Owner's
-  // allows MAX_DELEGATIONS in all.
+  // only the CEO has the tool and it can't delegate to itself. There is no limit on how many
+  // tasks a request may hand out: the Owner's stop button and plan usage limit end the work.
   private delegate(from: BoardAgent, manager: string, task: string, context: string): string {
     if (!from.ceo) return 'Only the CEO delegates; do the work yourself or message_agent them.'
     if (!task) return 'Not delegated: the task was empty.'
@@ -1498,14 +1492,12 @@ export class Crew {
       if (this.ownerRequests.size > 50)
         this.ownerRequests.delete(this.ownerRequests.keys().next().value!)
     }
-    const done = this.board.delegated(request)
     if (this.board.hasDelegation(request, target.id, task))
       return (
         `Not delegated again: ${target.name} already has that exact task from you for this ` +
         'request, and it is queued, running or finished (a failed or stopped one can be sent ' +
         'again). Check read_board or their report, tell the Owner and end your turn.'
       )
-    if (done.length >= MAX_DELEGATIONS) return delegationLimitMessage(MAX_DELEGATIONS)
     // What else is under way for this request, for the manager's brief (before this one is added).
     const others = this.board.active(request).map((d) => {
       const id = d.split('\n')[0]

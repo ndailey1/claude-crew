@@ -1,11 +1,11 @@
 // The CEO's delegation list per request (Board.recordDelegation / failDelegation), without the
 // app: a delegated task that failed, was stopped or never ran is marked failed, so the same task
-// can be sent again, but every attempt still counts towards the request's allowance.
+// can be sent again; every attempt stays on the list.
 // Usage: npx tsx scripts/delegation-ledger-check.mts
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Board, delegationLimitMessage, FAILURE_RULE } from '../src/main/board'
+import { Board, FAILURE_RULE } from '../src/main/board'
 
 let failed = 0
 const check = (label: string, got: unknown, want: unknown): void => {
@@ -38,36 +38,11 @@ check('the resend is a duplicate', board.hasDelegation('r1', 'ada', 'build it'),
 board.failDelegation('r1', again)
 check('failing the resend marks that one', board.active('r1'), ['bob\nreview it'])
 
-// The F2 loop: a task that always fails, sent again every time, ends at the cap.
-const CAP = Number(/MAX_DELEGATIONS = (\d+)/.exec(readFileSync('src/main/crew.ts', 'utf8'))?.[1])
-let sent = 0
-for (let i = 0; i < 100; i++) {
-  if (board.hasDelegation('loop', 'ada', 'always fails')) break
-  if (board.delegated('loop').length >= CAP) break
-  board.failDelegation('loop', board.recordDelegation('loop', 'ada', 'always fails'))
-  sent++
-}
-check('an always-failing task stops at the limit', sent, CAP)
-
-const msg = delegationLimitMessage(CAP)
-check('the limit message names the limit', msg.includes(`limit of ${CAP} is reached`), true)
-check(
-  'the limit message tells the CEO to report what is left',
-  /what is done and what is\s+left/.test(msg),
-  true
-)
-check(
-  'the limit message says a new message lets it carry on',
-  msg.includes('any new message'),
-  true
-)
-check(
-  'crew.ts sends that message at the limit',
-  />= MAX_DELEGATIONS\) return delegationLimitMessage\(MAX_DELEGATIONS\)/.test(
-    readFileSync('src/main/crew.ts', 'utf8')
-  ),
-  true
-)
+// No limit: a long run of delegations for one request is all recorded and never refused.
+for (let i = 0; i < 60; i++) board.recordDelegation('long', 'ada', `step ${i}`)
+check('more than 20 delegations are recorded', board.delegated('long').length, 60)
+const src = readFileSync('src/main/crew.ts', 'utf8')
+check('crew.ts has no delegation cap', /MAX_DELEGATIONS|delegationLimitMessage/.test(src), false)
 
 // F11: after failures the CEO reports to the Owner instead of doing the manager's job.
 const crewSrc = readFileSync('src/main/crew.ts', 'utf8')

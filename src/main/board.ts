@@ -134,8 +134,8 @@ interface StoredBoard extends BoardState {
 }
 // Put before a delegation that failed, so it no longer matches its manager's id.
 const FAILED_MARK = 'failed:'
-// Put before a delegation whose manager reported it finished; it still counts and still blocks
-// the same task being sent twice.
+// Put before a delegation whose manager reported it finished; it stays on the list and still
+// blocks the same task being sent twice.
 const DONE_MARK = 'done:'
 const unmarked = (d: string): string =>
   d.startsWith(FAILED_MARK)
@@ -143,14 +143,6 @@ const unmarked = (d: string): string =>
     : d.startsWith(DONE_MARK)
       ? d.slice(DONE_MARK.length)
       : d
-// What the CEO is told when a request has used up its delegations.
-export function delegationLimitMessage(limit: number): string {
-  return (
-    `Not delegated: you have already handed out ${limit} tasks for this request of the Owner's. ` +
-    `Tell the Owner plainly that the limit of ${limit} is reached, what is done and what is ` +
-    'left, and that any new message from them lets you carry on.'
-  )
-}
 // What a manager is handed for a delegated task: the CEO's task and context, plus what the CEO
 // can forget to say: the Owner's own words and what the others are doing for the same request.
 export function delegationBrief(
@@ -305,14 +297,13 @@ export class Board {
     return entry
   }
 
-  // A delegated task that failed, was stopped or never ran stays on the list, so it still counts
-  // towards the request's allowance, but marked: the CEO may send the same task again, and
-  // active() leaves it out.
+  // A delegated task that failed, was stopped or never ran stays on the list, but marked: the
+  // CEO may send the same task again, and active() leaves it out.
   failDelegation(request: string | undefined, entry: string | undefined): void {
     this.markDelegation(request, entry, FAILED_MARK)
   }
 
-  // The manager reported the task finished: it stays counted, and shows as done on the Board.
+  // The manager reported the task finished: it stays on the list, and shows as done on the Board.
   completeDelegation(request: string | undefined, entry: string | undefined): void {
     this.markDelegation(request, entry, DONE_MARK)
   }
