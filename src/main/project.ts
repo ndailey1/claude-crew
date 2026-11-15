@@ -381,14 +381,22 @@ export function writeMaterial(
 }
 
 // With git the working files are committed, so every manager's own working copy starts with them.
-export async function commitWorkFiles(dir: string, files: MaterialFile[]): Promise<void> {
+// Not fatal when it fails (the files are in the folder, just not committed): returns the reason
+// in plain words so the Owner and the CEO can be told, or null when all went well.
+export async function commitWorkFiles(dir: string, files: MaterialFile[]): Promise<string | null> {
   const names = files.filter((f) => f.work).map((f) => f.name)
-  if (!names.length) return
+  if (!names.length) return null
   try {
     await git(dir, 'add', '--', ...names)
     await git(dir, 'commit', '-m', 'Add the files from your Claude chat')
-  } catch {
-    // Not fatal: the files are in the folder, just not committed yet.
+    return null
+  } catch (err) {
+    const e = err as { stderr?: string; message?: string }
+    const why = String(e?.stderr || e?.message || 'git gave no reason')
+      .trim()
+      .split('\n')[0]
+      .slice(0, 200)
+    return `git could not save them (${why})`
   }
 }
 
@@ -436,7 +444,9 @@ export function storedProject(raw: unknown): ProjectState | null {
       material: {
         files: Number(p.material.files) || 0,
         skipped: Number(p.material.skipped) || 0,
-        ...(Number(p.material.work) > 0 && { work: Number(p.material.work) })
+        ...(Number(p.material.work) > 0 && { work: Number(p.material.work) }),
+        ...(typeof p.material.uncommitted === 'string' &&
+          p.material.uncommitted && { uncommitted: p.material.uncommitted.slice(0, 300) })
       }
     }),
     ...(typeof p.background === 'string' && p.background && { background: p.background })
@@ -496,7 +506,8 @@ const DESCRIBE =
 
 // The first thing the CEO does when the Owner brought in their Claude work: read it, save a short
 // Background, and let it answer questions before they are asked.
-function backgroundStep(material: MaterialFile[], skipped: number): string {
+function backgroundStep(material: MaterialFile[], p: ProjectState): string {
+  const skipped = p.material?.skipped ?? 0
   const notes = material.filter((f) => !f.work)
   const work = material.filter((f) => f.work).map((f) => f.name)
   const docs = notes.map((f) => `<file name="${f.name}">\n${f.text}\n</file>`).join('\n')
@@ -514,14 +525,24 @@ function backgroundStep(material: MaterialFile[], skipped: number): string {
           'steps and open questions are where this project starts, and the other files are ' +
           'what that chat made.'
         : '') +
-      (work.length
-        ? ` The code, text and data files that chat made (${work.length}) are already in the ` +
-          "project folder and committed, so every manager's working copy has them: " +
+      (work.length && p.material?.uncommitted
+        ? ` The code, text and data files that chat made (${work.length}) are in the project ` +
+          `folder but could NOT be committed: ${p.material.uncommitted}. Managers' working ` +
+          'copies will not have them until someone commits them in the project folder. Say so ' +
+          'plainly to the Owner in your first message, and plan for one manager to commit them ' +
+          'first. The files: ' +
           work.slice(0, 60).join(', ') +
           (work.length > 60 ? `, and ${work.length - 60} more` : '') +
           '. They are not shown below. The team builds on them: plan around what exists, ' +
           "don't have anyone recreate them, and say in your plan which manager owns which."
-        : '') +
+        : work.length
+          ? ` The code, text and data files that chat made (${work.length}) are already in the ` +
+            "project folder and committed, so every manager's working copy has them: " +
+            work.slice(0, 60).join(', ') +
+            (work.length > 60 ? `, and ${work.length - 60} more` : '') +
+            '. They are not shown below. The team builds on them: plan around what exists, ' +
+            "don't have anyone recreate them, and say in your plan which manager owns which."
+          : '') +
       (skipped ? ` ${skipped} more file(s) were too long or too many to bring in.` : ''),
     'Then treat what the material answers as answered. In the planning session skip those ' +
       'questions. Your first message to the Owner must open with "Here is what I understood:" ' +
@@ -550,7 +571,7 @@ export function planningPrompt(
       `"${p.idea}". Its folder is ready and empty apart from a README. Nobody is on the team yet.`
   return [
     intro,
-    ...(material?.length ? [backgroundStep(material, p.material?.skipped ?? 0)] : []),
+    ...(material?.length ? [backgroundStep(material, p)] : []),
     'Set up the crew with them before any work starts.',
     path === 'session'
       ? SESSION

@@ -318,8 +318,9 @@ export interface ProjectState {
   imported?: boolean
   // New project: notes the Owner brought in from their Claude work (see readMaterial and
   // writeMaterial in main/project.ts), and the CEO's short summary of them, which opens the
-  // project notes (CLAUDE.md). `work` counts the code, text and data files copied into the project.
-  material?: { files: number; skipped: number; work?: number }
+  // project notes (CLAUDE.md). `work` counts the code, text and data files copied into the project;
+  // `uncommitted` is why git could not commit them (they are in the folder, not in the branches).
+  material?: { files: number; skipped: number; work?: number; uncommitted?: string }
   background?: string
 }
 

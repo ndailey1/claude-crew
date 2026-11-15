@@ -674,6 +674,48 @@ check(
   storedProject({ ...proj, material: { files: 2, skipped: 0, work: 7 } })?.material?.work === 7
 )
 
+// A commit that fails is reported, not swallowed: commitWorkFiles gives the reason in plain words
+// and the CEO's prompt says the files are not committed instead of claiming they are.
+if (codeProj.git) {
+  const fine = await makeProjectFolder('Fine', 'idea', parent)
+  const fw = writeMaterial(fine.dir, [{ name: 'app.js', text: '1', work: true }], true)
+  check('a successful commit reports nothing wrong', (await commitWorkFiles(fine.dir, fw)) === null)
+}
+if (codeProj.git) {
+  const hooked = await makeProjectFolder('Hooked', 'idea', parent)
+  const hook = join(hooked.dir, '.git', 'hooks', 'pre-commit')
+  writeFileSync(hook, '#!/bin/sh\necho "hook says no" >&2\nexit 1\n', { mode: 0o755 })
+  const hw = writeMaterial(hooked.dir, [{ name: 'app.js', text: '1', work: true }], true)
+  const why = await commitWorkFiles(hooked.dir, hw)
+  check(
+    'a failed commit returns why, in plain words',
+    typeof why === 'string' && /^git could not save them \(.*hook says no/.test(why),
+    String(why)
+  )
+  const failedBg = planningPrompt(
+    { ...proj, material: { files: 0, skipped: 0, work: 1, uncommitted: why ?? '' } },
+    'session',
+    undefined,
+    hw
+  )
+  check(
+    'the CEO is told the files are NOT committed, with the reason, and to tell the Owner',
+    /could NOT be committed: git could not save them/.test(failedBg) &&
+      !/already in the project folder and committed/.test(failedBg) &&
+      /Say so plainly to the Owner/.test(failedBg)
+  )
+  check(
+    'the saved project keeps the reason',
+    storedProject({ ...proj, material: { files: 0, skipped: 0, work: 1, uncommitted: 'x' } })
+      ?.material?.uncommitted === 'x'
+  )
+}
+const crewSrc = readFileSync('src/main/crew.ts', 'utf8')
+check(
+  'New project tells the Owner in the CEO chat when the commit failed',
+  /if \(uncommitted\)[^]*\.notice\(/.test(crewSrc)
+)
+
 // The CEO reads HANDOFF.md first, and is told what it is.
 const handoffProj: ProjectState = { ...proj, material: { files: both.files.length, skipped: 0 } }
 const hp = planningPrompt(handoffProj, 'session', undefined, both.files)

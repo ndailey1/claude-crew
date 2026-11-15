@@ -1653,16 +1653,18 @@ export class Crew {
       rmSync(dir, { recursive: true, force: true })
       throw err
     }
-    if (git) await commitWorkFiles(dir, written)
+    const uncommitted = git ? await commitWorkFiles(dir, written) : null
     const work = written.filter((f) => f.work).length
     const brought = written.length
       ? {
           files: written.length - work,
           skipped: material.skipped + (material.files.length - written.length),
-          ...(work > 0 && { work })
+          ...(work > 0 && { work }),
+          ...(uncommitted && { uncommitted })
         }
       : undefined
-    this.host.create(name, [this.ceoAgent(), this.guideAgent()]).beginProject(
+    const crew = this.host.create(name, [this.ceoAgent(), this.guideAgent()])
+    crew.beginProject(
       {
         name,
         dir,
@@ -1676,6 +1678,13 @@ export class Crew {
       undefined,
       written
     )
+    if (uncommitted)
+      crew
+        .session(CEO_ID)
+        .notice(
+          `The ${work} file(s) from your Claude chat are in the project folder, but ${uncommitted}, ` +
+            "so the team's working copies won't have them yet."
+        )
   }
 
   // Import: the folder analysis's proposal goes to the CEO as a draft, who sets the crew up with
