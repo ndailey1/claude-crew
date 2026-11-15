@@ -26,7 +26,7 @@ const open = (): Board =>
   )
 const board = open()
 const R = 'r1'
-const held = (entry: string, manager: string, after: string[], prompt = 'review it') =>
+const held = (entry: string, manager: string, after: string[], prompt = 'review it'): void =>
   board.hold({ id: entry, request: R, entry, managerId: manager, prompt, from: 'CEO', after })
 
 // Investigator's pre-check, then Reviewer's review that waits for it.
