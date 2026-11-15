@@ -11,7 +11,7 @@ export interface TourControl {
 }
 
 // Starts the tour by itself the first time the app opens on a fresh crew (nobody has done any
-// work yet); after that it only runs from Settings, or picks up a tour a quit cut short.
+// work yet); after that it only runs from the ? Help menu, or picks up a tour a quit cut short.
 export function useTour(loaded: boolean, fresh: boolean): TourControl {
   const [saved, setSaved] = useState<TourState | null>(null)
   const [running, setRunning] = useState<{ resume: boolean } | null>(null)

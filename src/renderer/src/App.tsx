@@ -406,7 +406,7 @@ function App(): React.JSX.Element {
 
   useEffect(() => window.api.onFocusAgent((id) => focus(id, id, 'comms')), [focus])
 
-  // Help: the ? button, or the ? key whenever nothing is being typed, opens Guide's chat.
+  // Help: the ? key whenever nothing is being typed, or Ask Guide in the ? menu, opens Guide's chat.
   const openGuide = useCallback(() => focus(GUIDE_ID, undefined, 'comms'), [focus])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -696,70 +696,116 @@ function App(): React.JSX.Element {
               </button>
             )}
           >
+            <>
+              <div className="popover-head">Theme</div>
+              <div className="theme-list" role="radiogroup" aria-label="Theme">
+                {THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    role="radio"
+                    aria-checked={theme === t.id}
+                    className={`theme-option ${theme === t.id ? 'on' : ''}`}
+                    onClick={() => setTheme(t.id)}
+                  >
+                    <span className="theme-dot" style={{ background: t.swatch }} />
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="popover-head">Sound</div>
+              <label
+                className="sound-toggle"
+                title="Little Game Boy-style beeps and jingles when something happens"
+              >
+                <input
+                  type="checkbox"
+                  checked={sound}
+                  onChange={(e) => toggleSound(e.target.checked)}
+                />
+                Sound effects
+              </label>
+              <div className="popover-head">Map</div>
+              <label
+                className="sound-toggle map-toggle"
+                title="Clouds gather on the map as your Claude plan's allowance runs low, and it rains when it is used up"
+              >
+                <input
+                  type="checkbox"
+                  checked={ambience}
+                  onChange={(e) => {
+                    setAmbience(e.target.checked)
+                    try {
+                      localStorage.setItem(AMBIENCE_KEY, e.target.checked ? 'on' : 'off')
+                    } catch {
+                      // storage unavailable: the choice lasts for this session
+                    }
+                  }}
+                />
+                Weather on the map
+              </label>
+              <SavedPrompts />
+            </>
+          </Popover>
+          <Popover
+            label="Help"
+            className="help-pop"
+            trigger={(open, toggle) => (
+              <button
+                className={`icon-button help-button ${open || selectedId === GUIDE_ID ? 'on' : ''}`}
+                onClick={toggle}
+                aria-label="Help"
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                title="Help: ask Guide, take the tour, keyboard shortcuts"
+              >
+                ?
+              </button>
+            )}
+          >
             {(close) => (
               <>
-                <div className="popover-head">Theme</div>
-                <div className="theme-list" role="radiogroup" aria-label="Theme">
-                  {THEMES.map((t) => (
-                    <button
-                      key={t.id}
-                      role="radio"
-                      aria-checked={theme === t.id}
-                      className={`theme-option ${theme === t.id ? 'on' : ''}`}
-                      onClick={() => setTheme(t.id)}
-                    >
-                      <span className="theme-dot" style={{ background: t.swatch }} />
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="popover-head">Sound</div>
-                <label
-                  className="sound-toggle"
-                  title="Little Game Boy-style beeps and jingles when something happens"
-                >
-                  <input
-                    type="checkbox"
-                    checked={sound}
-                    onChange={(e) => toggleSound(e.target.checked)}
-                  />
-                  Sound effects
-                </label>
-                <div className="popover-head">Map</div>
-                <label
-                  className="sound-toggle map-toggle"
-                  title="Clouds gather on the map as your Claude plan's allowance runs low, and it rains when it is used up"
-                >
-                  <input
-                    type="checkbox"
-                    checked={ambience}
-                    onChange={(e) => {
-                      setAmbience(e.target.checked)
-                      try {
-                        localStorage.setItem(AMBIENCE_KEY, e.target.checked ? 'on' : 'off')
-                      } catch {
-                        // storage unavailable: the choice lasts for this session
-                      }
+                <div className="popover-head">Help</div>
+                <div className="tour-entries">
+                  <button
+                    onClick={() => {
+                      close()
+                      openGuide()
                     }}
-                  />
-                  Weather on the map
-                </label>
-                <SavedPrompts />
+                    title="Guide answers questions about how the app works"
+                  >
+                    Ask Guide
+                  </button>
+                </div>
                 <TourMenu
                   tour={{ ...tour, start: (resume) => leaveBuild() && tour.start(resume) }}
                   close={close}
                 />
+                <div className="popover-head">Keyboard shortcuts</div>
+                <dl className="shortcut-list">
+                  <dt>{MOD}K</dt>
+                  <dd>
+                    <button
+                      className="link"
+                      onClick={() => {
+                        close()
+                        setCommanding(true)
+                      }}
+                    >
+                      Find a teammate, a screen or an action
+                    </button>
+                  </dd>
+                  <dt>{MOD}1-9</dt>
+                  <dd>Jump to a teammate</dd>
+                  <dt>?</dt>
+                  <dd>Ask Guide</dd>
+                  <dt>P</dt>
+                  <dd>Walk the office</dd>
+                  <dt>{MAC ? 'Option' : 'Alt'}+Y / N</dt>
+                  <dd>Allow or deny the oldest request</dd>
+                </dl>
               </>
             )}
           </Popover>
-          <button
-            className={`icon-button help-button ${selectedId === GUIDE_ID ? 'on' : ''}`}
-            onClick={openGuide}
-            aria-label="Help: ask Guide"
-            title="Help: ask Guide how anything works (?)"
-          >
-            ?
-          </button>
         </div>
       </header>
       <SignInBanner crew={crew} />

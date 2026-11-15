@@ -2492,6 +2492,24 @@ textarea:focus {
 .settings-pop {
   width: 220px;
 }
+.help-pop {
+  width: 260px;
+}
+.shortcut-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.shortcut-list dt {
+  font-family: var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.shortcut-list dd {
+  margin: 0;
+}
 .icon-button {
   display: grid;
   place-items: center;

@@ -740,15 +740,15 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'All done',
     say: (c) =>
-      "That's the tour! You can take it again any time from Settings, up here.\n" +
+      "That's the tour! You can take it again any time from the ? menu, up here.\n" +
       'Things to try next: ' +
       (c.demoAgent
         ? `ask me for a hobbies section on your website, `
         : 'ask me for something small, ') +
       'start a Briefing, or press P to walk the office.\n' +
-      'Lost? Ask Guide, our helper at the front desk: click the ? at the top right and ask ' +
-      'how anything works.',
-    target: () => ['button[aria-label="Settings"]'],
+      'Lost? Ask Guide, our helper at the front desk: click the ? at the top right, then ' +
+      'Ask Guide, and ask how anything works.',
+    target: () => ['.help-button'],
     camera: () => ({ room: 'ceo' }),
     enter: (_, host) => showCeo(host),
     choices: (c) =>

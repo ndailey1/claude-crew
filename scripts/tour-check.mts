@@ -5,7 +5,7 @@
 //              website, the CEO's report, Review & land commit.
 //   MODE=fail  signs Claude out (empty CLAUDE_CONFIG_DIR): the sign-in check fails, then a bad
 //              API key makes the CEO's turn itself fail; then Back, skip (Escape), resume from
-//              Settings, finish with "Remove", and a restart that must not start the tour again.
+//              the ? menu, finish with "Remove", and a restart that must not start the tour again.
 //   MODE=replay  no model calls: copies a finished live run, takes its commit back and resumes
 //              the tour at the website, to redo Review & land and the rest.
 //   MODE=misuse  no model calls: what a beginner does wrong (quitting mid-tour, a small window,
@@ -479,10 +479,10 @@ async function live(): Promise<void> {
     (await snap()).agents.some((a) => a.agent.name === 'Web Designer')
   )
 
-  await page.click('button[aria-label="Settings"]')
-  await page.waitForSelector('.settings-pop button:text-is("Take the tour")')
-  check('Settings offers the tour', true)
-  await shoot('settings')
+  await page.click('.help-button')
+  await page.waitForSelector('.help-pop button:text-is("Take the tour")')
+  check('the ? menu offers the tour', true)
+  await shoot('help-menu')
   await quit()
 }
 
@@ -544,8 +544,8 @@ async function fail(): Promise<void> {
   let t = tourFile()
   check('Leaving remembers the step', t.done && t.step === 'config', JSON.stringify(t))
 
-  await page.click('button[aria-label="Settings"]')
-  await page.click('.settings-pop button:text-is("Resume where I left off")')
+  await page.click('.help-button')
+  await page.click('.help-pop button:text-is("Resume where I left off")')
   await read('config')
   check('Resumes where it left off', (await current()) === 'config')
   await page.keyboard.press('z')
@@ -573,8 +573,8 @@ async function replay(): Promise<void> {
   await launch()
   await page.waitForTimeout(1500)
   check('A finished-once tour does not start by itself', !(await page.$('.tour-layer')))
-  await page.click('button[aria-label="Settings"]')
-  await page.click('.settings-pop button:text-is("Resume where I left off")')
+  await page.click('.help-button')
+  await page.click('.help-pop button:text-is("Resume where I left off")')
   // A demo step resumes at the nearest safe point: the website, since it exists.
   await read('demo-result')
   check('Resuming a demo step lands on the website', (await current()) === 'demo-result')
@@ -614,10 +614,10 @@ async function replay(): Promise<void> {
   await quit()
 }
 
-// The tour's Settings entry: pick up the saved step.
+// The tour's entry in the ? menu: pick up the saved step.
 async function resumeTour(): Promise<void> {
-  await page.click('button[aria-label="Settings"]')
-  await page.click('.settings-pop button:text-is("Resume where I left off")')
+  await page.click('.help-button')
+  await page.click('.help-pop button:text-is("Resume where I left off")')
 }
 
 async function misuse(): Promise<void> {

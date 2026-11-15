@@ -1,7 +1,7 @@
 import { STEPS, stepIndex } from './steps'
 import type { TourControl } from './useTour'
 
-// The Settings popover's tour entries: replay from the start, or pick up where you left off.
+// The Help menu's tour entries: replay from the start, or pick up where you left off.
 export function TourMenu({
   tour,
   close

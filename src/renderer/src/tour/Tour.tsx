@@ -52,7 +52,7 @@ const OK_KEYS = ['z', 'Z', 'Enter', ' ']
 const MAIN_PATH = STEPS.filter((s) => !s.offPath)
 const NO_LOG: LogEntry[] = []
 // Escape asks before leaving: Enter (the first choice) leaves, Escape again stays.
-const LEAVE_TEXT = 'Leave the tour? You can pick it up again from Settings any time.'
+const LEAVE_TEXT = 'Leave the tour? You can pick it up again from the ? menu any time.'
 const LEAVE_CHOICES: Choice[] = [
   { label: 'Leave the tour', action: '@skip' },
   { label: 'Keep going', action: '@stay' }
@@ -796,7 +796,7 @@ export function Tour({
                 blur(e)
                 end(false)
               }}
-              title="You can take the tour again from Settings (Esc)"
+              title="You can take the tour again from the ? menu (Esc)"
             >
               Skip tour
             </button>

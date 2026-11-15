@@ -509,8 +509,8 @@ const readStep = async (id: string): Promise<void> => {
 const choose = (label: string): Promise<void> => page.click(`.tour-menu button:text-is("${label}")`)
 const leavePrompt = (): Promise<boolean> => has('.tour-menu button:text-is("Leave the tour")')
 
-await page.click('button[aria-label="Settings"]')
-await page.click('.settings-pop button:text-is("Take the tour")')
+await page.click('.help-button')
+await page.click('.help-pop button:text-is("Take the tour")')
 await readStep('welcome')
 await page.keyboard.press('Escape')
 await page.waitForSelector('.tour-menu button:text-is("Leave the tour")', { timeout: 5000 })

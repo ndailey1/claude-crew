@@ -163,7 +163,7 @@ await launch(fresh)
   check('Board leaves Guide out', !board?.includes('Guide'), board?.slice(0, 200))
   await page.locator('.panel-head .tabs button', { hasText: 'Comms' }).click()
 
-  // The ? key (nothing focused) and the ? button open Guide's Comms.
+  // The ? key (nothing focused) and Ask Guide in the ? menu open Guide's Comms.
   await page.locator('.crew-row[data-agent="ceo"]').click()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('?')
@@ -171,8 +171,9 @@ await launch(fresh)
   await page.locator('.crew-row[data-agent="ceo"]').click()
   await page.locator('.panel-head .tabs button', { hasText: 'Config' }).click()
   await page.locator('.help-button').click()
+  await page.locator('.help-pop button', { hasText: 'Ask Guide' }).click()
   check(
-    "? button opens Guide's Comms",
+    "Ask Guide in the ? menu opens Guide's Comms",
     (await page.locator('.comms-name').textContent()) === 'Guide'
   )
   const comms = page.locator('.comms-panel')

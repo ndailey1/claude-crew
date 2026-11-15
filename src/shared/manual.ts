@@ -41,7 +41,7 @@ export const MANUAL: ManualSection[] = [
       'needs you), the Away switch, At once (how many managers may work at the same time; the ' +
       'rest wait at their desks with an hourglass), the Your plan meter, the command palette ' +
       'button, the Settings button (sliders icon) and ' +
-      'the ? Help button that opens Guide. Left column: the crew list (the roster): You · Owner ' +
+      'the ? Help button (Ask Guide, the tour, shortcuts). Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
       'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
       '(each with a status dot, and a "!" on anyone who needs you; click a face to select ' +
@@ -371,14 +371,15 @@ export const MANUAL: ManualSection[] = [
     title: 'Settings and the tour',
     text:
       'The Settings button (sliders icon, top right) picks a colour theme (Midnight, Forest, ' +
-      'Synthwave, Daylight) and can start the guided tour again. The tour is led by the CEO ' +
+      'Synthwave, Daylight). The ? button next to it opens the Help menu: Ask Guide, Take the ' +
+      'tour (to start the guided tour again) and the keyboard shortcuts. The tour is led by the CEO ' +
       'and includes a short demo where a Web Designer builds a one-page website for you. After ' +
       'the essentials the CEO asks whether to go on: Show me the rest covers the message box, ' +
       'Plan first, queues, the to-do list, more of Config, crews, shortcuts and the fun extras ' +
       '(about three minutes); Finish here ends the tour there. If ' +
       'the app is closed partway through, the tour picks up where it was the next time it ' +
       'opens; Skip tour (or Escape, then Leave the tour) closes it until you start it again, ' +
-      'and Settings then offers Resume where I left off.'
+      'and the ? menu then offers Resume where I left off.'
   },
   {
     title: 'Guide',
@@ -386,7 +387,7 @@ export const MANUAL: ManualSection[] = [
       'Guide answers questions about how Claude Crew works and can briefly highlight part of ' +
       'the screen. Guide cannot do work, read or change files, run anything, message teammates ' +
       'or change settings, and its own settings are fixed (it always uses Haiku). Open it with ' +
-      'the ? button at the top right, the ? key, or Guide in the crew list.'
+      'Ask Guide in the ? menu at the top right, the ? key, or Guide in the crew list.'
   }
 ]
 

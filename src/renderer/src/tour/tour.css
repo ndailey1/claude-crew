@@ -258,7 +258,7 @@
   background: var(--gb2);
 }
 
-/* Settings popover entries */
+/* Help menu entries */
 .tour-entries {
   display: flex;
   flex-wrap: wrap;
