@@ -1158,6 +1158,7 @@ export function World({
         <div className="seg">
           <button
             className={view.mode === 'map' ? 'on' : ''}
+            title="The whole office. Scroll to zoom, drag to move around, click a room or a desk"
             onClick={() => {
               close()
               onView({ mode: 'map' })
@@ -1167,22 +1168,27 @@ export function World({
           </button>
           <button
             className={view.mode === 'follow' || view.mode === 'agent' ? 'on' : ''}
+            title="Jump to whoever is busy"
             onClick={() => onView({ mode: 'follow' })}
           >
             Follow
           </button>
-          <button className={playing ? 'on' : ''} onClick={() => onView({ mode: 'play' })}>
+          <button
+            className={playing ? 'on' : ''}
+            title="Walk around as yourself with the arrow keys (P)"
+            onClick={() => onView({ mode: 'play' })}
+          >
             Walk the office
           </button>
-          <button className={building ? 'on' : ''} onClick={() => onView({ mode: 'build' })}>
+          <button
+            className={building ? 'on' : ''}
+            title="Rearrange the office"
+            onClick={() => onView({ mode: 'build' })}
+          >
             Build
           </button>
         </div>
-        <span className="hint">
-          {playing
-            ? 'Walk up to anyone and press Enter'
-            : 'Scroll to zoom · drag to pan · click things · P to walk'}
-        </span>
+        {playing && <span className="hint">Walk up to anyone and press Enter</span>}
       </footer>
     </section>
   )

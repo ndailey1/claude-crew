@@ -257,7 +257,8 @@ export const MANUAL: ManualSection[] = [
       'selected room and Shift+arrows resize it; Undo and Redo, also Cmd/Ctrl+Z and ' +
       'Shift+Cmd/Ctrl+Z, step back and forward through your changes; leaving Build with ' +
       'changes you have not saved asks first). Scroll to zoom, drag ' +
-      'to pan, click a room to look at it. Double-click someone in ' +
+      'to pan, click a room to look at it; hovering over each of those buttons says what it ' +
+      'does, and the ? menu lists scroll and drag with the keyboard shortcuts. Double-click someone in ' +
       'the crew list to follow them. Furniture is clickable too (hover to see what it opens): a ' +
       "desk, bookshelf or computer rack in a manager's office opens that manager's Config, a " +
       'whiteboard opens the Board, the Briefing room table opens Briefing, the front desk opens ' +
@@ -272,7 +273,8 @@ export const MANUAL: ManualSection[] = [
       'in the crew list. Alt+Y allows the oldest waiting approval, Alt+N denies it and Alt+A ' +
       'always allows it; these work even while typing (except on a Mac, where Option with a ' +
       'letter types a character, so there they wait until you click outside the box). ? opens ' +
-      'Guide and P walks the office, whenever you are not typing in a box. In the palette, ' +
+      'Guide and P walks the office, whenever you are not typing in a box. On the map, scroll ' +
+      'zooms and dragging moves around. The ? menu lists all of these. In the palette, ' +
       '"Config:" and a name opens that teammate\'s settings, and a question or plan waiting ' +
       'for you has its own entry.'
   },

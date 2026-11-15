@@ -58,6 +58,40 @@ check(
 )
 await page.locator('.seg button', { hasText: 'Map' }).click()
 
+// The map's footer is just its buttons: the hints live in their tooltips and the ? menu.
+const foot = page.locator('.cam-panel .panel-foot')
+check(
+  'no permanent hint under the map',
+  (await foot.locator('.hint').count()) === 0 && !/zoom/i.test(await foot.innerText()),
+  await foot.innerText()
+)
+const tips = await foot.locator('.seg button').evaluateAll((all) => all.map((b) => b.title))
+check(
+  'each map button says what it does on hover',
+  tips.length === 4 &&
+    tips.every(Boolean) &&
+    /zoom.*drag.*click/i.test(tips[0]) &&
+    tips[2].includes('(P)'),
+  tips.join(' | ')
+)
+await page.click('.help-button')
+const keys = await page.locator('.shortcut-list').innerText()
+check(
+  'the ? menu lists zoom and drag',
+  /Scroll\s+Zoom the map\s+Drag\s+Move around the map/.test(keys),
+  keys
+)
+await page.keyboard.press('Escape')
+await page.keyboard.press('p')
+await page.waitForTimeout(200)
+check(
+  'walking still says how to talk to someone',
+  (await foot.locator('.hint').innerText()).includes('press Enter'),
+  await foot.innerText()
+)
+await page.keyboard.press('p')
+await page.locator('.seg button', { hasText: 'Map' }).click()
+
 // The Terminal view opens and closes again (closing it once took the whole window with it).
 await row('Engineer').click()
 await page.click('.comms-more')

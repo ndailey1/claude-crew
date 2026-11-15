@@ -728,6 +728,10 @@ function App(): React.JSX.Element {
                   <dd>Ask Guide</dd>
                   <dt>P</dt>
                   <dd>Walk the office</dd>
+                  <dt>Scroll</dt>
+                  <dd>Zoom the map</dd>
+                  <dt>Drag</dt>
+                  <dd>Move around the map</dd>
                   <dt>{MAC ? 'Option' : 'Alt'}+Y / N</dt>
                   <dd>Allow or deny the oldest request</dd>
                 </dl>
