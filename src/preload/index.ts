@@ -10,6 +10,7 @@ import type {
   SetupPath,
   CrewEvent,
   NewAgentInput,
+  MaterialInput,
   NewProjectInput,
   OfficeLayout,
   PermissionDecision,
@@ -158,6 +159,11 @@ const api = {
     defaultParent: (): Promise<string> => ipcRenderer.invoke('project:defaultParent'),
     pickParent: (): Promise<string | null> => ipcRenderer.invoke('project:pickParent'),
     pickMaterial: (): Promise<string | null> => ipcRenderer.invoke('project:pickMaterial'),
+    pickHandoffZip: (): Promise<string | null> => ipcRenderer.invoke('project:pickHandoffZip'),
+    previewMaterial: (
+      material: MaterialInput
+    ): Promise<{ files: number; work: number; skipped: number }> =>
+      ipcRenderer.invoke('project:previewMaterial', material),
     reveal: () => ipcRenderer.invoke('project:reveal')
   },
   setLayout: (layout: OfficeLayout | null) => ipcRenderer.invoke('crew:layout', layout),

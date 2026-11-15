@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -31,6 +31,7 @@ import {
   readMaterial,
   storedProject,
   writeMaterial,
+  commitWorkFiles,
   writePlan,
   type MaterialFile
 } from './project'
@@ -1572,9 +1573,22 @@ export class Crew {
       idea,
       String(input?.parent || defaultParent())
     )
-    writeMaterial(dir, material.files, git)
-    const brought = material.files.length
-      ? { files: material.files.length, skipped: material.skipped }
+    let written: MaterialFile[]
+    try {
+      written = writeMaterial(dir, material.files, git)
+    } catch (err) {
+      // Copying failed part-way: don't leave a half-made project folder behind.
+      rmSync(dir, { recursive: true, force: true })
+      throw err
+    }
+    if (git) await commitWorkFiles(dir, written)
+    const work = written.filter((f) => f.work).length
+    const brought = written.length
+      ? {
+          files: written.length - work,
+          skipped: material.skipped,
+          ...(work > 0 && { work })
+        }
       : undefined
     this.host.create(name, [this.ceoAgent(), this.guideAgent()]).beginProject(
       {
@@ -1588,7 +1602,7 @@ export class Crew {
       },
       setupPath(input?.path),
       undefined,
-      material.files
+      written
     )
   }
 

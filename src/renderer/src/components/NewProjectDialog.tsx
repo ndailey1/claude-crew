@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import {
   PERSONALITIES,
   TEAMS,
+  type MaterialInput,
   type PlannedManager,
   type ProjectState,
   type SetupPath
 } from '../../../shared/types'
+import { HANDOFF_PROMPT } from '../../../shared/handoff'
 import { Clamp } from './Clamp'
 import { errorText as message } from './fmt'
 import { Modal } from './Modal'
@@ -52,20 +54,55 @@ export function SetupChoice({
 function BringIn({
   text,
   folder,
+  handoffText,
+  handoffZip,
   disabled,
   onText,
   onFolder,
+  onHandoffText,
+  onHandoffZip,
   onError
 }: {
   text: string
   folder: string
+  handoffText: string
+  handoffZip: string
   disabled: boolean
   onText: (v: string) => void
   onFolder: (v: string) => void
+  onHandoffText: (v: string) => void
+  onHandoffZip: (v: string) => void
   onError: (v: string) => void
 }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
+  const [counted, setCounted] = useState<{
+    key: string
+    files: number
+    work: number
+    skipped: number
+  } | null>(null)
+  const key = `${folder}\n${handoffZip}`
+  const left = counted?.key === key ? counted : null
+  // What reading the folder and zip leaves out for the caps, said before the Owner starts.
+  useEffect(() => {
+    if (!folder && !handoffZip) return
+    let current = true
+    void window.api.project
+      .previewMaterial({ folder: folder || undefined, handoffZip: handoffZip || undefined })
+      .then((r) => current && setCounted({ key, ...r }))
+      .catch((err) => {
+        if (!current) return
+        onError(message(err))
+        if (handoffZip) onHandoffZip('')
+        else onFolder('')
+      })
+    return () => {
+      current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folder, handoffZip])
   return (
-    <details className="bring-in" open={!!(text || folder)}>
+    <details className="bring-in" open={!!(text || folder || handoffText || handoffZip)}>
       <summary>Bring in your Claude work (optional)</summary>
       <div className="bring-in-body">
         <p className="hint">
@@ -128,6 +165,78 @@ function BringIn({
           A folder of notes, documents, or Claude Code files (CLAUDE.md, the memory folder). Only
           text files (.md, .txt) are read; your original files are never changed.
         </p>
+        <div className="bring-in-chat">
+          <strong>Move a chat from Claude</strong>
+          <p className="hint">
+            Copy this prompt and paste it into the Claude chat you want to move. Claude writes a
+            handoff and zips it with the files it made. Code, text and data files (html, css, js,
+            py, json, csv and the like) are copied into your project for your team to keep building
+            on.
+          </p>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(HANDOFF_PROMPT)
+                .then(() => {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 3000)
+                })
+                .catch(() => onError('Your computer didn’t let Claude Crew copy. Try again.'))
+            }
+          >
+            {copied ? 'Copied' : 'Copy handoff prompt'}
+          </button>
+          <div className="new-project-where">
+            <span>Then choose the zip</span>
+            <span className="mono" title={handoffZip}>
+              {handoffZip || 'No zip chosen'}
+            </span>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                void window.api.project
+                  .pickHandoffZip()
+                  .then((p) => p && onHandoffZip(p))
+                  .catch((err) => onError(message(err)))
+              }
+            >
+              {handoffZip ? 'Change…' : 'Choose zip…'}
+            </button>
+            {handoffZip && (
+              <button type="button" disabled={disabled} onClick={() => onHandoffZip('')}>
+                Remove
+              </button>
+            )}
+          </div>
+          <label>
+            Or, if Claude couldn&apos;t make a zip, paste its handoff here
+            <textarea
+              value={handoffText}
+              onChange={(e) => onHandoffText(e.target.value)}
+              placeholder="Paste the handoff Claude printed"
+              rows={4}
+              maxLength={100000}
+              disabled={disabled}
+            />
+          </label>
+        </div>
+        {left && left.work > 0 && (
+          <div className="bring-in-skipped" role="status">
+            {left.work} code, text or data file{left.work === 1 ? '' : 's'} will be copied into your
+            project so your team can keep building on {left.work === 1 ? 'it' : 'them'}.
+          </div>
+        )}
+        {left && left.skipped > 0 && (
+          <div className="bring-in-skipped" role="status">
+            {left.skipped} file{left.skipped === 1 ? ' was' : 's were'} left out because{' '}
+            {left.skipped === 1 ? 'it was' : 'they were'} over the limits (notes: up to 40 files,
+            40,000 characters each and 150,000 in all; code and data: up to 300 files, 400,000
+            characters each and 5 million in all). The CEO reads the other {left.files}.
+          </div>
+        )}
       </div>
     </details>
   )
@@ -148,6 +257,8 @@ export function NewProjectDialog({
   const [path, setPath] = useState<SetupPath | null>(null)
   const [notes, setNotes] = useState('')
   const [folder, setFolder] = useState('')
+  const [handoffText, setHandoffText] = useState('')
+  const [handoffZip, setHandoffZip] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -162,13 +273,18 @@ export function NewProjectDialog({
     setError(null)
     setBusy(true)
     try {
-      const material = { text: notes.trim() || undefined, folder: folder || undefined }
+      const material: MaterialInput = {
+        text: notes.trim() || undefined,
+        folder: folder || undefined,
+        handoffText: handoffText.trim() || undefined,
+        handoffZip: handoffZip || undefined
+      }
       await window.api.project.create({
         name,
         idea,
         parent,
         path,
-        ...(material.text || material.folder ? { material } : {})
+        ...(Object.values(material).some(Boolean) ? { material } : {})
       })
       onClose()
     } catch (err) {
@@ -217,9 +333,13 @@ export function NewProjectDialog({
         <BringIn
           text={notes}
           folder={folder}
+          handoffText={handoffText}
+          handoffZip={handoffZip}
           disabled={busy}
           onText={setNotes}
           onFolder={setFolder}
+          onHandoffText={setHandoffText}
+          onHandoffZip={setHandoffZip}
           onError={setError}
         />
         <SetupChoice value={path} onChange={setPath} />

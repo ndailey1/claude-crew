@@ -17,7 +17,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { isTeam, type Crew } from './crew'
 import { Fleet } from './fleet'
 import { repoRoot } from './git'
-import { defaultParent, pickedMaterialFolders } from './project'
+import { defaultParent, pickedHandoffZips, pickedMaterialFolders, readMaterial } from './project'
 import { loadTour, openSite, prepareDemoFolder, revealSite, saveTour, siteStatus } from './tour'
 import { attachmentProblem } from './policy'
 import { GUIDE_ID } from '../shared/types'
@@ -30,6 +30,7 @@ import type {
   OrgProposal,
   CrewEvent,
   NewAgentInput,
+  MaterialInput,
   NewProjectInput,
   SetupPath,
   OfficeLayout,
@@ -403,6 +404,25 @@ function registerIpc(): void {
     const folder = result.canceled ? null : (result.filePaths[0] ?? null)
     if (folder) pickedMaterialFolders.add(folder)
     return folder
+  })
+  // The zip Claude made for "Move a chat from Claude": only zips picked here are accepted.
+  handle('project:pickHandoffZip', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      filters: [{ name: 'Zip file', extensions: ['zip'] }],
+      title: 'Choose the zip Claude made'
+    })
+    const zip = result.canceled ? null : (result.filePaths[0] ?? null)
+    if (zip) pickedHandoffZips.add(zip)
+    return zip
+  })
+  // What bringing this in would take, so the dialog can say what is left out before the Owner
+  // starts. Throws, in plain words, when there is nothing to read.
+  handle('project:previewMaterial', (_, material: MaterialInput) => {
+    const read = readMaterial(material)
+    const work = read.files.filter((f) => f.work).length
+    return { files: read.files.length - work, work, skipped: read.skipped }
   })
   // Only ever the current project's own folder: the renderer can't pass a path.
   handle('project:reveal', async () => {

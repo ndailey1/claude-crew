@@ -308,14 +308,24 @@ export interface ProjectState {
   imported?: boolean
   // New project: notes the Owner brought in from their Claude work (see readMaterial and
   // writeMaterial in main/project.ts), and the CEO's short summary of them, which opens the
-  // project notes (CLAUDE.md).
-  material?: { files: number; skipped: number }
+  // project notes (CLAUDE.md). `work` counts the code, text and data files copied into the project.
+  material?: { files: number; skipped: number; work?: number }
   background?: string
 }
 
 // How the CEO sets up a new crew: a planning session of detailed questions, or from the
 // Owner's own description. null: the CEO asks which.
 export type SetupPath = 'session' | 'describe'
+
+// What the Owner brings in at New project: pasted notes, a folder of notes, and a chat moved
+// from Claude (its handoff pasted, or the zip Claude made). Folders and zips are paths the
+// Owner picked in this run.
+export interface MaterialInput {
+  text?: string
+  folder?: string
+  handoffText?: string
+  handoffZip?: string
+}
 
 export interface NewProjectInput {
   name: string
@@ -324,7 +334,7 @@ export interface NewProjectInput {
   parent: string
   path?: SetupPath | null
   // Optional: the Owner's own Claude work, to copy into the project and read before planning.
-  material?: { text?: string; folder?: string }
+  material?: MaterialInput
 }
 
 // 'new' starts another crew for the project and puts it on screen; the current one keeps working.

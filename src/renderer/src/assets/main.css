@@ -3523,6 +3523,27 @@ button.ghost.crew-narrow {
   margin: 6px 0 0;
   padding-left: 18px;
 }
+.bring-in-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.bring-in-chat .hint {
+  margin: 0;
+}
+.bring-in-chat label {
+  align-self: stretch;
+}
+.bring-in-skipped {
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel-2, rgba(255, 180, 0, 0.12));
+  border: 1px solid var(--border);
+}
 .new-project-where {
   display: flex;
   align-items: center;

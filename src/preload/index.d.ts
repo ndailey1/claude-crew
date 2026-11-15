@@ -12,6 +12,7 @@ import type {
   GitStatus,
   ModelOption,
   NewAgentInput,
+  MaterialInput,
   NewProjectInput,
   OfficeLayout,
   PermissionDecision,
@@ -197,6 +198,12 @@ interface CrewApi {
     pickParent(): Promise<string | null>
     /** A folder of notes to bring into a new project; null when cancelled. */
     pickMaterial(): Promise<string | null>
+    /** The zip Claude made for "Move a chat from Claude"; null when cancelled. */
+    pickHandoffZip(): Promise<string | null>
+    /** How many files bringing this in reads and how many are left out for the caps. */
+    previewMaterial(
+      material: MaterialInput
+    ): Promise<{ files: number; work: number; skipped: number }>
     reveal(): Promise<void>
   }
   setLayout(layout: OfficeLayout | null): Promise<void>

@@ -17,7 +17,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   MATERIAL_LIMITS,
+  WORK_LIMITS,
+  commitWorkFiles,
   makeProjectFolder,
+  pickedHandoffZips,
   pickedMaterialFolders,
   planningPrompt,
   readMaterial,
@@ -25,6 +28,7 @@ import {
   writeMaterial,
   writePlan
 } from '../src/main/project'
+import { HANDOFF_PROMPT } from '../src/shared/handoff'
 import type { ProjectState } from '../src/shared/types'
 
 let failed = 0
@@ -221,8 +225,9 @@ check(
   withNotes.indexOf('save_background') < withNotes.indexOf('Planning session')
 )
 check(
-  'prompt says to skip answered questions and confirm back',
-  /skip those questions/.test(withNotes) && /confirm back/.test(withNotes)
+  'prompt says to skip answered questions and open with a three-line confirmation',
+  /skip those questions/.test(withNotes) &&
+    /open with "Here is what I understood:" and three short lines/.test(withNotes)
 )
 check('prompt mentions the skipped files', withNotes.includes('2 more file(s)'))
 check(
@@ -277,6 +282,333 @@ check(
 check(
   'board.ts offers save_background',
   /'save_background'/.test(readFileSync('src/main/board.ts', 'utf8'))
+)
+
+// ---- Move a chat from Claude ----
+// A zip is made with the system zip tool (what Claude's download looks like), and by hand for the
+// names a careful reader must refuse.
+const chat = join(tmp, 'chat')
+put(join(chat, 'HANDOFF.md'), '# Goal\nA bakery site for Rosa.\n# Next steps\nPick the colours.')
+put(join(chat, 'site', 'index.html'), '<html></html>')
+put(join(chat, 'site', 'menu.md'), 'Rolls, loaves')
+put(join(chat, 'notes.txt'), 'extra notes')
+put(join(chat, '.hidden', 'x.md'), 'hidden')
+put(join(chat, 'node_modules', 'x.md'), 'junk')
+const zipPath = join(tmp, 'chat.zip')
+execFileSync('zip', ['-qr', zipPath, '.'], { cwd: chat })
+check(
+  'a zip that was not chosen with the picker is refused',
+  /Choose the zip again/.test(throws(() => readMaterial({ handoffZip: zipPath })))
+)
+pickedHandoffZips.add(zipPath)
+check(
+  'a relative zip path is refused',
+  /Choose the zip again/.test(throws(() => readMaterial({ handoffZip: 'chat.zip' })))
+)
+const fromZip = readMaterial({ handoffZip: zipPath })
+check(
+  'zip: HANDOFF.md first, then notes, then the code files; hidden and build files left out',
+  fromZip.files.map((f) => f.name).join() ===
+    [
+      'from-chat/HANDOFF.md',
+      'from-chat/notes.txt',
+      'from-chat/site/menu.md',
+      'site/index.html'
+    ].join(),
+  fromZip.files.map((f) => f.name).join()
+)
+check(
+  'zip: text is read, nothing skipped',
+  fromZip.files[0].text.includes('Pick the colours') && fromZip.skipped === 0
+)
+const both = readMaterial({ handoffZip: zipPath, handoffText: 'pasted handoff', text: 'notes' })
+check(
+  'a pasted handoff is HANDOFF.md and comes first',
+  both.files[0].name === 'HANDOFF.md' &&
+    both.files[0].text === 'pasted handoff' &&
+    both.files[1].name === 'from-chat/HANDOFF.md'
+)
+check(
+  'a pasted handoff alone works',
+  readMaterial({ handoffText: '  # Goal\nX  ' }).files[0].text === '# Goal\nX'
+)
+check('a blank pasted handoff is nothing', readMaterial({ handoffText: ' \n' }).files.length === 0)
+
+const emptyZip = join(tmp, 'empty.zip')
+execFileSync('zip', ['-q', emptyZip, 'photo.png'], {
+  cwd: (put(join(tmp, 'ez', 'photo.png'), 'x'), join(tmp, 'ez'))
+})
+pickedHandoffZips.add(emptyZip)
+check(
+  'a zip with nothing readable says so in plain words',
+  /no notes or files Claude Crew can bring in/.test(
+    throws(() => readMaterial({ handoffZip: emptyZip }))
+  )
+)
+const notZip = join(tmp, 'fake.zip')
+writeFileSync(notZip, 'this is not a zip at all, just words')
+pickedHandoffZips.add(notZip)
+check(
+  'a file that is not a zip says so',
+  /doesn't look like a zip/.test(throws(() => readMaterial({ handoffZip: notZip })))
+)
+const goneZip = join(tmp, 'gone.zip')
+pickedHandoffZips.add(goneZip)
+check(
+  'a zip that vanished says so',
+  /is gone/.test(throws(() => readMaterial({ handoffZip: goneZip })))
+)
+
+// Unsafe names, duplicate names, encrypted files and a zip bomb, made by hand with python.
+const evilZip = join(tmp, 'evil.zip')
+execFileSync('python3', [
+  '-I',
+  '-c',
+  `
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED)
+z.writestr('HANDOFF.md', 'safe handoff')
+z.writestr('../escape.md', 'escaped')
+z.writestr('a/../../escape2.md', 'escaped too')
+z.writestr('/abs.md', 'absolute')
+z.writestr('C:/win.md', 'drive')
+z.writestr('..\\\\back.md', 'backslash')
+z.writestr('__MACOSX/._HANDOFF.md', 'mac junk')
+z.writestr('bomb.md', 'A' * 50_000_000)
+z.writestr('ok/deep.md', 'deep')
+z.close()
+`,
+  evilZip
+])
+pickedHandoffZips.add(evilZip)
+const evil = readMaterial({ handoffZip: evilZip })
+check(
+  'zip: unsafe names are left out; only safe files remain',
+  evil.files.map((f) => f.name).join() === 'from-chat/HANDOFF.md,from-chat/ok/deep.md',
+  evil.files.map((f) => f.name).join()
+)
+check(
+  'zip: a file that unpacks past the limit is skipped and counted',
+  evil.skipped === 1,
+  `${evil.skipped}`
+)
+check(
+  'zip: the code file is a working file, kept with its folder',
+  fromZip.files
+    .filter((f) => f.work)
+    .map((f) => f.name)
+    .join() === 'site/index.html'
+)
+const evilDir = (await makeProjectFolder('Evil', 'x', parent)).dir
+writeMaterial(evilDir, evil.files, false)
+check(
+  'nothing was written outside .crew/imported',
+  !existsSync(join(evilDir, 'escape.md')) &&
+    !existsSync(join(evilDir, '..', 'escape.md')) &&
+    !existsSync(join(evilDir, '.crew', 'escape.md'))
+)
+const trick = join(tmp, 'trick')
+writeMaterial(trick, [{ name: '../../outside.md', text: 'x' }], false)
+check('writeMaterial refuses a name that climbs out', !existsSync(join(tmp, 'outside.md')))
+
+// Caps are the same as for a folder, and shared with it.
+const manyZip = join(tmp, 'many.zip')
+const many = join(tmp, 'many')
+put(join(many, 'HANDOFF.md'), 'handoff')
+for (let i = 0; i < MATERIAL_LIMITS.files + 4; i++)
+  put(join(many, `n${String(i).padStart(3, '0')}.md`), 'note')
+execFileSync('zip', ['-qr', manyZip, '.'], { cwd: many })
+pickedHandoffZips.add(manyZip)
+const manyRead = readMaterial({ handoffZip: manyZip })
+check(
+  'zip: no more files than the limit; the rest are counted as skipped',
+  manyRead.files.length === MATERIAL_LIMITS.files &&
+    manyRead.skipped === 5 &&
+    manyRead.files[0].name === 'from-chat/HANDOFF.md',
+  `${manyRead.files.length} files, ${manyRead.skipped} skipped`
+)
+const shared = readMaterial({ handoffZip: manyZip, folder: notes })
+check(
+  'zip and folder share one budget: the folder gets what the zip left (nothing)',
+  shared.files.length === MATERIAL_LIMITS.files && shared.skipped === 5 + 6, // the 6 note files of the folder, not even opened
+  `${shared.files.length} files, ${shared.skipped} skipped`
+)
+const longZip = join(tmp, 'long.zip')
+const longDir = join(tmp, 'long')
+put(join(longDir, 'HANDOFF.md'), 'x'.repeat(MATERIAL_LIMITS.fileChars + 900))
+execFileSync('zip', ['-qr', longZip, '.'], { cwd: longDir })
+pickedHandoffZips.add(longZip)
+check(
+  'zip: a long file is cut at the per-file limit, and says so',
+  readMaterial({ handoffZip: longZip }).files[0].text ===
+    'x'.repeat(MATERIAL_LIMITS.fileChars) + '\n\n[The rest of this file was too long to bring in.]'
+)
+
+// ---- Code files from the zip become working files ----
+const codeDir = join(tmp, 'code')
+put(join(codeDir, 'HANDOFF.md'), '# Goal\nA site.')
+put(join(codeDir, 'index.html'), '<h1>hi</h1>')
+put(join(codeDir, 'css', 'style.css'), 'h1{color:red}')
+put(join(codeDir, 'app.py'), 'print("hi")')
+put(join(codeDir, 'data.csv'), 'a,b\n1,2')
+put(join(codeDir, 'logo.svg'), '<svg></svg>')
+put(join(codeDir, 'ci.yml'), 'on: push')
+put(join(codeDir, 'run.sh'), 'echo hi')
+put(join(codeDir, 'README.md'), '# From the chat')
+put(join(codeDir, 'package-lock.json'), '{}')
+put(join(codeDir, '.env'), 'SECRET=1')
+put(join(codeDir, '.hidden', 'x.js'), 'x')
+put(join(codeDir, 'node_modules', 'x.js'), 'junk')
+put(join(codeDir, '.claude', 'settings.json'), '{}')
+put(join(codeDir, 'blob.js'), 'a\0b')
+writeFileSync(join(codeDir, 'photo.png'), Buffer.from([0x89, 0x50, 0, 1]))
+put(join(codeDir, 'big.js'), 'x'.repeat(WORK_LIMITS.fileChars + 1))
+const codeZip = join(tmp, 'code.zip')
+execFileSync('zip', ['-qr', codeZip, '.'], { cwd: codeDir })
+pickedHandoffZips.add(codeZip)
+const code = readMaterial({ handoffZip: codeZip })
+const workNames = code.files
+  .filter((f) => f.work)
+  .map((f) => f.name)
+  .sort()
+check(
+  'code, text and data files are working files; lockfiles, .env, hidden, build and binary files are not',
+  workNames.join() ===
+    'app.py,css/style.css,data.csv,ci.yml,index.html,logo.svg,run.sh'.split(',').sort().join(),
+  workNames.join()
+)
+check(
+  'a code file over its cap is left out and counted, never cut; a file with NUL bytes is not counted',
+  code.skipped === 1 && !code.files.some((f) => f.name === 'big.js'),
+  `${code.skipped}`
+)
+check(
+  'notes still come first (HANDOFF.md, README.md as a note)',
+  code.files[0].name === 'from-chat/HANDOFF.md' && code.files.filter((f) => !f.work).length === 2
+)
+const codeProj = await makeProjectFolder('Coded', 'idea', parent)
+writeFileSync(join(codeProj.dir, 'index.html'), 'MINE')
+const written = writeMaterial(codeProj.dir, code.files, codeProj.git)
+check(
+  'working files are written into the project folder, folders kept',
+  readFileSync(join(codeProj.dir, 'css', 'style.css'), 'utf8') === 'h1{color:red}' &&
+    readFileSync(join(codeProj.dir, 'app.py'), 'utf8') === 'print("hi")'
+)
+check(
+  'a working file never replaces one already there: it goes under from-chat/',
+  readFileSync(join(codeProj.dir, 'index.html'), 'utf8') === 'MINE' &&
+    readFileSync(join(codeProj.dir, 'from-chat', 'index.html'), 'utf8') === '<h1>hi</h1>' &&
+    written.some((f) => f.work && f.name === 'from-chat/index.html')
+)
+check(
+  'notes still go under .crew/imported, not the project root',
+  existsSync(join(codeProj.dir, '.crew', 'imported', 'from-chat', 'README.md')) &&
+    readFileSync(join(codeProj.dir, 'README.md'), 'utf8').startsWith('# Coded')
+)
+await commitWorkFiles(codeProj.dir, written)
+const tracked = execFileSync('git', ['ls-files'], { cwd: codeProj.dir, encoding: 'utf8' })
+check(
+  'working files are committed (so managers get them); .crew is not',
+  codeProj.git
+    ? tracked.includes('css/style.css') &&
+        tracked.includes('from-chat/index.html') &&
+        !tracked.includes('.crew')
+    : true,
+  tracked
+)
+const climb = join(tmp, 'climb')
+mkdirSync(climb, { recursive: true })
+const keep = writeMaterial(climb, [{ name: '../../outside.py', text: 'x', work: true }], false)
+check(
+  'writeMaterial refuses a working file that climbs out',
+  !existsSync(join(tmp, 'outside.py')) &&
+    !existsSync(join(climb, '..', '..', 'outside.py')) &&
+    keep.length === 0
+)
+const manyCode = join(tmp, 'manycode')
+for (let i = 0; i < WORK_LIMITS.files + 3; i++) put(join(manyCode, `f${i}.js`), 'x')
+const manyCodeZip = join(tmp, 'manycode.zip')
+execFileSync('zip', ['-qr', manyCodeZip, '.'], { cwd: manyCode })
+pickedHandoffZips.add(manyCodeZip)
+const manyCodeRead = readMaterial({ handoffZip: manyCodeZip })
+check(
+  'working files have their own file cap; the rest are counted',
+  manyCodeRead.files.length === WORK_LIMITS.files && manyCodeRead.skipped === 3,
+  `${manyCodeRead.files.length}, ${manyCodeRead.skipped}`
+)
+const noNotes = readMaterial({ handoffZip: manyCodeZip })
+check(
+  'notes budget is untouched by code files',
+  noNotes.files.every((f) => f.work)
+)
+const codeBg = planningPrompt(
+  { ...proj, material: { files: 2, skipped: 0, work: written.filter((f) => f.work).length } },
+  'session',
+  undefined,
+  written
+)
+check(
+  'the CEO is told which working files arrived, by name, and that they are committed',
+  /already in the project folder and committed/.test(codeBg) &&
+    codeBg.includes('css/style.css') &&
+    codeBg.includes('from-chat/index.html') &&
+    !codeBg.includes('<file name="css/style.css">') &&
+    !codeBg.includes('h1{color:red}')
+)
+check(
+  'the saved project keeps the working-file count',
+  storedProject({ ...proj, material: { files: 2, skipped: 0, work: 7 } })?.material?.work === 7
+)
+
+// The CEO reads HANDOFF.md first, and is told what it is.
+const handoffProj: ProjectState = { ...proj, material: { files: both.files.length, skipped: 0 } }
+const hp = planningPrompt(handoffProj, 'session', undefined, both.files)
+check(
+  'prompt names HANDOFF.md and says to read it first',
+  /HANDOFF\.md is a handoff[^]*read it first/.test(hp) &&
+    hp.indexOf('<file name="HANDOFF.md">') < hp.indexOf('<file name="from-chat/HANDOFF.md">') &&
+    hp.indexOf('<file name="HANDOFF.md">') < hp.indexOf('pasted-notes.md')
+)
+check(
+  'without a handoff the prompt does not mention one',
+  !/HANDOFF\.md is a handoff/.test(planningPrompt(proj, 'session', undefined, read.files))
+)
+const bothDir = (await makeProjectFolder('Moved', 'x', parent)).dir
+writeMaterial(bothDir, both.files, false)
+check(
+  'handoff files are copied under .crew/imported',
+  readFileSync(join(bothDir, '.crew', 'imported', 'HANDOFF.md'), 'utf8') === 'pasted handoff' &&
+    existsSync(join(bothDir, '.crew', 'imported', 'from-chat', 'site', 'menu.md'))
+)
+
+// The prompt the Owner copies into Claude.
+const asks = ['Goal', 'Decisions so far', 'Current state', 'Open questions', 'Next steps', 'Files']
+check(
+  'handoff prompt asks for HANDOFF.md with every section',
+  HANDOFF_PROMPT.includes('HANDOFF.md') && asks.every((h) => HANDOFF_PROMPT.includes(`# ${h}`))
+)
+check(
+  'handoff prompt asks for a zip of HANDOFF.md and the files',
+  /zip file/.test(HANDOFF_PROMPT) && /files you made/.test(HANDOFF_PROMPT)
+)
+check(
+  'handoff prompt has a fallback: print one copyable block when files cannot be made',
+  /can't create files[^]*one block of text/.test(HANDOFF_PROMPT)
+)
+
+// The dialog and the handlers are wired up.
+const dialog = readFileSync('src/renderer/src/components/NewProjectDialog.tsx', 'utf8')
+check(
+  'dialog has Move a chat from Claude, Copy handoff prompt, the zip picker and the skipped notice',
+  dialog.includes('Move a chat from Claude') &&
+    dialog.includes('Copy handoff prompt') &&
+    dialog.includes('pickHandoffZip') &&
+    dialog.includes('bring-in-skipped')
+)
+const index = readFileSync('src/main/index.ts', 'utf8')
+check(
+  'main registers the zip picker and the preview',
+  index.includes("'project:pickHandoffZip'") && index.includes("'project:previewMaterial'")
 )
 
 rmSync(tmp, { recursive: true, force: true })
