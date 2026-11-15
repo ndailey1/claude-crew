@@ -1,5 +1,5 @@
 // UI review screenshots at 2x: 1440x900, 1728x1117 and 2560x1440 in Midnight and Daylight,
-// plus the approvals inbox, settings and dialogs. Approvals and feed entries are faked in the
+// plus the approvals inbox, Settings, the menus and dialogs. Approvals and feed entries are faked in the
 // renderer only. Runs against a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-shots.mts
 import './test-env.mts'
@@ -178,6 +178,17 @@ if (fake) {
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${shots}/${tag}-${themes.at(-1)}-${sizes[0]}-7-settings.png` })
   await page.keyboard.press('Escape')
+  // The ? menu, a teammate's ⋯ menu and the crew menu.
+  for (const [button, name] of [
+    ['.help-button', '7b-help'],
+    ['.comms-more', '7c-more'],
+    ['.crew-switch', '7d-crews']
+  ]) {
+    await page.locator(button).click()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${shots}/${tag}-${themes.at(-1)}-${sizes[0]}-${name}.png` })
+    await page.keyboard.press('Escape')
+  }
   await page.locator('button', { hasText: '+ Agent' }).click()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${shots}/${tag}-${themes.at(-1)}-${sizes[0]}-8-add.png` })

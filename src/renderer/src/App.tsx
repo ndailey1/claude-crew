@@ -719,7 +719,7 @@ function App(): React.JSX.Element {
                         setCommanding(true)
                       }}
                     >
-                      Find a teammate, a screen or an action
+                      Find anything
                     </button>
                   </dd>
                   <dt>{MOD}1-9</dt>

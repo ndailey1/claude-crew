@@ -2551,6 +2551,10 @@ textarea:focus {
 .shortcut-list dd {
   margin: 0;
 }
+.shortcut-list .link {
+  font: inherit;
+  text-align: left;
+}
 .icon-button {
   display: grid;
   place-items: center;
