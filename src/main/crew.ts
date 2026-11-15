@@ -2893,7 +2893,6 @@ export class Crew {
 
   private start(a: StoredAgent, restored?: StoredSession): void {
     const id = a.id
-    const name = (): string => this.agents.find((x) => x.id === id)?.name ?? id
     this.sessions.set(
       id,
       new AgentSession(
@@ -2920,15 +2919,6 @@ export class Crew {
               key,
               sessionId,
               approved: false
-            }),
-          budgetStop: (text) =>
-            this.addAwayItem({
-              kind: 'budget',
-              id: randomUUID(),
-              ts: Date.now(),
-              agentId: id,
-              agentName: name(),
-              text
             }),
           rateLimit: (info) => this.rateLimit(id, info),
           // The CEO and Guide never wait for a slot: their turns are short.

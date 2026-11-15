@@ -8,7 +8,6 @@ import type {
   PermissionResult,
   SDKMessage
 } from '@anthropic-ai/claude-agent-sdk'
-import { PAUSED_BUDGET } from '../shared/types'
 import type {
   AgentEvent,
   AgentInfo,
@@ -189,7 +188,6 @@ export interface SessionHooks {
     key: string,
     sessionId: string | null
   ): void
-  budgetStop(text: string): void
   // The plan's usage limit was reached (status 'rejected') or is fine again.
   rateLimit(info: RateLimit): void
   // One of the crew's run slots (at most N managers work at once): resolves with its release
@@ -320,7 +318,21 @@ function grantKey(toolName: string, input: Record<string, unknown>): string {
   return createHash('sha1').update(JSON.stringify(body)).digest('hex')
 }
 
-const usd = (n: number): string => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
+// What a task that ended on the plan's usage limit reports to whoever sent it (the CEO, the
+// Owner): plain words, so it reads as a limit to wait out and not as a crash.
+export function usageLimitText(limit: RateLimit, detail: string): string {
+  const when = limit.resetsAt
+    ? ` It resets ${new Date(limit.resetsAt * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`
+    : ''
+  const extra = detail.replace(/^: /, '').trim()
+  return (
+    "Stopped: the Claude plan's usage limit is reached (not a crash)." +
+    when +
+    ' Nothing new starts until then; resend the task afterwards.' +
+    (extra ? ` Claude said: ${extra}` : '')
+  )
+}
+
 
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
@@ -365,6 +377,8 @@ export class AgentSession {
   private listed = false
   // The last thing the teammate said this task, kept for the report if a cap cuts it short.
   private lastSaid = ''
+  // Set while the plan's usage limit is rejecting requests, so a task that ends on it says so.
+  private limitHit: RateLimit | null = null
   private streamed: { text: string; thinking: boolean } | null = null
   private streamTimer: ReturnType<typeof setTimeout> | undefined
   private outcome: TaskOutcome | null = null
@@ -598,26 +612,6 @@ export class AgentSession {
     let blocked = this.hooks?.planBlock() ?? null
     if (blocked) return this.holdForPlan(task, blocked)
     this.usage = rollDay(this.usage)
-    const caps = this.config.caps
-    const dayLeft = caps.dayUsd !== null ? caps.dayUsd - this.usage.today.costUsd : null
-    if (dayLeft !== null && dayLeft <= 0) {
-      // Over the daily budget: keep the task and hold the queue until the Owner resumes it.
-      this.queue.unshift(task)
-      this.update({ paused: PAUSED_BUDGET, queued: this.queue.length, activity: 'Out of budget' })
-      this.budgetStop(
-        `Daily budget of ${usd(caps.dayUsd!)} reached (${usd(this.usage.today.costUsd)} spent ` +
-          'today), so the next task was not started. Raise the cap in Config or wait until ' +
-          'tomorrow, then resume the queue.'
-      )
-      this.hooks?.changed()
-      return
-    }
-    // Whichever cap is tighter: the per-task budget or what is left of today's.
-    const budget =
-      caps.taskUsd !== null && dayLeft !== null
-        ? Math.min(caps.taskUsd, dayLeft)
-        : (caps.taskUsd ?? dayLeft)
-    const dayBound = dayLeft !== null && (caps.taskUsd === null || dayLeft < caps.taskUsd)
     const prompt = task.resumed ? RESUME_NOTE + task.prompt : task.prompt
 
     this.abort = new AbortController()
@@ -695,8 +689,6 @@ export class AgentSession {
             model: task.model ?? this.config.model ?? undefined,
             effort: task.effort,
             includePartialMessages: true,
-            maxTurns: caps.taskTurns ?? undefined,
-            maxBudgetUsd: budget ?? undefined,
             tools: this.config.tools,
             disallowedTools: this.config.blockedTools,
             agents: this.config.staff.length ? this.staffDefinitions() : undefined,
@@ -769,8 +761,9 @@ export class AgentSession {
       this.steps = 0
       this.listed = false
       this.lastSaid = ''
+      this.limitHit = null
       try {
-        for await (const msg of await start(resume)) this.handle(msg, dayBound)
+        for await (const msg of await start(resume)) this.handle(msg)
       } catch (err) {
         // The saved conversation is gone (e.g. deleted from ~/.claude): start a fresh one.
         const missing = /No conversation found/i.test(String((err as Error)?.message ?? err))
@@ -779,7 +772,7 @@ export class AgentSession {
         task.resumeId = undefined
         this.update({ sessionId: null })
         this.notice("Couldn't find the previous conversation, so this task starts a new session.")
-        for await (const msg of await start(undefined)) this.handle(msg, dayBound)
+        for await (const msg of await start(undefined)) this.handle(msg)
       }
       // The session ended without the staff in the background reporting back.
       if (this.interim && !this.outcome) this.complete(this.interim.result)
@@ -1318,12 +1311,6 @@ export class AgentSession {
     this.emitPermissions()
   }
 
-  private budgetStop(text: string): void {
-    this.push({ kind: 'error', ts: Date.now(), text: `Budget stop: ${text}` })
-    this.emit({ type: 'budget_stop', text })
-    this.hooks?.budgetStop(text)
-  }
-
   // Adds this task's usage and returns the task's total so far. Results carry the session's
   // running totals (resumes included), so the task's share is the growth since the last result
   // of the same session.
@@ -1397,7 +1384,7 @@ export class AgentSession {
     this.notice("Auto isn't available here, so they ask first.")
   }
 
-  private handle(msg: SDKMessage, dayBound = false): void {
+  private handle(msg: SDKMessage): void {
     const ts = Date.now()
     switch (msg.type) {
       case 'system':
@@ -1554,6 +1541,7 @@ export class AgentSession {
           resetsAt: r.resetsAt
         }
         this.emit({ type: 'rate_limit', rateLimit })
+        this.limitHit = r.status === 'rejected' ? rateLimit : null
         this.hooks?.rateLimit(rateLimit)
         break
       }
@@ -1577,21 +1565,13 @@ export class AgentSession {
         }
         // The whole task so far, which may span several results.
         const usage = this.tally(msg)
-        const caps = this.config.caps
-        const limit =
-          msg.subtype === 'error_max_turns'
-            ? `reached the limit of ${caps.taskTurns ?? '?'} turn${caps.taskTurns === 1 ? '' : 's'} for one task`
-            : msg.subtype === 'error_max_budget_usd'
-              ? dayBound
-                ? `reached the daily budget of ${usd(caps.dayUsd ?? 0)}`
-                : `reached the ${usd(caps.taskUsd ?? 0)} budget for one task`
-              : null
         const errors = 'errors' in msg && msg.errors?.length ? `: ${msg.errors.join('; ')}` : ''
         const text =
-          msg.subtype === 'success'
+          msg.subtype === 'success' && !(this.limitHit && !ok)
             ? msg.result
-            : limit
-              ? `Stopped: ${limit}.${this.progressNote()}`
+            : this.limitHit
+              ? usageLimitText(this.limitHit, msg.subtype === 'success' ? msg.result : errors) +
+                this.progressNote()
               : `${msg.subtype.replace(/_/g, ' ')}${errors}`
         const result: TaskResult = {
           ok,
@@ -1618,17 +1598,12 @@ export class AgentSession {
           break
         }
         this.complete(result)
-        if (limit) {
-          if (dayBound && msg.subtype === 'error_max_budget_usd')
-            this.update({ paused: PAUSED_BUDGET })
-          this.budgetStop(`${this.info.name} ${limit} (${usd(usage.costUsd)} spent on it).`)
-        }
         break
       }
     }
   }
 
-  // What got done before a cap cut the task short, for the report: the checklist and the last
+  // What got done before a usage limit cut the task short, for the report: the checklist and the last
   // thing said, so whoever reads it (the CEO, the Owner) can tell what is left.
   private progressNote(): string {
     const steps =
