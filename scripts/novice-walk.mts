@@ -3,6 +3,7 @@
 // quit and come back. Screenshots and the visible text of every beat go to WALK_TMP so a person
 // can judge each screen as a beginner would. Live tasks run on the user's plan (default models).
 //   npx electron-vite build && WALK_TMP=<scratch> npx tsx scripts/novice-walk.mts
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'

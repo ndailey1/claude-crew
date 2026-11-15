@@ -8,6 +8,7 @@
 // summed up by its own first words; a teammate adds a suggestion with its own tool; and Start
 // now goes through the CEO to the item's manager and is marked done when the work is back.
 // Usage: TODO_TMP=<scratch dir> [LIVE=1] npx tsx scripts/todo-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

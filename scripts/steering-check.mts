@@ -6,6 +6,7 @@
 // in the middle of a long job is interrupted with Send now, takes the new instruction up, and
 // then still does the request that was waiting in its queue.
 // Usage: STEERING_TMP=<scratch dir> [LIVE=1] npx tsx scripts/steering-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

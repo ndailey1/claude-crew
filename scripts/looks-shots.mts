@@ -3,6 +3,7 @@
 // the window moved off-screen so a stray mouse can't change hover states. No agent tasks run:
 // working states are faked through the world's debug hook.
 // Usage: SHOTS=dir USER_DATA=dir TAG=after npx tsx scripts/looks-shots.mts (after a build)
+import './test-env.mts'
 import { _electron as electron, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

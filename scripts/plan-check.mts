@@ -7,6 +7,7 @@
 // make a file plans first and changes nothing, takes a requested change into a second plan,
 // and only makes the file once that plan is approved.
 // Usage: PLAN_TMP=<scratch dir> [LIVE=1] npx tsx scripts/plan-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

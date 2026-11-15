@@ -6,6 +6,7 @@
 // closed is sent once when it opens, marked as coming from the schedule.
 // Runs against a throwaway userData.
 // Usage: SCHEDULE_TMP=<scratch dir> [LIVE=1] npx tsx scripts/schedule-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

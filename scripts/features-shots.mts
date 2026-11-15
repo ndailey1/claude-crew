@@ -2,6 +2,7 @@
 // scripts/features-check.mts leaves behind (so usage, rules and hand-offs are populated).
 // One tiny Haiku task is started to show a live approval card, then denied.
 //   FEATURES_TMP=/same/scratch npx tsx scripts/features-shots.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'

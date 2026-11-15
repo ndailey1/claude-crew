@@ -9,6 +9,7 @@
 // the main process (no agent runs), and every decision the app sends is recorded there.
 // Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> npx tsx scripts/keys-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

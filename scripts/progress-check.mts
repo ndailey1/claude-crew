@@ -4,6 +4,7 @@
 // list, what was already earned raises no toast, a new level and a new trophy each do, the
 // shelf lists them, and trophies are kept with the crew.
 // Usage: PROGRESS_TMP=<scratch dir> npx tsx scripts/progress-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

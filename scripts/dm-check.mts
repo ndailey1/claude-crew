@@ -1,5 +1,6 @@
 // One agent messages another over the crew board; the idle target is woken and sees the DM.
 // Runs against a throwaway userData so the real crew is untouched. Uses tiny Haiku tasks.
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

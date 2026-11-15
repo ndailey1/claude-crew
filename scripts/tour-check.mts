@@ -14,6 +14,7 @@
 // userData, the demo folder (CREW_DEMO_DIR) and agent folders all live under TOUR_TMP, and
 // "Open my website" is stubbed so no browser opens.
 //   npx electron-vite build && TOUR_TMP=/some/scratch MODE=live npx tsx scripts/tour-check.mts
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import {

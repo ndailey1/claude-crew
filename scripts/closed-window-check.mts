@@ -1,6 +1,7 @@
 // A show or hide reported for a window that is already gone must not throw (Electron's own
 // listener otherwise raises "Object has been destroyed" as an error dialog). No Claude calls.
 // Usage: CLOSED_TMP=<scratch dir> npx tsx scripts/closed-window-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { resolve } from 'node:path'
 

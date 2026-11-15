@@ -7,6 +7,7 @@
 // Build mode's "leave without saving" and "auto-arrange" confirms are checked, not shown.
 // Run after `npx electron-vite build`:
 //   USERDATA=<scratch> SHOTS=<dir> npx tsx scripts/novice-shots.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'

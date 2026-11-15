@@ -1,5 +1,6 @@
 // Two agents on one repo get overlapping tasks; the board should flag the conflict to both.
 // Runs against a throwaway userData so the real crew is untouched. Uses two tiny Haiku tasks.
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'

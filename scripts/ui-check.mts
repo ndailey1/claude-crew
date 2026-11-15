@@ -2,6 +2,7 @@
 // Comms approval panel, the composer's @ picker and slash commands, reduced motion. Runs against
 // a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'

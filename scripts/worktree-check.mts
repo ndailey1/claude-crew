@@ -5,6 +5,7 @@
 // and be recorded on the board (edit and branch). The CEO's first-steps turn is stopped at once.
 // Throwaway userData and project folder, window off-screen.
 //   npx electron-vite build && WORKTREE_TMP=<scratch> npx tsx scripts/worktree-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

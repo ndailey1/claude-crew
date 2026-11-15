@@ -2,6 +2,7 @@
 // plus the approvals inbox, settings and dialogs. Approvals and feed entries are faked in the
 // renderer only. Runs against a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-shots.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'

@@ -4,6 +4,7 @@
 // "while you were away" headline, and the Owner walking the office. A handful of tiny Haiku
 // calls on your plan. Window off-screen, userData asserted.
 //   npx electron-vite build && SHOTS=<dir> USER_DATA=<scratch> npx tsx scripts/ceo-shots.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

@@ -5,6 +5,7 @@
 // paused / waiting-for-a-slot on the map, review & land, orphan cleanup.
 // Runs against a throwaway userData and git repo; live tasks are tiny and use Haiku.
 //   npx electron-vite build && FEATURES_TMP=/some/scratch npx tsx scripts/features-check.mts
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

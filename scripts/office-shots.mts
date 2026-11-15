@@ -5,6 +5,7 @@
 // Runs against a throwaway userData, with the window moved off-screen; no agent tasks run:
 // working states are faked through the world's debug hook.
 // Usage: SHOTS=dir USER_DATA=dir TAG=after npx tsx scripts/office-shots.mts (after a build)
+import './test-env.mts'
 import { _electron as electron, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

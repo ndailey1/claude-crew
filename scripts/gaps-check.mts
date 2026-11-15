@@ -2,6 +2,7 @@
 // in the composer and clickable office furniture. Runs against a throwaway userData and sends
 // no tasks: stream and log events are faked in the renderer only.
 // Run after `npx electron-vite build`: tsx scripts/gaps-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'

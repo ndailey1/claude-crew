@@ -2,6 +2,7 @@
 // MISUSE_TMP), window off-screen; a few tiny live Haiku tasks. Prints PASS/FAIL per scenario
 // and a summary; exits 0 so a baseline run can record failures.
 //   npx electron-vite build && MISUSE_TMP=<scratch> npx tsx scripts/novice-misuse-check.mts
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'

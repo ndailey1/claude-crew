@@ -6,6 +6,7 @@
 // asked to load a switched-off skill is refused without the Owner being asked.
 // Runs against a throwaway userData.
 // Usage: CAPS_TMP=<scratch dir> [LIVE=1] npx tsx scripts/caps-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

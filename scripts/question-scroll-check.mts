@@ -5,6 +5,7 @@
 // room, at the usual window size and at the smallest one. The question is faked through the
 // main process (no agent runs). Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> npx tsx scripts/question-scroll-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'

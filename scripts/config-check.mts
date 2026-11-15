@@ -1,3 +1,4 @@
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

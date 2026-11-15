@@ -4,6 +4,7 @@
 // real ~/.local/bin/claude (only `--version` and codesign are run on it), and the app's banner
 // on a scratch userData. No model calls.
 //   npx electron-vite build && npx tsx scripts/claude-binary-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'

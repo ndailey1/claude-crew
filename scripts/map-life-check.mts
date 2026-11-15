@@ -4,6 +4,7 @@
 // by themselves, and neither shows for someone who asked their computer for less motion. Someone
 // who has finished stays at their desk until all the work they could be waiting on is finished.
 // Usage: MAPLIFE_TMP=<scratch dir> npx tsx scripts/map-life-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

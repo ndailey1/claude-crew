@@ -6,6 +6,7 @@
 // With LIVE=1, two tiny questions for Guide (Haiku, on your Claude plan) check that a resumed
 // conversation really carries on in the same session.
 // Usage: HISTORY_TMP=<scratch dir> [LIVE=1] npx tsx scripts/history-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

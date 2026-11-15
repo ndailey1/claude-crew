@@ -10,6 +10,7 @@
 // Runs in a scratch folder (userData, two throwaway git repos, agent folders) with the window
 // moved off-screen. Usage: CREWS_TMP=<scratch dir> [LIVE=1] npx tsx scripts/crews-check.mts
 // (after a build)
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import {

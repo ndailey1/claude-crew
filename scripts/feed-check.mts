@@ -3,6 +3,7 @@
 // and the finished feed, with and without "Show details", at 1440×900.
 // userData, the demo folder and the shots all live under FEED_TMP.
 //   npx electron-vite build && FEED_TMP=/some/scratch npx tsx scripts/feed-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

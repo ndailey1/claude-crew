@@ -4,6 +4,7 @@
 // With LIVE=1 (one small task on your Claude plan, in a scratch folder): a manager given a
 // three-step job keeps the checklist itself, through to every step done.
 // Usage: CHECKLIST_TMP=<scratch dir> [LIVE=1] npx tsx scripts/checklist-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

@@ -7,6 +7,7 @@
 // own files alone, and the CEO hands out nothing until told. Throwaway userData (SCRIPT_TMP),
 // the clone in sandbox/import-test, screenshots in SHOTS.
 //   npx electron-vite build && [SETUP=describe] npx tsx scripts/import-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'

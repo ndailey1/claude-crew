@@ -3,6 +3,7 @@
 // map's debug hook: the map stays in daylight at any hour, the weather follows what Claude
 // reports about the plan, and the switch in Settings turns it off and is remembered.
 // Usage: AMBIENCE_TMP=<scratch dir> npx tsx scripts/ambience-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

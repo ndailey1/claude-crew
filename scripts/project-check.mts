@@ -10,6 +10,7 @@
 // delegated, to keep it cheap. Throwaway userData and projects folder (CREW_PROJECTS_DIR),
 // window off-screen.
 //   npx electron-vite build && PROJECT_TMP=<scratch> [SETUP=describe] npx tsx scripts/project-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'

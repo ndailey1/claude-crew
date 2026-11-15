@@ -1,3 +1,4 @@
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { rmSync } from 'node:fs'
 import { resolve } from 'node:path'

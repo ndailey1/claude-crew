@@ -5,6 +5,7 @@
 // crew is loading. The pending request is faked through the main process like keys-check.
 // Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> npx tsx scripts/sounds-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

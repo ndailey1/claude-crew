@@ -4,6 +4,7 @@
 // room, any side of it can be dragged to resize, a room dropped near another sticks to it, and
 // leaving with changes not saved asks first from every control that leaves.
 // Usage: BUILD_TMP=<scratch dir> npx tsx scripts/build-check.mts (after a build)
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'

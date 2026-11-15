@@ -12,6 +12,7 @@
 // The account check is stubbed (CREW_PLAN_STUB) so the plan-only block can be staged; the
 // tasks themselves run on the real Claude login.
 //   npx electron-vite build && DELEGATION_TMP=<scratch> npx tsx scripts/delegation-check.mts
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

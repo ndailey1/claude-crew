@@ -3,6 +3,7 @@
 // new manager must appear with its own worktree and crew/<id> branch, no spend limits,
 // a line in the Hires list, and go again with Remove. Everything is stopped once the hire exists.
 //   npx electron-vite build && HIRING_TMP=<scratch> npx tsx scripts/hiring-live.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'

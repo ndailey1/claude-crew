@@ -8,6 +8,7 @@
 // Runs in a scratch folder with the window off-screen and the tour off:
 //   npx electron-vite build && GUIDE_TMP=<scratch dir> npx tsx scripts/guide-check.mts
 // LIVE=0 skips the model calls.
+import './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
