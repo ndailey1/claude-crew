@@ -332,12 +332,15 @@ export function readMaterial(
   return { files, skipped }
 }
 
+const CLASH = new Set(['EEXIST', 'ENOTDIR', 'EISDIR'])
+
 // Copies the material into the project: notes in .crew/imported (the originals are never
 // touched), working files into the project folder itself, where the crew builds on them. A working
 // file never replaces one already there: it goes under from-chat/ instead. With git the .crew
 // folder is kept out of the repository, so personal notes are never committed or handed to the
 // managers' working copies; only the CEO's summary reaches the team. Returns the material with
-// each working file's name set to where it was written.
+// each working file's name set to where it was written (a file that clashes with a folder of the
+// same name is left out).
 export function writeMaterial(
   dir: string,
   files: MaterialFile[],
@@ -356,8 +359,15 @@ export function writeMaterial(
         to = join(dir, name)
       }
       if (relative(base, to).startsWith('..') || (f.work && existsSync(to))) continue
-      mkdirSync(dirname(to), { recursive: true })
-      writeFileSync(to, f.text)
+      try {
+        mkdirSync(dirname(to), { recursive: true })
+        writeFileSync(to, f.text)
+      } catch (err) {
+        // A file and a folder with the same name (a.js and a.js/): skip the one that clashes
+        // rather than failing the whole project. Any other error is still real.
+        if (CLASH.has((err as NodeJS.ErrnoException)?.code ?? '')) continue
+        throw err
+      }
       written.push({ ...f, name })
     }
     if (hasRepo) {

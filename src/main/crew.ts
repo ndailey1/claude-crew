@@ -1658,7 +1658,7 @@ export class Crew {
     const brought = written.length
       ? {
           files: written.length - work,
-          skipped: material.skipped,
+          skipped: material.skipped + (material.files.length - written.length),
           ...(work > 0 && { work })
         }
       : undefined

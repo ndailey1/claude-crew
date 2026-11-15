@@ -602,6 +602,34 @@ check(
     : true,
   tracked
 )
+// A file and a folder with the same name (a.js and a.js/b.js) must not fail the project: the
+// entry that clashes is left out and the rest are written, whichever comes first.
+for (const [label, order] of [
+  ['file first', ['a.js', 'a.js/b.js', 'ok.js']],
+  ['folder first', ['a.js/b.js', 'a.js', 'ok.js']]
+] as const) {
+  const clash = join(tmp, `clash-${label.replace(' ', '-')}`)
+  mkdirSync(clash, { recursive: true })
+  let out: ReturnType<typeof writeMaterial> = []
+  const err = throws(() => {
+    out = writeMaterial(
+      clash,
+      order.map((name) => ({ name, text: `// ${name}`, work: true })),
+      false
+    )
+  })
+  check(`a file and a folder of the same name: no error (${label})`, err === '', err)
+  check(
+    // File first, the folder's file clashes and is skipped; folder first, a.js already has a
+    // folder in its place, so it goes under from-chat/ like any file that is already there.
+    `the clash is skipped or moved aside, the others are written (${label})`,
+    out.some((f) => f.name === 'ok.js') &&
+      existsSync(join(clash, 'ok.js')) &&
+      (label === 'file first' ? out.length === 2 : out.some((f) => f.name === 'from-chat/a.js')),
+    JSON.stringify(out.map((f) => f.name))
+  )
+}
+
 const climb = join(tmp, 'climb')
 mkdirSync(climb, { recursive: true })
 const keep = writeMaterial(climb, [{ name: '../../outside.py', text: 'x', work: true }], false)
