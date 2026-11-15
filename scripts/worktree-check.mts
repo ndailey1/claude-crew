@@ -5,7 +5,7 @@
 // and be recorded on the board (edit and branch). The CEO's first-steps turn is stopped at once.
 // Throwaway userData and project folder, window off-screen.
 //   npx electron-vite build && WORKTREE_TMP=<scratch> npx tsx scripts/worktree-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -54,7 +54,7 @@ const app = await electron.launch({
   cwd: userData
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}; refusing to touch the real crew`)
 }

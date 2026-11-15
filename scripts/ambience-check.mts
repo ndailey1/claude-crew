@@ -3,7 +3,7 @@
 // map's debug hook: the map stays in daylight at any hour, the weather follows what Claude
 // reports about the plan, and the switch in Settings turns it off and is remembered.
 // Usage: AMBIENCE_TMP=<scratch dir> npx tsx scripts/ambience-check.mts (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -39,7 +39,7 @@ const app = await electron.launch({
   cwd: root
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

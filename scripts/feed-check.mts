@@ -3,7 +3,7 @@
 // and the finished feed, with and without "Show details", at 1440×900.
 // userData, the demo folder and the shots all live under FEED_TMP.
 //   npx electron-vite build && FEED_TMP=/some/scratch npx tsx scripts/feed-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -23,7 +23,7 @@ const app = await electron.launch({
   env: { ...process.env, CREW_TOUR: 'off', CREW_DEMO_DIR: demoBase }
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

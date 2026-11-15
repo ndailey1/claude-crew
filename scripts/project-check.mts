@@ -10,7 +10,7 @@
 // delegated, to keep it cheap. Throwaway userData and projects folder (CREW_PROJECTS_DIR),
 // window off-screen.
 //   npx electron-vite build && PROJECT_TMP=<scratch> [SETUP=describe] npx tsx scripts/project-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -31,7 +31,7 @@ const app = await electron.launch({
   cwd: userData
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}; refusing to touch the real crew`)
 }

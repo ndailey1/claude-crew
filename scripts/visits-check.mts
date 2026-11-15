@@ -5,7 +5,7 @@
 // directly (no Claude calls); with LIVE=1 one real hand-off on Haiku checks that the app sends
 // the visit for a delegation and for the report back. Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> [LIVE=1] npx tsx scripts/visits-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -21,7 +21,7 @@ const app = await electron.launch({
   cwd: userData
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}; refusing to touch the real crew`)
 }

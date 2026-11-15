@@ -3,7 +3,7 @@
 // new manager must appear with its own worktree and crew/<id> branch, no spend limits,
 // a line in the Hires list, and go again with Remove. Everything is stopped once the hire exists.
 //   npx electron-vite build && HIRING_TMP=<scratch> npx tsx scripts/hiring-live.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -46,7 +46,7 @@ const app = await electron.launch({
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`],
   cwd: userData
 })
-if ((await app.evaluate(({ app }) => app.getPath('userData'))) !== userData) {
+if (!samePath(await app.evaluate(({ app }) => app.getPath('userData')), userData)) {
   await app.close()
   throw new Error('userData is not the scratch folder; refusing to touch the real crew')
 }

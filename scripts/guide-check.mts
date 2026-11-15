@@ -8,7 +8,7 @@
 // Runs in a scratch folder with the window off-screen and the tour off:
 //   npx electron-vite build && GUIDE_TMP=<scratch dir> npx tsx scripts/guide-check.mts
 // LIVE=0 skips the model calls.
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -49,7 +49,7 @@ async function launch(userData: string): Promise<void> {
     env: { ...(process.env as Record<string, string>), CREW_TOUR: 'off' }
   })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

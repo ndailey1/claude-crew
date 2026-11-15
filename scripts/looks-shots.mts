@@ -3,7 +3,7 @@
 // the window moved off-screen so a stray mouse can't change hover states. No agent tasks run:
 // working states are faked through the world's debug hook.
 // Usage: SHOTS=dir USER_DATA=dir TAG=after npx tsx scripts/looks-shots.mts (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -20,7 +20,7 @@ const app = await electron.launch({
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

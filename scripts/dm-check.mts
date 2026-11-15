@@ -1,6 +1,6 @@
 // One agent messages another over the crew board; the idle target is woken and sees the DM.
 // Runs against a throwaway userData so the real crew is untouched. Uses tiny Haiku tasks.
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -16,7 +16,7 @@ const app = await electron.launch({
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

@@ -5,7 +5,7 @@
 // paused / waiting-for-a-slot on the map, review & land, orphan cleanup.
 // Runs against a throwaway userData and git repo; live tasks are tiny and use Haiku.
 //   npx electron-vite build && FEATURES_TMP=/some/scratch npx tsx scripts/features-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -66,7 +66,7 @@ async function launch(): Promise<void> {
     env: { ...process.env, CREW_GH: ghStub, CREW_TOUR: 'off' }
   })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

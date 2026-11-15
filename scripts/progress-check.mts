@@ -4,7 +4,7 @@
 // levels, what was already earned raises no toast, a new level and a new trophy each do, the
 // shelf lists them, and trophies are kept with the crew.
 // Usage: PROGRESS_TMP=<scratch dir> npx tsx scripts/progress-check.mts (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -116,7 +116,7 @@ const app = await electron.launch({
   cwd: root
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

@@ -10,7 +10,7 @@
 // Runs in a scratch folder (userData, two throwaway git repos, agent folders) with the window
 // moved off-screen. Usage: CREWS_TMP=<scratch dir> [LIVE=1] npx tsx scripts/crews-check.mts
 // (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import {
@@ -195,7 +195,7 @@ const seededFiles = readdirSync(userData).sort()
 async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ args: [mainJs, `--user-data-dir=${userData}`], cwd: root })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

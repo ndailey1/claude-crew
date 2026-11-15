@@ -6,7 +6,7 @@
 // in the middle of a long job is interrupted with Send now, takes the new instruction up, and
 // then still does the request that was waiting in its queue.
 // Usage: STEERING_TMP=<scratch dir> [LIVE=1] npx tsx scripts/steering-check.mts (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -81,7 +81,7 @@ const launch = async (): Promise<[ElectronApplication, Page]> => {
     cwd: root
   })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

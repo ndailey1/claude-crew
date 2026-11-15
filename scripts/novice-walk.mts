@@ -3,7 +3,7 @@
 // quit and come back. Screenshots and the visible text of every beat go to WALK_TMP so a person
 // can judge each screen as a beginner would. Live tasks run on the user's plan (default models).
 //   npx electron-vite build && WALK_TMP=<scratch> npx tsx scripts/novice-walk.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -35,7 +35,7 @@ async function launch(): Promise<void> {
   const env = { ...(process.env as Record<string, string>), CREW_TOUR: 'off' }
   app = await electron.launch({ args: [mainJs, `--user-data-dir=${userData}`], env })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

@@ -1,4 +1,4 @@
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type Page } from 'playwright'
 import { rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,7 +12,7 @@ const app = await electron.launch({
   args: [resolve('out/main/index.js'), `--user-data-dir=${scratch}`],
   env: { ...process.env, CREW_TOUR: 'off' }
 })
-if ((await app.evaluate(({ app }) => app.getPath('userData'))) !== scratch) {
+if (!samePath(await app.evaluate(({ app }) => app.getPath('userData')), scratch)) {
   await app.close()
   throw new Error(`userData is not ${scratch}; refusing to touch the real crew`)
 }

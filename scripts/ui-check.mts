@@ -2,7 +2,7 @@
 // Comms approval panel, the composer's @ picker and slash commands, reduced motion. Runs against
 // a throwaway userData and sends no tasks.
 // Run after `npx electron-vite build`: tsx scripts/ui-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -20,7 +20,7 @@ const app = await electron.launch({
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

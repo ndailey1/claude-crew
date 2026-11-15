@@ -1,4 +1,4 @@
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -20,7 +20,7 @@ await app.evaluate(({ Notification }) => {
   }
   void show
 })
-if ((await app.evaluate(({ app }) => app.getPath('userData'))) !== scratch) {
+if (!samePath(await app.evaluate(({ app }) => app.getPath('userData')), scratch)) {
   await app.close()
   throw new Error(`userData is not ${scratch}; refusing to touch the real crew`)
 }

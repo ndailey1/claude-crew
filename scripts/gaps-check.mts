@@ -2,7 +2,7 @@
 // in the composer and clickable office furniture. Runs against a throwaway userData and sends
 // no tasks: stream and log events are faked in the renderer only.
 // Run after `npx electron-vite build`: tsx scripts/gaps-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,7 @@ const app = await electron.launch({
   args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

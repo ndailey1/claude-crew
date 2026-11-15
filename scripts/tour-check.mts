@@ -14,7 +14,7 @@
 // userData, the demo folder (CREW_DEMO_DIR) and agent folders all live under TOUR_TMP, and
 // "Open my website" is stubbed so no browser opens.
 //   npx electron-vite build && TOUR_TMP=/some/scratch MODE=live npx tsx scripts/tour-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import {
@@ -101,7 +101,7 @@ async function launch(): Promise<void> {
   }
   app = await electron.launch({ args: [mainJs, `--user-data-dir=${userData}`], cwd, env })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

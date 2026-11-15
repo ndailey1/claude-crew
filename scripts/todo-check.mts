@@ -8,7 +8,7 @@
 // summed up by its own first words; a teammate adds a suggestion with its own tool; and Start
 // now goes through the CEO to the item's manager and is marked done when the work is back.
 // Usage: TODO_TMP=<scratch dir> [LIVE=1] npx tsx scripts/todo-check.mts (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -85,7 +85,7 @@ const app = await electron.launch({
   cwd: root
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

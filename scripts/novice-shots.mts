@@ -7,7 +7,7 @@
 // Build mode's "leave without saving" and "auto-arrange" confirms are checked, not shown.
 // Run after `npx electron-vite build`:
 //   USERDATA=<scratch> SHOTS=<dir> npx tsx scripts/novice-shots.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -28,7 +28,7 @@ const app = await electron.launch({
   ]
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }

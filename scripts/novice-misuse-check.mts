@@ -2,7 +2,7 @@
 // MISUSE_TMP), window off-screen; a few tiny live Haiku tasks. Prints PASS/FAIL per scenario
 // and a summary; exits 0 so a baseline run can record failures.
 //   npx electron-vite build && MISUSE_TMP=<scratch> npx tsx scripts/novice-misuse-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
@@ -31,7 +31,7 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const env = { ...(process.env as Record<string, string>), CREW_TOUR: 'off' }
   const app = await electron.launch({ args: [mainJs, `--user-data-dir=${userData}`], env })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

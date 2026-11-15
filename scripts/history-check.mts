@@ -6,7 +6,7 @@
 // With LIVE=1, two tiny questions for Guide (Haiku, on your Claude plan) check that a resumed
 // conversation really carries on in the same session.
 // Usage: HISTORY_TMP=<scratch dir> [LIVE=1] npx tsx scripts/history-check.mts (after a build)
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -59,7 +59,7 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
     args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
   })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

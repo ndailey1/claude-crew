@@ -5,7 +5,7 @@
 // crew is loading. The pending request is faked through the main process like keys-check.
 // Throwaway userData, window off-screen.
 //   npx electron-vite build && USER_DATA=<scratch> npx tsx scripts/sounds-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -21,7 +21,7 @@ const app = await electron.launch({
   cwd: userData
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}; refusing to touch the real crew`)
 }

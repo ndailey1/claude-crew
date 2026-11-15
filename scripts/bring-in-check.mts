@@ -9,7 +9,7 @@
 // dialog) holding a HANDOFF.md and more files than the caps allow, checks the dialog says how many
 // were left out, then Start planning and the CEO reads HANDOFF.md first.
 //   npx electron-vite build && PROJECT_TMP=<scratch> [MODE=skip] npx tsx scripts/bring-in-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -61,7 +61,7 @@ const app = await electron.launch({
   cwd: userData
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}; refusing to touch the real crew`)
 }

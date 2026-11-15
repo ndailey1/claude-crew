@@ -3,7 +3,7 @@
 // switch is remembered after a relaunch. The ⋯ menu in Comms holds the old buttons, and the crew
 // list has no level badge. Throwaway userData under SETTINGS_TMP; sends no tasks.
 //   npx electron-vite build && SETTINGS_TMP=/some/scratch npx tsx scripts/settings-check.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -29,7 +29,7 @@ const launch = async (): Promise<{ app: ElectronApplication; page: Page }> => {
     args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`]
   })
   const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-  if (actual !== userData) {
+  if (!samePath(actual, userData)) {
     await app.close()
     throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
   }

@@ -4,7 +4,7 @@
 // "while you were away" headline, and the Owner walking the office. A handful of tiny Haiku
 // calls on your plan. Window off-screen, userData asserted.
 //   npx electron-vite build && SHOTS=<dir> USER_DATA=<scratch> npx tsx scripts/ceo-shots.mts
-import './test-env.mts'
+import { samePath } from './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -27,7 +27,7 @@ const app = await electron.launch({
   cwd: userData
 })
 const actual = await app.evaluate(({ app }) => app.getPath('userData'))
-if (actual !== userData) {
+if (!samePath(actual, userData)) {
   await app.close()
   throw new Error(`userData is ${actual}, expected ${userData}; refusing to touch the real crew`)
 }
