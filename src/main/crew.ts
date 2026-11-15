@@ -14,7 +14,14 @@ import {
   type StoredSession,
   type TaskOutcome
 } from './agent'
-import { Board, delegationBrief, FAILURE_RULE, writeJson, type BoardAgent } from './board'
+import {
+  Board,
+  delegationBrief,
+  FAILURE_RULE,
+  reportText,
+  writeJson,
+  type BoardAgent
+} from './board'
 import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
 import { todoDone } from './todo-flow'
@@ -240,6 +247,12 @@ const REPORT_PROMPT =
   'That is the report above. Tell the Owner how it went in two to four plain sentences: what ' +
   "got done and anything that needs their attention. If the Owner's request still needs more " +
   "work, delegate the next step; otherwise don't start anything new."
+
+// What the CEO is told to do with a report that work was still running when the task ended.
+const NOT_FINISHED_PROMPT =
+  'That is the report above, and the work is NOT finished. Tell the Owner in two or three ' +
+  'plain sentences what was still running and what that means. Start nothing that needs ' +
+  "that work's result, and do not call it done; offer to send it out again."
 
 // What the CEO is told to do when the Owner stopped a manager's delegated task.
 const STOPPED_PROMPT =
@@ -2138,7 +2151,13 @@ export class Crew {
   ): void {
     if (isCeo(source) || !this.sessions.has(CEO_ID)) return
     const summary = clip(outcome.text.replace(/\s+/g, ' ').trim() || '(no summary)', 3000)
-    const result = outcome.stopped ? 'was stopped on' : outcome.ok ? 'finished' : 'FAILED'
+    const result = outcome.stopped
+      ? 'was stopped on'
+      : outcome.unfinished
+        ? 'did NOT FINISH'
+        : outcome.ok
+          ? 'finished'
+          : 'FAILED'
     const passedOn = handed.length
       ? ` Their result was handed on to ${handed.join(' and ')} as a new task (a hand-off rule).`
       : ''
@@ -2166,14 +2185,12 @@ export class Crew {
       this.emit({ type: 'visit', from: source.id, to: CEO_ID, why: 'report' })
       this.board.deliver(
         CEO_ID,
-        `${source.name} ${result} ${what}: "${clip(task.prompt, 300)}". ` +
-          `Their summary: ${summary}${passedOn}` +
-          (outcome.ok ? '' : ` ${FAILURE_RULE}`),
+        reportText(source.name, what, clip(task.prompt, 300), summary, passedOn, outcome),
         {
-          prompt: REPORT_PROMPT,
+          prompt: outcome.unfinished ? NOT_FINISHED_PROMPT : REPORT_PROMPT,
           from: source.name,
           display:
-            `${source.name} reported back${outcome.ok ? '' : ' (failed)'}: ` +
+            `${source.name} reported back${outcome.unfinished ? ' (not finished)' : outcome.ok ? '' : ' (failed)'}: ` +
             clip(firstLine(outcome.text, 200) || task.prompt, 200),
           request: task.request
         }

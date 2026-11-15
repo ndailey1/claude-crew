@@ -177,6 +177,23 @@ export const FAILURE_RULE =
   'If a manager keeps failing a task, tell the Owner plainly which task failed, who it was ' +
   "for and what went wrong, and let them decide. Never do that manager's work yourself to " +
   "cover for it, and never present your own reading or guess as the manager's result."
+// A manager's report as the CEO reads it. Work still running at the end leads with NOT
+// FINISHED, so it can't be taken for a finished report; a failure adds the failure rule.
+export function reportText(
+  name: string,
+  what: string,
+  task: string,
+  summary: string,
+  passedOn: string,
+  outcome: { ok: boolean; stopped?: boolean; unfinished?: string }
+): string {
+  const result = outcome.unfinished ? 'did NOT FINISH' : outcome.ok ? 'finished' : 'FAILED'
+  return (
+    (outcome.unfinished ? `NOT FINISHED: ${outcome.unfinished} still running. ` : '') +
+    `${name} ${result} ${what}: "${task}". Their summary: ${summary}${passedOn}` +
+    (outcome.ok || outcome.unfinished ? '' : ` ${FAILURE_RULE}`)
+  )
+}
 const clipTitle = (t: string): string => {
   const one = t.replace(/\s+/g, ' ').trim()
   return one.length > 120 ? one.slice(0, 119) + '…' : one

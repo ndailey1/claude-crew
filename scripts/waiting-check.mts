@@ -192,5 +192,41 @@ const agent = (s: any): { status: string; activity: string } => s.snapshot().age
   s.stopWait()
 }
 
+// 8. The CEO's report: NOT FINISHED leads, and is not worded as finished or as a failure.
+{
+  const { reportText, FAILURE_RULE } = await import('../src/main/board')
+  const args = [
+    'Investigator',
+    'the task you delegated',
+    'pre-check',
+    'ran the checks',
+    ''
+  ] as const
+  const nf = reportText(...args, { ok: false, unfinished: 'tour-check' })
+  check(
+    'report leads with NOT FINISHED',
+    nf.startsWith('NOT FINISHED: tour-check still running.'),
+    true
+  )
+  check('report is not worded as finished', /finished the task/.test(nf), false)
+  check(
+    'report says did NOT FINISH',
+    nf.includes('Investigator did NOT FINISH the task you delegated'),
+    true
+  )
+  check('report has no failure rule', nf.includes(FAILURE_RULE), false)
+  const ok = reportText(...args, { ok: true })
+  check(
+    'finished report unchanged',
+    ok.startsWith('Investigator finished the task you delegated: "pre-check".'),
+    true
+  )
+  check(
+    'failed report keeps the failure rule',
+    reportText(...args, { ok: false }).includes(FAILURE_RULE),
+    true
+  )
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
 process.exit(failed ? 1 : 0)
