@@ -684,6 +684,15 @@ export class Crew {
     // Work the CEO delegated for a request the Owner already made goes on too; anything the
     // Owner or a teammate typed to a manager still waits for the Owner's Resume.
     for (const a of this.managers()) this.sessions.get(a.id)?.resumeDelegated()
+    // Tasks held for a manager who is gone, or for a request that is gone, would wait forever.
+    const orphaned = this.board.dropOrphanedHeld(this.agents.map((a) => a.id))
+    if (orphaned.length)
+      this.applySettled(
+        { start: [], cancelled: orphaned },
+        'that manager is no longer in the crew',
+        false,
+        'Claude Crew'
+      )
     // A hold for the plan's limit outlives a restart until the limit resets.
     const limit = this.runtime.limit
     if (limit && limit.until !== null && limit.until > Date.now()) this.armLimit()

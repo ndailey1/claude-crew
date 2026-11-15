@@ -467,6 +467,19 @@ export class Board {
     return out
   }
 
+  // At startup: held tasks whose request is gone (nothing to report on, so they just go) or whose
+  // manager is not in the crew any more never start, nor what waits for them. Returns the ones
+  // to report, as dropHeld does.
+  dropOrphanedHeld(managerIds: string[]): HeldTask[] {
+    const noRequest = this.held.filter((h) => !this.delegations.has(h.request))
+    if (noRequest.length) {
+      this.held = this.held.filter((h) => !noRequest.includes(h))
+      this.changed()
+    }
+    const gone = new Set(this.held.map((h) => h.managerId).filter((id) => !managerIds.includes(id)))
+    return [...gone].flatMap((id) => this.dropHeld(id))
+  }
+
   // What the Board shows: each request with its tasks, newest request first.
   requests(): RequestProgress[] {
     return [...this.delegations.entries()].reverse().map(([id, list]) => ({

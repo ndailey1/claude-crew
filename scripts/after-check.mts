@@ -2,7 +2,7 @@
 // the app. It starts with their reports added, is cancelled (and whatever waited for it) when
 // one fails, shows as waiting on the Board, and survives a restart.
 // Usage: npx tsx scripts/after-check.mts
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Board } from '../src/main/board'
@@ -179,6 +179,56 @@ check(
 )
 check('the first finishing starts nothing', board2.settle(R5, a5, true, 'ok').start.length, 0)
 check('removing a manager with nothing held drops nothing', board2.dropHeld('nobody'), [])
+
+// A restart finds held tasks whose manager is gone or whose request is gone: they are dropped (the
+// first reported, the second just cleared), what waits for them with them, healthy ones stay.
+{
+  const R6 = 'r6'
+  const R7 = 'r7'
+  const first = board2.recordDelegation(R6, 'ok', 'step 1')
+  const orphan = board2.recordDelegation(R6, 'gone', 'step 2')
+  const behind = board2.recordDelegation(R6, 'ok', 'step 3')
+  const fine = board2.recordDelegation(R6, 'ok', 'step 4')
+  const hold6 = (entry: string, managerId: string, after: string[]): void =>
+    board2.hold({ id: entry, request: R6, entry, managerId, prompt: entry, from: 'CEO', after })
+  hold6(orphan, 'gone', [first])
+  hold6(behind, 'ok', [orphan])
+  hold6(fine, 'ok', [first])
+  const lost = board2.recordDelegation(R7, 'ok', 'lonely')
+  board2.hold({
+    id: lost,
+    request: R7,
+    entry: lost,
+    managerId: 'ok',
+    prompt: 'lonely',
+    from: 'CEO',
+    after: [first]
+  })
+  const stored = JSON.parse(readFileSync(file, 'utf8'))
+  delete stored.delegations[R7]
+  writeFileSync(file, JSON.stringify(stored))
+  const restarted = open()
+  const dropped = restarted.dropOrphanedHeld(['ok'])
+  check(
+    'startup: a held task of a missing manager is reported, with what waited for it',
+    dropped.map((h) => h.entry),
+    [orphan, behind]
+  )
+  check(
+    'startup: only the healthy held task stays',
+    restarted.heldTasks().map((h) => h.entry),
+    [fine]
+  )
+  check(
+    'startup: the missing manager and what waited are marked failed',
+    restarted
+      .requests()
+      .find((r) => r.id === R6)
+      ?.tasks.map((t) => t.status),
+    ['working', 'failed', 'failed', 'waiting']
+  )
+  check('startup: nothing to drop the second time', restarted.dropOrphanedHeld(['ok']), [])
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
 process.exit(failed ? 1 : 0)
