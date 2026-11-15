@@ -647,6 +647,9 @@ export class Crew {
     // it goes on by itself (a report must reach the Owner even if they resume nobody else).
     const ceo = this.sessions.get(CEO_ID)
     if (ceo?.snapshot().agent.paused === PAUSED_RESTART) ceo.resumeQueue()
+    // Work the CEO delegated for a request the Owner already made goes on too; anything the
+    // Owner or a teammate typed to a manager still waits for the Owner's Resume.
+    for (const a of this.managers()) this.sessions.get(a.id)?.resumeDelegated()
     // A hold for the plan's limit outlives a restart until the limit resets.
     const limit = this.runtime.limit
     if (limit && limit.until !== null && limit.until > Date.now()) this.armLimit()

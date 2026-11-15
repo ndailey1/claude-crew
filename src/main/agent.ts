@@ -196,6 +196,12 @@ export interface SessionHooks {
 
 export { PAUSED_RESTART }
 
+// Whether a queue held by a restart can carry on without the Owner: every task in it is work
+// the CEO delegated for a request the Owner already made. Anything else (what the Owner or a
+// teammate typed, a hand-off, an approved action) waits for the Owner to resume it.
+export const resumesAlone = (queue: Pick<QueuedTask, 'source'>[]): boolean =>
+  queue.length > 0 && queue.every((t) => t.source === 'delegated')
+
 // The conversation a task continues, or undefined for a fresh one. A task that names its own
 // (one restarted after it began, or an Approve now) goes back to it; what the Owner types continues
 // their last; otherwise it is as the member's conversation setting says. Other work that ran
@@ -579,6 +585,11 @@ export class AgentSession {
     this.update({ paused: null })
     this.hooks?.changed()
     if (!this.busy) this.next()
+  }
+
+  // After a restart: carries on by itself if all that is queued is the CEO's delegated work.
+  resumeDelegated(): void {
+    if (this.info.paused === PAUSED_RESTART && resumesAlone(this.queue)) this.resumeQueue()
   }
 
   clearQueue(why = 'the queue was cleared'): void {
