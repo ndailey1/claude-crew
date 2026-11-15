@@ -2282,7 +2282,7 @@ export class Crew {
     for (const h of settled.start) {
       const target = this.agents.find((a) => a.id === h.managerId)
       if (!target) {
-        settled.cancelled.push(h)
+        settled.cancelled.push(h, ...this.board.settle(h.request, h.entry, false, '').cancelled)
         continue
       }
       this.session(target.id).enqueue({
@@ -2971,6 +2971,14 @@ export class Crew {
     if (session.busy) throw new Error('Stop the agent before removing it')
     // Delegated work still queued is reported to the CEO as cancelled.
     session.clearQueue('the agent was removed')
+    // Tasks held for them (delegate's `after`) never start, nor what waited for those.
+    const name = this.nameOf(id)
+    this.applySettled(
+      { start: [], cancelled: this.board.dropHeld(id) },
+      `${name} was removed from the crew`,
+      false,
+      name
+    )
     this.sessions.delete(id)
     this.agents = this.agents.filter((a) => a.id !== id)
     if (this.runtime.schedules.some((s) => s.agentId === id))

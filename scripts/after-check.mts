@@ -140,5 +140,45 @@ const e = board2.recordDelegation(R4, 'e', 'two')
 board2.failDelegation(R4, e)
 check('failed work is not open', board2.openFor(R4, 'e'), { entries: [], finished: false })
 
+// A manager is removed: their held task is dropped, and so is whatever waited for it.
+const R5 = 'r5'
+const a5 = board2.recordDelegation(R5, 'x', 'step 1')
+const b5 = board2.recordDelegation(R5, 'y', 'step 2')
+const c5 = board2.recordDelegation(R5, 'z', 'step 3')
+board2.hold({
+  id: b5,
+  request: R5,
+  entry: b5,
+  managerId: 'y',
+  prompt: 'step 2',
+  from: 'CEO',
+  after: [a5]
+})
+board2.hold({
+  id: c5,
+  request: R5,
+  entry: c5,
+  managerId: 'z',
+  prompt: 'step 3',
+  from: 'CEO',
+  after: [b5]
+})
+check(
+  'removing a manager drops their held task and what waited for it',
+  board2.dropHeld('y').map((h) => h.entry),
+  [b5, c5]
+)
+check('none left held after the removal', board2.heldTasks(R5).length, 0)
+check(
+  'dropped tasks marked failed',
+  board2
+    .requests()
+    .find((r) => r.id === R5)
+    ?.tasks.map((t) => t.status),
+  ['working', 'failed', 'failed']
+)
+check('the first finishing starts nothing', board2.settle(R5, a5, true, 'ok').start.length, 0)
+check('removing a manager with nothing held drops nothing', board2.dropHeld('nobody'), [])
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
 process.exit(failed ? 1 : 0)

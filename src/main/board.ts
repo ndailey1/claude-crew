@@ -454,6 +454,19 @@ export class Board {
     return out
   }
 
+  // A manager was removed: its held tasks never start, nor whatever waits for them.
+  dropHeld(managerId: string): HeldTask[] {
+    const out: HeldTask[] = []
+    for (const h of this.held.filter((x) => x.managerId === managerId)) {
+      if (!this.held.includes(h)) continue
+      this.held = this.held.filter((x) => x !== h)
+      this.markDelegation(h.request, h.entry, FAILED_MARK)
+      out.push(h, ...this.settle(h.request, h.entry, false, '').cancelled)
+    }
+    if (out.length) this.changed()
+    return out
+  }
+
   // What the Board shows: each request with its tasks, newest request first.
   requests(): RequestProgress[] {
     return [...this.delegations.entries()].reverse().map(([id, list]) => ({
