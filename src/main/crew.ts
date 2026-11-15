@@ -15,6 +15,7 @@ import {
   type TaskOutcome
 } from './agent'
 import { Board, delegationBrief, FAILURE_RULE, writeJson, type BoardAgent } from './board'
+import { CEO_ASK_RULE, WORKER_ASK_RULE } from './ask'
 import { cleanName } from './crews'
 import { todoDone } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
@@ -502,9 +503,7 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
         'you in your notes and you are woken to report it. Tasks for one manager queue in the ' +
         'order you hand them out, so hand them all out now: never hold one back until another ' +
         'has finished.',
-      'When you need the Owner to choose before work can start (this or that, which of these), ' +
-        'ask with the AskUserQuestion tool, which shows them clickable choices; never ask a ' +
-        'question in plain text and stop. Once they have picked, carry on with the work.',
+      CEO_ASK_RULE,
       'When a note says a delegated task finished, tell the Owner how it went in plain words: ' +
         'what got done and anything that needs their attention. Only delegate again if the ' +
         "Owner's request still needs more work. " +
@@ -532,6 +531,7 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
       'checked; "Not done:" what is left and why; "Blocked / needs a decision:" what you need ' +
       'and from whom; "Files / branch:" what you changed. The CEO and the Owner act on it, so ' +
       'say plainly if the task is only part done.',
+    WORKER_ASK_RULE,
     'When the Owner should run a command themselves (to start the app, say), put it alone in a ' +
       '```bash block: the dashboard gives it a Run button that runs it in your folder, so they ' +
       'never have to type it.',
