@@ -1624,15 +1624,16 @@ export class AgentSession {
   // What got done before a cap cut the task short, for the report: the checklist and the last
   // thing said, so whoever reads it (the CEO, the Owner) can tell what is left.
   private progressNote(): string {
-    const steps = this.checklist.length
-      ? '\nChecklist: ' +
-        this.checklist
-          .map(
-            (i) =>
-              `[${i.status === 'completed' ? 'x' : i.status === 'in_progress' ? '~' : ' '}] ${i.text}`
-          )
-          .join('; ')
-      : ''
+    const steps =
+      this.listed && this.checklist.length
+        ? '\nChecklist: ' +
+          this.checklist
+            .map(
+              (i) =>
+                `[${i.status === 'completed' ? 'x' : i.status === 'in_progress' ? '~' : ' '}] ${i.text}`
+            )
+            .join('; ')
+        : ''
     const said = this.lastSaid.replace(/\s+/g, ' ').trim()
     const last = said
       ? `\nLast message: ${said.length > 1500 ? said.slice(0, 1499) + '…' : said}`
