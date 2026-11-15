@@ -360,6 +360,8 @@ export class AgentSession {
   // This task: tool calls so far, and whether it has reported a checklist.
   private steps = 0
   private listed = false
+  // The last thing the teammate said this task, kept for the report if a cap cuts it short.
+  private lastSaid = ''
   private streamed: { text: string; thinking: boolean } | null = null
   private streamTimer: ReturnType<typeof setTimeout> | undefined
   private outcome: TaskOutcome | null = null
@@ -763,6 +765,7 @@ export class AgentSession {
       this.autoMissing = false
       this.steps = 0
       this.listed = false
+      this.lastSaid = ''
       try {
         for await (const msg of await start(resume)) this.handle(msg, dayBound)
       } catch (err) {
@@ -1480,6 +1483,7 @@ export class AgentSession {
         for (const block of msg.message.content) {
           if (block.type === 'text' && block.text.trim()) {
             this.push({ kind: 'text', ts, text: block.text })
+            this.lastSaid = block.text
             this.setStatus('thinking', 'Thinking…')
           } else if (block.type === 'tool_use') {
             const input = (block.input ?? {}) as Record<string, unknown>
@@ -1580,7 +1584,7 @@ export class AgentSession {
           msg.subtype === 'success'
             ? msg.result
             : limit
-              ? `Stopped: ${limit}`
+              ? `Stopped: ${limit}.${this.progressNote()}`
               : `${msg.subtype.replace(/_/g, ' ')}${errors}`
         const result: TaskResult = {
           ok,
@@ -1615,6 +1619,25 @@ export class AgentSession {
         break
       }
     }
+  }
+
+  // What got done before a cap cut the task short, for the report: the checklist and the last
+  // thing said, so whoever reads it (the CEO, the Owner) can tell what is left.
+  private progressNote(): string {
+    const steps = this.checklist.length
+      ? '\nChecklist: ' +
+        this.checklist
+          .map(
+            (i) =>
+              `[${i.status === 'completed' ? 'x' : i.status === 'in_progress' ? '~' : ' '}] ${i.text}`
+          )
+          .join('; ')
+      : ''
+    const said = this.lastSaid.replace(/\s+/g, ' ').trim()
+    const last = said
+      ? `\nLast message: ${said.length > 1500 ? said.slice(0, 1499) + '…' : said}`
+      : ''
+    return `${steps}${last}\nThe task is probably unfinished: continue it or hand the rest on.`
   }
 
   private subagentList(): AgentInfo[] {
