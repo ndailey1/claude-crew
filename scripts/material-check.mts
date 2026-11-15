@@ -118,9 +118,12 @@ for (let i = 0; i < MATERIAL_LIMITS.files + 5; i++)
   put(join(big, `n${String(i).padStart(3, '0')}.md`), 'note')
 pickedMaterialFolders.add(big)
 const capped = readMaterial({ folder: big })
+const MARK = '\n\n[The rest of this file was too long to bring in.]'
+const long = capped.files.find((f) => f.name.endsWith('a-long.md'))?.text ?? ''
 check(
-  'a long file is cut at the per-file limit',
-  capped.files.find((f) => f.name.endsWith('a-long.md'))?.text.length === MATERIAL_LIMITS.fileChars
+  'a long file is cut at the per-file limit and says so',
+  long === 'x'.repeat(MATERIAL_LIMITS.fileChars) + MARK,
+  `${long.length} chars`
 )
 check(
   'no more files than the limit; the rest are counted as skipped',
@@ -135,6 +138,37 @@ check(
   'the total is limited too',
   hv.files.reduce((n, f) => n + f.text.length, 0) <= MATERIAL_LIMITS.totalChars && hv.skipped >= 1,
   `${hv.files.length} files, ${hv.skipped} skipped`
+)
+const withPaste = readMaterial({ folder: big, text: 'pasted' })
+check(
+  'pasted text counts toward the file limit',
+  withPaste.files.length === MATERIAL_LIMITS.files && withPaste.skipped === 7,
+  `${withPaste.files.length} files, ${withPaste.skipped} skipped`
+)
+const sum = (m: { files: { text: string }[] }): number =>
+  m.files.reduce((n, f) => n + f.text.length, 0)
+const hvPaste = readMaterial({ folder: heavy, text: 'p'.repeat(100_000) })
+check(
+  'pasted text and the folder together stay within the total',
+  sum(hvPaste) <= MATERIAL_LIMITS.totalChars && hvPaste.files.length > 1,
+  `${sum(hvPaste)} chars in ${hvPaste.files.length} files`
+)
+const fullPaste = readMaterial({ folder: heavy, text: 'p'.repeat(MATERIAL_LIMITS.totalChars + 9) })
+check(
+  'a paste that fills the total leaves the folder counted as skipped',
+  fullPaste.files.length === 1 &&
+    fullPaste.skipped === 6 &&
+    sum(fullPaste) <= MATERIAL_LIMITS.totalChars,
+  `${fullPaste.files.length} files, ${fullPaste.skipped} skipped`
+)
+const huge = join(tmp, 'huge')
+put(join(huge, 'huge.txt'), 'h'.repeat(5_000_000))
+pickedMaterialFolders.add(huge)
+const hg = readMaterial({ folder: huge }).files[0]?.text ?? ''
+check(
+  'a 5 MB file gives only the per-file limit, with the marker',
+  hg.length <= MATERIAL_LIMITS.fileChars + MARK.length && hg.endsWith(MARK),
+  `${hg.length} chars`
 )
 
 // ---- Copying into a real new project ----

@@ -3439,6 +3439,9 @@ button.ghost.crew-narrow {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 10px;
+}
+/* A <details> ignores flex gap, so its content is laid out in a wrapper. */
+.new-project .bring-in-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3481,8 +3484,13 @@ button.ghost.crew-narrow {
   white-space: nowrap;
   color: var(--text);
 }
+/* The form scrolls; its footer stays in view at the bottom. */
 .new-project .panel-foot {
-  margin: 4px -16px -16px;
+  position: sticky;
+  bottom: -14px;
+  z-index: 1;
+  margin: 4px -14px -14px;
+  background: var(--panel);
 }
 .project-card {
   margin: 10px 12px 0;

@@ -6,6 +6,7 @@
 // question so you can see what it still asks. Stops there. Throwaway userData and projects
 // folder (CREW_PROJECTS_DIR), window off-screen.
 //   npx electron-vite build && PROJECT_TMP=<scratch> [MODE=skip] npx tsx scripts/bring-in-check.mts
+import './test-env.mts'
 import { _electron as electron } from 'playwright'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

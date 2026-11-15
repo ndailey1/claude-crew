@@ -306,8 +306,9 @@ export interface ProjectState {
   plan: ProjectPlan | null
   // Set up with Import: an existing repo, which the app doesn't write PLAN.md or CLAUDE.md in.
   imported?: boolean
-  // New project: notes the Owner brought in from their Claude work (see importMaterial), and
-  // the CEO's short summary of them, which opens the project notes (CLAUDE.md).
+  // New project: notes the Owner brought in from their Claude work (see readMaterial and
+  // writeMaterial in main/project.ts), and the CEO's short summary of them, which opens the
+  // project notes (CLAUDE.md).
   material?: { files: number; skipped: number }
   background?: string
 }

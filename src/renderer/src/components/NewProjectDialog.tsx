@@ -67,66 +67,68 @@ function BringIn({
   return (
     <details className="bring-in" open={!!(text || folder)}>
       <summary>Bring in your Claude work (optional)</summary>
-      <p className="hint">
-        Already worked on this with Claude? Share it and your CEO will read it first, so they
-        won&apos;t ask what you&apos;ve already said. It&apos;s copied into your project folder and
-        stays on your computer. Skip it and nothing changes.
-      </p>
-      <label>
-        Paste notes, instructions or memory
-        <textarea
-          value={text}
-          onChange={(e) => onText(e.target.value)}
-          placeholder="Paste anything here: your notes, a claude.ai Project's instructions, or what Claude remembers about you"
-          rows={5}
-          maxLength={100000}
-          disabled={disabled}
-        />
-      </label>
-      <details className="bring-in-tips">
-        <summary>How do I copy these from Claude?</summary>
-        <ul>
-          <li>
-            <strong>What Claude remembers about you:</strong> in Claude, open Settings → Your Claude
-            → Manage and copy what you see. Or ask Claude: &quot;Write out everything you remember
-            about me, word for word.&quot;
-          </li>
-          <li>
-            <strong>A claude.ai Project&apos;s instructions:</strong> open the Project, then its
-            instructions (the &quot;Set project instructions&quot; panel) and copy the text.
-          </li>
-          <li>
-            <strong>Your own notes:</strong> copy them from any document or app.
-          </li>
-        </ul>
-      </details>
-      <div className="new-project-where">
-        <span>Or a folder of notes</span>
-        <span className="mono" title={folder}>
-          {folder || 'No folder chosen'}
-        </span>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() =>
-            void window.api.project
-              .pickMaterial()
-              .then((p) => p && onFolder(p))
-              .catch((err) => onError(message(err)))
-          }
-        >
-          {folder ? 'Change…' : 'Choose folder…'}
-        </button>
-        {folder && (
-          <button type="button" disabled={disabled} onClick={() => onFolder('')}>
-            Remove
+      <div className="bring-in-body">
+        <p className="hint">
+          Already worked on this with Claude? Share it and your CEO will read it first, so they
+          won&apos;t ask what you&apos;ve already said. It&apos;s copied into your project folder
+          and stays on your computer. Skip it and nothing changes.
+        </p>
+        <label>
+          Paste notes, instructions or memory
+          <textarea
+            value={text}
+            onChange={(e) => onText(e.target.value)}
+            placeholder="Paste anything here: your notes, a claude.ai Project's instructions, or what Claude remembers about you"
+            rows={5}
+            maxLength={100000}
+            disabled={disabled}
+          />
+        </label>
+        <details className="bring-in-tips">
+          <summary>How do I copy these from Claude?</summary>
+          <ul>
+            <li>
+              <strong>What Claude remembers about you:</strong> in Claude, open Settings → Your
+              Claude → Manage and copy what you see. Or ask Claude: &quot;Write out everything you
+              remember about me, word for word.&quot;
+            </li>
+            <li>
+              <strong>A claude.ai Project&apos;s instructions:</strong> open the Project, then its
+              instructions (the &quot;Set project instructions&quot; panel) and copy the text.
+            </li>
+            <li>
+              <strong>Your own notes:</strong> copy them from any document or app.
+            </li>
+          </ul>
+        </details>
+        <div className="new-project-where">
+          <span>Or a folder of notes</span>
+          <span className="mono" title={folder}>
+            {folder || 'No folder chosen'}
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              void window.api.project
+                .pickMaterial()
+                .then((p) => p && onFolder(p))
+                .catch((err) => onError(message(err)))
+            }
+          >
+            {folder ? 'Change…' : 'Choose folder…'}
           </button>
-        )}
+          {folder && (
+            <button type="button" disabled={disabled} onClick={() => onFolder('')}>
+              Remove
+            </button>
+          )}
+        </div>
+        <p className="hint">
+          A folder of notes, documents, or Claude Code files (CLAUDE.md, the memory folder). Only
+          text files (.md, .txt) are read; your original files are never changed.
+        </p>
       </div>
-      <p className="hint">
-        A folder of notes, documents, or Claude Code files (CLAUDE.md, the memory folder). Only text
-        files (.md, .txt) are read; your original files are never changed.
-      </p>
     </details>
   )
 }

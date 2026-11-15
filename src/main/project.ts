@@ -4,10 +4,13 @@
 import { app } from 'electron'
 import {
   appendFileSync,
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
-  readFileSync,
+  readSync,
   statSync,
   writeFileSync
 } from 'node:fs'
@@ -107,10 +110,29 @@ export interface MaterialFile {
 // the window can send any text as a path.
 export const pickedMaterialFolders = new Set<string>()
 
+// The start of a file, never more than four times the per-file limit in bytes, so a huge file
+// is not read whole; `more` says the file goes on past that.
+function readStart(path: string): { text: string; more: boolean } {
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const buf = Buffer.alloc(Math.min(size, MATERIAL_LIMITS.fileChars * 4))
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    return { text: buf.subarray(0, n).toString('utf8'), more: size > n }
+  } finally {
+    closeSync(fd)
+  }
+}
+const CUT_MARK = '\n\n[The rest of this file was too long to bring in.]'
+
 // The text files of a folder of notes, docs or Claude Code files (CLAUDE.md, a memory folder,
 // .claude), found in a steady order: CLAUDE.md files and memory first. Hidden folders other
-// than .claude, build output and links are left alone.
-function readFolder(root: string): { files: MaterialFile[]; skipped: number } {
+// than .claude, build output and links are left alone. Takes at most `room` files and chars
+// (what the pasted text left); once that is used up the rest are counted, not read.
+function readFolder(
+  root: string,
+  room: { files: number; chars: number }
+): { files: MaterialFile[]; skipped: number } {
   const found: string[] = []
   const walk = (dir: string, depth: number): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -131,16 +153,23 @@ function readFolder(root: string): { files: MaterialFile[]; skipped: number } {
   let skipped = 0
   let total = 0
   for (const name of names) {
+    if (files.length >= room.files || total >= room.chars) {
+      skipped++
+      continue
+    }
     let text: string
+    let cut: boolean
     try {
-      text = readFileSync(join(root, name), 'utf8')
+      const start = readStart(join(root, name))
+      text = start.text
+      cut = start.more || text.length > MATERIAL_LIMITS.fileChars
     } catch {
       skipped++
       continue
     }
     if (!text.trim() || text.includes('\0')) continue
-    text = text.slice(0, MATERIAL_LIMITS.fileChars)
-    if (files.length >= MATERIAL_LIMITS.files || total + text.length > MATERIAL_LIMITS.totalChars) {
+    if (cut) text = text.slice(0, MATERIAL_LIMITS.fileChars) + CUT_MARK
+    if (total + text.length > room.chars) {
       skipped++
       continue
     }
@@ -158,17 +187,22 @@ export function readMaterial(material: { text?: string; folder?: string } | unde
 } {
   const files: MaterialFile[] = []
   let skipped = 0
-  const pasted = String(material?.text ?? '').trim()
-  if (pasted)
-    files.push({ name: 'pasted-notes.md', text: pasted.slice(0, MATERIAL_LIMITS.totalChars) })
+  const pasted = String(material?.text ?? '')
+    .trim()
+    .slice(0, MATERIAL_LIMITS.totalChars)
+  if (pasted) files.push({ name: 'pasted-notes.md', text: pasted })
   if (material?.folder) {
     const folder = material.folder
     if (!isAbsolute(folder) || !pickedMaterialFolders.has(folder))
       throw new Error('Pick the folder again with the Choose folder button')
     if (!existsSync(folder) || !statSync(folder).isDirectory())
       throw new Error(`That folder is gone: ${folder}`)
-    const read = readFolder(folder)
-    if (!read.files.length)
+    // The caps cover the pasted text and the folder together.
+    const read = readFolder(folder, {
+      files: MATERIAL_LIMITS.files - files.length,
+      chars: MATERIAL_LIMITS.totalChars - pasted.length
+    })
+    if (!read.files.length && !read.skipped)
       throw new Error(
         'That folder has no notes the CEO can read (it looks for .md and .txt files). Pick ' +
           'another folder, or skip this step.'
