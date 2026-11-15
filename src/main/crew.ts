@@ -34,7 +34,6 @@ import {
   cleanHiring,
   decideHire,
   emptyHiring,
-  HIRE_SPEND_CAPS,
   markRemoved,
   requestHire,
   type Decision
@@ -51,7 +50,6 @@ import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } f
 import {
   EMPTY_CAPS,
   attachmentProblem,
-  cleanCaps,
   cleanHandoffs,
   cleanRules,
   describeRule
@@ -83,7 +81,6 @@ import {
   type AwayItem,
   type AwayState,
   type BriefingUpdate,
-  type BudgetCaps,
   type Capabilities,
   type CommandOutput,
   type HandoffEvent,
@@ -212,14 +209,14 @@ const MAX_AWAY_ITEMS = 200
 const CEO_SAYS_WAIT_MS = 2 * 60 * 1000
 const SAVE_DELAY_MS = 1000
 const POLICY_KEYS = ['caps', 'rules', 'handoffs'] as const
-// What a manager may spend until the Owner sets its own limits in Config.
-const MANAGER_CAPS: BudgetCaps = { taskTurns: 40, taskUsd: 2, dayUsd: 10 }
 
 // A setup path from the window: anything else means the CEO asks which.
 const setupPath = (v: unknown): SetupPath | null => (v === 'session' || v === 'describe' ? v : null)
 
 const policyOf = (a: StoredAgent): AgentPolicy => ({
-  caps: a.caps ?? (isCeo(a) ? EMPTY_CAPS : MANAGER_CAPS),
+  // No turn or spend limits: the Claude plan's own usage limit is the only one. Limits saved
+  // by older versions are ignored.
+  caps: EMPTY_CAPS,
   rules: a.rules ?? [],
   handoffs: a.handoffs ?? []
 })
@@ -344,7 +341,7 @@ const CEO_AGENT = {
   personality: 'balanced',
   repo: null,
   staff: [],
-  caps: { taskTurns: 40, taskUsd: 2, dayUsd: null },
+  caps: EMPTY_CAPS,
   rules: [],
   handoffs: []
 } satisfies Omit<StoredAgent, 'workdir'>
@@ -367,7 +364,7 @@ const DEMO_AGENT = {
   access: 'default',
   blockedTools: ['Bash', 'WebFetch', 'WebSearch', 'Task', 'Agent'],
   personality: 'friendly',
-  caps: { taskTurns: 12, taskUsd: 0.5, dayUsd: 2 }
+  caps: EMPTY_CAPS
 } satisfies Partial<StoredAgent>
 
 // A look none of `others` wears yet: the default crew's own look for its members, otherwise
@@ -1669,8 +1666,7 @@ export class Crew {
   // hireOne. The roster only changes once every worktree exists, so a failure leaves it as it was.
   private async createManagers(
     specs: (HireSpec & Partial<PlannedManager>)[],
-    where: { name: string; dir: string | null; root: string | null },
-    caps?: BudgetCaps
+    where: { name: string; dir: string | null; root: string | null }
   ): Promise<StoredAgent[]> {
     const { root } = where
     const taken = new Set([...this.agents, ...this.restingAgents()].map((a) => a.id))
@@ -1684,8 +1680,6 @@ export class Crew {
       taken.add(id)
       const look = autoLook(id, worn)
       worn.push({ look })
-      // Limits the CEO set on the card, with the usual ones for the rest.
-      const own = m.caps && Object.keys(m.caps).length ? { ...MANAGER_CAPS, ...m.caps } : caps
       const scope = m.scope?.length ? `You own these parts of the repo: ${m.scope.join(', ')}.` : ''
       const intro = root
         ? `You work on the project "${where.name}" (folder ${where.dir}) together with the rest of the ` +
@@ -1713,8 +1707,7 @@ export class Crew {
           : (where.dir ?? this.defaultWorkdir(id)),
         staff: cleanStaff((m.staff ?? []).map((st) => ({ ...st, key: '', model: null }))),
         ...(m.personality && { personality: m.personality }),
-        ...(m.model && { model: m.model }),
-        ...(own && { caps: own })
+        ...(m.model && { model: m.model })
       }
     })
     const made: string[] = []
@@ -1739,7 +1732,7 @@ export class Crew {
   // ---- Hiring on request: a manager asks, the CEO approves or declines (see hiring.ts) ----
 
   // One manager, hired by the CEO. It joins the hired project's repo (or the repo the crew
-  // already works in) with its own worktree, and gets the default spend caps for hires.
+  // already works in) with its own worktree.
   private async hireOne(spec: HireSpec): Promise<string> {
     this.assertUniqueName(spec.name)
     const p = this.runtime.project?.stage === 'hired' ? this.runtime.project : null
@@ -1752,7 +1745,7 @@ export class Crew {
       dir: p?.dir ?? root,
       root
     }
-    const [agent] = await this.createManagers([spec], where, { ...HIRE_SPEND_CAPS })
+    const [agent] = await this.createManagers([spec], where)
     return agent.id
   }
 
@@ -1915,14 +1908,13 @@ export class Crew {
       )
   }
 
-  // ---- Policy: budget caps, standing approval rules, standing hand-offs ----
+  // ---- Policy: standing approval rules, standing hand-offs ----
 
   setPolicy(id: string, patch: Partial<AgentPolicy>): void {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent) throw new Error(`Unknown agent: ${id}`)
     if (isGuide(agent)) throw new Error(GUIDE_FIXED)
     const next: Partial<AgentPolicy> = {}
-    if (patch.caps !== undefined) next.caps = cleanCaps(patch.caps)
     if (patch.rules !== undefined) next.rules = cleanRules(patch.rules)
     if (patch.handoffs !== undefined)
       next.handoffs = cleanHandoffs(
@@ -3125,14 +3117,8 @@ export class Crew {
             this.runtime.rev = 1
             this.saveRuntime()
           }
-          // Once per crew: a CEO still on its old budget (15 turns, $0.50 a task) gets the new
-          // one, now that it does small jobs itself. A budget the Owner set is kept.
+          // (Revision 2 once moved the CEO's old budget; budgets no longer exist.)
           if (this.runtime.rev < 2) {
-            const ceo = stored.find(isCeo)
-            if (ceo?.caps?.taskTurns === 15 && ceo.caps.taskUsd === 0.5) {
-              ceo.caps = { ...CEO_AGENT.caps, dayUsd: ceo.caps.dayUsd }
-              writeJson(this.file, stored)
-            }
             this.runtime.rev = 2
             this.saveRuntime()
           }

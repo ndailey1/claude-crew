@@ -31,8 +31,8 @@ export const isPointTarget = (name: string): name is PointTarget =>
 // How long a highlight stays up.
 export const POINT_MS = 4000
 
-// Guide's limits; Config shows them read-only.
-export const GUIDE_CAPS = { taskTurns: 6, taskUsd: 0.1, dayUsd: 1 }
+// Guide has no limits either (see EMPTY_CAPS).
+export const GUIDE_CAPS = { taskTurns: null, taskUsd: null, dayUsd: null }
 
 // Shown as clickable chips in Guide's Comms.
 export const GUIDE_STARTERS = [

@@ -448,9 +448,7 @@ export class Board {
                   )
                   .max(4)
                   .optional()
-                  .describe('Helpers for focused, repeated work in their area'),
-                taskUsd: z.number().optional().describe('Spend limit for one task, in dollars'),
-                dayUsd: z.number().optional().describe('Spend limit per day, in dollars')
+                  .describe('Helpers for focused, repeated work in their area')
               })
             )
             .min(1)
@@ -468,14 +466,13 @@ export class Board {
             this.hooks.proposeTeam({
               summary: plan,
               notes: notes ?? '',
-              managers: managers.map(({ taskUsd, dayUsd, ...m }) => ({
+              managers: managers.map((m) => ({
                 instructions: '',
                 personality: 'balanced',
                 model: null,
                 scope: [],
                 staff: [],
-                ...m,
-                caps: { taskUsd, dayUsd }
+                ...m
               }))
             })
           )

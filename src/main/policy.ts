@@ -73,23 +73,6 @@ export function rollDay(u: AgentUsage): AgentUsage {
 
 // ---- Caps, rules and hand-offs from the renderer ----
 
-const positive = (v: unknown, max: number): number | null => {
-  if (v === null || v === undefined || v === '') return null
-  const n = Number(v)
-  if (!Number.isFinite(n) || n <= 0) throw new Error('Limits must be positive numbers')
-  return Math.min(n, max)
-}
-
-export function cleanCaps(raw: Partial<BudgetCaps> | undefined): BudgetCaps {
-  const c = raw ?? {}
-  const turns = positive(c.taskTurns, 10_000)
-  return {
-    taskTurns: turns === null ? null : Math.round(turns),
-    taskUsd: positive(c.taskUsd, 10_000),
-    dayUsd: positive(c.dayUsd, 100_000)
-  }
-}
-
 // Programs that run whatever follows them: a rule for one of these alone allows everything.
 const BARE =
   /^(python(\d+(\.\d+)?)?|node|bash|sh|zsh|ruby|perl|npx|bunx|tsx|deno|bun|uv|uv run|env|sudo|xargs|nohup|time|exec|eval|source|\.)$/

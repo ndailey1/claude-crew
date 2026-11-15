@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type {
-  BudgetCaps,
   HireRecord,
   HireRequest,
   HireSpec,
@@ -13,8 +12,6 @@ import type {
 
 // The most managers that may be hired this way at once, until the Owner changes it.
 export const DEFAULT_HIRE_CAP = 3
-// What every manager hired this way may spend, until the Owner sets its own limits in Config.
-export const HIRE_SPEND_CAPS: BudgetCaps = { taskTurns: 20, taskUsd: 1, dayUsd: 5 }
 const MAX_REQUESTS = 10
 const MAX_RECORDS = 50
 const TEAMS: TeamId[] = ['engineering', 'research', 'product', 'ops', 'design']

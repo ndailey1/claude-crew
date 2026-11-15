@@ -88,8 +88,6 @@ const clip = (s: unknown, n: number): string =>
     .slice(0, n)
 
 const MODELS = ['haiku', 'sonnet', 'opus']
-const limit = (n: unknown, max: number): number | undefined =>
-  typeof n === 'number' && n > 0 ? Math.min(n, max) : undefined
 
 // The CEO's proposal, tidied: up to `max` managers on known teams with unique names that
 // aren't taken in the crew (see cleanProposal), and only settings the app knows.
@@ -101,15 +99,12 @@ export function cleanPlan(raw: ProjectPlan, reserved: string[], max = 5): Projec
     notes: clip(raw?.notes, 8000),
     managers: managers.map((m, i) => {
       const r = list[i]
-      const taskUsd = limit(r?.caps?.taskUsd, 100)
-      const dayUsd = limit(r?.caps?.dayUsd, 1000)
       return {
         ...m,
         personality: PERSONALITIES.some((p) => p.id === r?.personality)
           ? r.personality
           : 'balanced',
-        model: MODELS.includes(r?.model as string) ? r.model : null,
-        caps: { ...(taskUsd && { taskUsd }), ...(dayUsd && { dayUsd }) }
+        model: MODELS.includes(r?.model as string) ? r.model : null
       }
     })
   }

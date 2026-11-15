@@ -279,12 +279,10 @@ export interface OrgProposal {
 // A project started from scratch (New project): its folder, the Owner's idea, and the plan and
 // team the CEO proposes while planning it with the Owner. 'planning' until the Owner hires the
 // proposed team, 'hired' after.
-// A proposed manager with the settings the CEO chose for them. caps holds only the limits the
-// CEO set; the usual manager limits fill in the rest.
+// A proposed manager with the settings the CEO chose for them.
 export interface PlannedManager extends ProposedManager {
   personality: Personality
   model: string | null
-  caps: { taskUsd?: number; dayUsd?: number }
 }
 
 export interface ProjectPlan {
