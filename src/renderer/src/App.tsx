@@ -107,8 +107,9 @@ function uiZoom(width: number, height: number): number {
   return Math.max(1, Math.min(byWidth, Math.floor((height / 800) * 100) / 100))
 }
 
-// How much of the Claude plan's allowance the crew has used, as Claude reports it: a small
-// meter, with the figures in its tooltip. The words come back when it is nearly or fully used.
+// How much of the Claude plan's allowance the crew has used, as Claude reports it: always in
+// words (the percentage, or how it stands when Claude sends no percentage, and when it resets),
+// with a small meter beside them when there is a percentage to draw.
 function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.Element {
   const about =
     "How much of your Claude plan's allowance has been used. It fills up as the crew works and empties again when it resets."
@@ -116,42 +117,49 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
     return (
       <div className="chip usage-chip" title={`${about} Nothing to show until the first task.`}>
         <span className="chip-label">Plan</span>
-        <span className="meter" />
+        <span className="chip-value">· no data yet</span>
       </div>
     )
   const pct = rateLimit.utilization !== undefined ? Math.round(rateLimit.utilization * 100) : null
   const kind = rateLimit.type?.replace(/_/g, ' ') ?? 'plan'
-  const resets = rateLimit.resetsAt
-    ? new Date(rateLimit.resetsAt * 1000).toLocaleTimeString([], {
-        hour: 'numeric',
-        minute: '2-digit'
-      })
+  // "5 AM", or "Sun 5 AM" for a weekly allowance, which resets days from now.
+  const at = rateLimit.resetsAt ? new Date(rateLimit.resetsAt * 1000) : null
+  const day = rateLimit.type?.startsWith('seven_day')
+    ? `${at?.toLocaleDateString([], { weekday: 'short' })} `
+    : ''
+  const resets = at
+    ? day +
+      at
+        .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        .replace(/:00(?=\s?[AP]M)/i, '')
     : null
   const state =
     rateLimit.status === 'rejected'
       ? 'used up for now'
       : rateLimit.status === 'allowed_warning'
         ? 'nearly used up'
-        : 'fine'
-  const figures = `${pct !== null ? `${pct}% used` : state}${resets ? ` · resets ${resets}` : ''}`
+        : 'OK'
+  const until = resets ? ` · resets ${resets}` : ''
+  const shown =
+    pct === null
+      ? `${state}${until}`
+      : `${pct}%${rateLimit.status === 'allowed' ? '' : ` · ${state}`}${until}`
   return (
     <div
       className={`chip usage-chip usage usage-${rateLimit.status}`}
-      title={`${about} ${figures} (${kind} limit).`}
+      title={`${about} ${
+        pct !== null
+          ? `${pct}% used`
+          : `Claude has not said what percentage is used, only that it is ${state}`
+      }${until} (${kind} limit).`}
     >
-      <span className="chip-label">Plan</span>
+      <span className="chip-label">{pct === null ? 'Plan:' : 'Plan'}</span>
       {pct !== null && (
         <span className="meter">
           <span style={{ width: `${Math.min(pct, 100)}%` }} />
         </span>
       )}
-      {(rateLimit.status !== 'allowed' || pct === null) && (
-        <span className="chip-value">
-          {rateLimit.status === 'allowed'
-            ? figures
-            : `${state}${resets ? ` · resets ${resets}` : ''}`}
-        </span>
-      )}
+      <span className="chip-value">{shown}</span>
     </div>
   )
 }

@@ -546,8 +546,8 @@ export const STEPS: Step[] = [
     say: () =>
       'The crew runs on your Claude plan, so you are not billed per task. This meter shows ' +
       'how much of the plan is used and when it resets; if it runs out, the crew waits.\n' +
-      'The $ figures around the app only estimate how big a job was. How many managers may ' +
-      'work at the same time is in Settings, under Crew.',
+      'The $ figures in Usage (on the Board tab) only estimate how big a job was. How many ' +
+      'managers may work at the same time is in Settings, under Crew.',
     target: () => ['.usage-chip']
   },
   {

@@ -3368,7 +3368,7 @@ button.ghost.crew-narrow {
 .approval-raw[open] > summary {
   margin-bottom: 4px;
 }
-/* The plan chip: label and meter; the figures are in its tooltip. */
+/* The plan chip: label, meter and the figures in words. */
 .chip.usage .meter {
   width: 56px;
 }

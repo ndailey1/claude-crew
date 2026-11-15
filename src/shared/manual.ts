@@ -40,8 +40,8 @@ export const MANUAL: ManualSection[] = [
       'with a ▾, for saved crews) and + New project, then on the right the approvals chip (only ' +
       'while something waits for you: it names who ' +
       'needs you), a work conflicts chip and Stop all (each only when there is something to act ' +
-      'on), the Away switch, the Plan meter (hover it for the figures; it spells them out when ' +
-      'the plan is nearly or fully used), the Settings button (sliders icon) and ' +
+      'on), the Away switch, the Plan meter (the percentage of your plan used and when it resets, ' +
+      'or "Plan: OK" when Claude sends no percentage), the Settings button (sliders icon) and ' +
       'the ? Help button (Ask Guide, the tour, shortcuts). Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
       'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
