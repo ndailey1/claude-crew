@@ -568,7 +568,9 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
     WORKER_ASK_RULE,
     'When the Owner should run a command themselves (to start the app, say), put it alone in a ' +
       '```bash block: the dashboard gives it a Run button that runs it in your folder, so they ' +
-      'never have to type it.',
+      'never have to type it. Your own commands run in test mode (CREW_TEST=1), so an app you ' +
+      'start yourself opens without focus or a dock icon: to let the Owner try the app, give ' +
+      'them the command with a Run button instead of starting it yourself.',
     a.purpose && `Your purpose: ${a.purpose}`,
     (a.extraDirs?.length ?? 0) > 0 &&
       `Besides your own folder you can also read and change files in: ${a.extraDirs!.join(', ')}.`,

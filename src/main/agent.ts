@@ -242,8 +242,9 @@ const BG_LIMIT_MS = Number(process.env.CREW_BG_LIMIT_MS) || 45 * 60_000
 const BG_TICK_MS = Number(process.env.CREW_BG_TICK_MS) || 15_000
 const CHECKLIST_NUDGE_AT = 3
 // Managers' commands run with CREW_TEST=1, so an app a manager launches to test a change opens
-// without taking the Owner's keyboard (src/main/testMode.ts). One that means to show the Owner
-// the app, say with npm run dev, sets CREW_TEST=0 for that command.
+// without taking the Owner's keyboard (src/main/testMode.ts). To show the Owner the app, a
+// manager gives them the command with a Run button instead (src/main/commands.ts), which runs
+// with the app's own environment and no CREW_TEST; the manager persona says so.
 function managerBinary(): ReturnType<typeof claudeBinary> {
   const bin = claudeBinary()
   return { ...bin, env: { ...bin.env, CREW_TEST: '1' } }

@@ -52,6 +52,11 @@ const managerPart = persona.slice(persona.indexOf('const team ='))
 check('CEO persona carries the CEO rule', ceoPart.includes('CEO_ASK_RULE'))
 check('manager persona carries the worker rule', managerPart.includes('WORKER_ASK_RULE'))
 check(
+  'manager persona says to hand the Owner a Run button rather than start the app in test mode',
+  managerPart.includes('Your own commands run in test mode (CREW_TEST=1)') &&
+    managerPart.includes('them the command with a Run button instead of starting it yourself')
+)
+check(
   'staff prompts carry the staff rule',
   /staffDefinitions\(\)[\s\S]*?STAFF_ASK_RULE[\s\S]*?m\.instructions/.test(agent)
 )
