@@ -7,6 +7,7 @@ import type {
   AgentDefinition,
   McpServerConfig,
   PermissionResult,
+  Query,
   SDKMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import type {
@@ -162,6 +163,9 @@ export interface TaskOutcome {
   usage?: Usage
   // Stopped by hand (Stop, Send now, the CEO's stop_work) rather than finished or failed.
   stopped?: boolean
+  // Ended while this was still running in the background (it outlasted the wait limit, or the
+  // session ended first): the report says NOT FINISHED rather than finished.
+  unfinished?: string
 }
 
 // What the session needs from the crew around it.
@@ -226,6 +230,11 @@ const BACKGROUNDED = /running in the background/i
 const LOG_KEEP = 300
 const STREAM_EVERY_MS = 60
 const MAX_CHECKLIST = 30
+// How long a task may wait on commands left running in the background before it ends as NOT
+// FINISHED, and how often the wait on the roster is refreshed. The environment overrides are
+// for tests.
+const BG_LIMIT_MS = Number(process.env.CREW_BG_LIMIT_MS) || 45 * 60_000
+const BG_TICK_MS = Number(process.env.CREW_BG_TICK_MS) || 15_000
 const CHECKLIST_NUDGE_AT = 3
 // How a teammate in plan mode presents its plan: a request for the Owner's go-ahead.
 const PLAN_TOOL = 'ExitPlanMode'
@@ -388,6 +397,12 @@ export class AgentSession {
   // The latest result that came while staff still worked in the background: the SDK sends
   // another when they report back, and only that one ends the task.
   private interim: { ts: number; result: TaskResult } | null = null
+  // Commands and monitors the manager started in the background that are still running (the
+  // SDK's live set), and when the task began waiting on them.
+  private bg = new Map<string, { description: string }>()
+  private waitSince: number | null = null
+  private bgTimer: ReturnType<typeof setInterval> | undefined
+  private live: Query | null = null
 
   constructor(
     private config: AgentConfig,
@@ -784,8 +799,11 @@ export class AgentSession {
       this.listed = false
       this.lastSaid = ''
       this.limitHit = null
+      this.bg.clear()
+      this.stopWait()
       try {
-        for await (const msg of await start(resume)) this.handle(msg)
+        this.live = await start(resume)
+        for await (const msg of this.live) this.handle(msg)
       } catch (err) {
         // The saved conversation is gone (e.g. deleted from ~/.claude): start a fresh one.
         const missing = /No conversation found/i.test(String((err as Error)?.message ?? err))
@@ -794,10 +812,14 @@ export class AgentSession {
         task.resumeId = undefined
         this.update({ sessionId: null })
         this.notice("Couldn't find the previous conversation, so this task starts a new session.")
-        for await (const msg of await start(undefined)) this.handle(msg)
+        this.live = await start(undefined)
+        for await (const msg of this.live) this.handle(msg)
       }
       // The session ended without the staff in the background reporting back.
-      if (this.interim && !this.outcome) this.complete(this.interim.result)
+      if (this.interim && !this.outcome) {
+        const still = this.bgNames()
+        this.complete(this.interim.result, still || undefined)
+      }
     } catch (err) {
       if (this.abort?.signal.aborted) {
         if (!this.shuttingDown)
@@ -823,6 +845,9 @@ export class AgentSession {
       this.current = null
       this.grants = []
       this.interim = null
+      this.stopWait()
+      this.bg.clear()
+      this.live = null
       if (held) {
         // Not on a Claude plan after all: the task waits at the front of the queue.
         this.holdForPlan(task, blocked!)
@@ -1384,15 +1409,86 @@ export class AgentSession {
 
   // Staff still at work in the background, as a status line.
   private waitingFor(): string | null {
-    const names = new Set(
-      [...this.subs.values()].filter((s) => s.backgrounded && !s.finished).map((s) => s.info.name)
+    const names = new Set([
+      ...[...this.subs.values()]
+        .filter((s) => s.backgrounded && !s.finished)
+        .map((s) => s.info.name),
+      ...this.bgLabels()
+    ])
+    if (!names.size) return null
+    const mins = this.waitSince ? Math.floor((Date.now() - this.waitSince) / 60_000) : 0
+    return `Waiting for ${[...names].join(' and ')}${mins >= 1 ? `, ${mins} min` : ''}`
+  }
+
+  // The commands and monitors still running in the background, as short names.
+  private bgLabels(): string[] {
+    return [...this.bg.values()].map((b) => b.description.replace(/\s+/g, ' ').trim().slice(0, 60))
+  }
+
+  private bgNames(): string {
+    return this.bgLabels().join(' and ')
+  }
+
+  // The set of background work changed (the SDK sends the whole live set, or one started or
+  // ended): once nothing is left the wait is over, and the SDK wakes the manager for a new turn.
+  private bgChanged(): void {
+    if (!this.interim || this.outcome) return
+    if (!this.waitingFor()) this.stopWait()
+    this.setStatus('thinking', this.waitingFor() ?? 'Thinking…')
+  }
+
+  // Starts the clock on a wait: the roster shows the minutes, and a command that outlasts the
+  // limit ends the task as NOT FINISHED (see expireWait).
+  private startWait(ts: number): void {
+    this.waitSince ??= ts
+    if (this.bgTimer) return
+    this.bgTimer = setInterval(() => {
+      if (this.outcome || !this.interim) return this.stopWait()
+      if (this.bg.size && Date.now() - (this.waitSince ?? Date.now()) >= BG_LIMIT_MS)
+        return this.expireWait()
+      const label = this.waitingFor()
+      if (label) this.setStatus('thinking', label)
+    }, BG_TICK_MS)
+  }
+
+  private stopWait(): void {
+    if (this.bgTimer) clearInterval(this.bgTimer)
+    this.bgTimer = undefined
+    this.waitSince = null
+  }
+
+  // A background command ran past the limit: stop it and end the task as NOT FINISHED, so the
+  // report says what was left running instead of "finished" (or the task waiting for ever).
+  private expireWait(): void {
+    if (!this.interim || this.outcome) return
+    const what = this.bgNames()
+    const ids = [...this.bg.keys()]
+    const mins = Math.round((Date.now() - (this.waitSince ?? Date.now())) / 60_000)
+    this.stopWait()
+    for (const id of ids) void this.live?.stopTask(id).catch(() => undefined)
+    this.notice(`Stopped waiting: ${what} was still running after ${mins} min.`)
+    const { result, ts } = this.interim
+    this.complete(
+      {
+        ...result,
+        ok: false,
+        durationMs: result.durationMs + Date.now() - ts,
+        text: `NOT FINISHED: ${what} was still running after ${mins} min and was stopped.\n\n${result.text}`
+      },
+      what
     )
-    return names.size ? `Waiting for ${[...names].join(' and ')}` : null
+    // End the session: nothing else is coming.
+    this.live?.close()
   }
 
   // One result bubble per task, however many results the SDK sent for it.
-  private complete(result: TaskResult): void {
-    this.outcome = { ok: result.ok, text: result.text, usage: result.usage }
+  private complete(result: TaskResult, unfinished?: string): void {
+    this.outcome = {
+      ok: result.ok && !unfinished,
+      text: result.text,
+      usage: result.usage,
+      ...(unfinished && { unfinished })
+    }
     this.push({ kind: 'result', ts: Date.now(), result })
     this.setStatus(result.ok ? 'done' : 'failed', 'Wrapping up session…')
   }
@@ -1449,13 +1545,25 @@ export class AgentSession {
           this.notice(
             `Conversation compacted${after !== undefined ? `: ${k(before)} → ${k(after)} tokens` : ''}.`
           )
-        } else if (msg.subtype === 'task_started' && msg.tool_use_id) {
-          const sub = this.subs.get(msg.tool_use_id)
+        } else if (msg.subtype === 'background_tasks_changed') {
+          // Commands and monitors the manager left running: the task is not over while they are.
+          this.bg.clear()
+          for (const t of msg.tasks)
+            if (!t.ambient && t.task_type !== 'local_agent')
+              this.bg.set(t.task_id, { description: t.description })
+          this.bgChanged()
+        } else if (msg.subtype === 'task_started') {
+          if (msg.task_type === 'local_bash' && msg.is_backgrounded !== false) {
+            this.bg.set(msg.task_id, { description: msg.description })
+            this.bgChanged()
+          }
+          const sub = msg.tool_use_id ? this.subs.get(msg.tool_use_id) : undefined
           if (sub) {
             sub.taskId = msg.task_id
             sub.backgrounded = !!msg.is_backgrounded
           }
         } else if (msg.subtype === 'task_notification') {
+          if (this.bg.delete(msg.task_id)) this.bgChanged()
           const id =
             msg.tool_use_id ??
             [...this.subs.entries()].find(([, s]) => s.taskId === msg.task_id)?.[0]
@@ -1610,7 +1718,8 @@ export class AgentSession {
         const waiting = ok && this.waitingFor()
         if (waiting) {
           this.interim = { ts, result }
-          this.setStatus('thinking', waiting)
+          this.startWait(ts)
+          this.setStatus('thinking', this.waitingFor() ?? waiting)
           break
         }
         // A result after the task was already marked done: staff we didn't know were in the
