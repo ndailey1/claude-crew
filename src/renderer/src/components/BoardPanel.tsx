@@ -10,6 +10,7 @@ import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { HandoffList } from './HandoffList'
 import { HiresList } from './HiresList'
+import { RequestList } from './RequestList'
 import { TodoList } from './TodoList'
 
 interface Props {
@@ -85,6 +86,7 @@ export function BoardPanel({
             empty="Nothing to do later yet. Send an idea here with Add to to-do under any message box, or use + To-do on something a teammate said; teammates add fixes and improvements they notice."
           />
         </section>
+        <RequestList requests={board.requests ?? []} crew={crew} />
         <HiresList hiring={hiring} crew={crew} />
         <HandoffList handoffs={handoffs} crew={crew} />
         {conflicts.map((c) => (
