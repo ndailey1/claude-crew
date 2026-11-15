@@ -1,7 +1,8 @@
 // Keeps test runs from stealing the Owner's keyboard. Does not launch the app: it reads the
 // sources and fails when a script that launches the app does not import ./test-env.mts first, or
 // when the main process shows or focuses a window outside a testMode branch, posts a
-// notification or badge, or opens a dialog in test mode, or the test window starts on-screen.
+// notification or badge, or opens a dialog or a file, folder or web page (shell) in test mode,
+// or the test window or the Preview window starts on-screen.
 //   npx tsx scripts/focus-guard-check.mts
 import { readdirSync, readFileSync } from 'node:fs'
 
@@ -55,13 +56,26 @@ for (const fn of ['showOpenDialog', 'showSaveDialog', 'showMessageBox', 'showErr
   if (at < 0 || !indexLines.slice(Math.max(0, at - 6), at).some((l) => l.includes('if (testMode)')))
     bad.push(`src/main/index.ts: dialog.${fn} is not replaced inside an if (testMode) block`)
 }
+const testBlock = indexLines.findIndex((l) => l.startsWith('if (testMode) {'))
+const testBlockEnd = indexLines.findIndex((l, i) => i > testBlock && l.startsWith('}'))
+for (const fn of ['openPath', 'openExternal', 'showItemInFolder']) {
+  const at = indexLines.findIndex((l) => l.includes(`shell.${fn} =`))
+  if (testBlock < 0 || at <= testBlock || at >= testBlockEnd)
+    bad.push(`src/main/index.ts: shell.${fn} is not replaced inside an if (testMode) block`)
+}
 if (!/testMode \? \{[^}]*x: -\d+[^}]*opacity: 0/.test(index))
   bad.push('src/main/index.ts: test-mode window is not created off-screen with opacity 0')
+if (
+  !/testMode \? \{[^}]*show: false[^}]*x: -\d+[^}]*y: -\d+[^}]*opacity: 0/.test(
+    read('src/main', 'preview.ts')
+  )
+)
+  bad.push('src/main/preview.ts: test-mode Preview window is not hidden, off-screen and opacity 0')
 
 if (bad.length) {
   console.error(bad.map((b) => `FAIL ${b}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  'PASS test-env first everywhere; no show()/focus() outside testMode; notifications, badge and dialogs silent in testMode; window starts off-screen'
+  'PASS test-env first everywhere; no show()/focus() outside testMode; notifications, badge and dialogs silent in testMode; shell opens stubbed in testMode; main and Preview windows start off-screen'
 )

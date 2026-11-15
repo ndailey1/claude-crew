@@ -22,7 +22,7 @@ export function openPreview(raw: unknown): void {
       height: 800,
       title: 'Preview',
       backgroundColor: '#ffffff',
-      ...(testMode ? { focusable: false } : {}),
+      ...(testMode ? { show: false, focusable: false, x: -6000, y: -6000, opacity: 0 } : {}),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
     win.webContents.setWindowOpenHandler(({ url: next }) => {

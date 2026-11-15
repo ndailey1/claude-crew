@@ -511,13 +511,17 @@ function registerIpc(): void {
 // quits, instead of running the same crew twice from the same files. A test launch (say one a
 // manager started, which shares this userData) quits without bringing this one forward.
 if (testMode) app.dock?.hide()
-// A test run must not open a real file dialog either (it would take the keyboard). Scripts that
-// need a pick replace these with their own stubs, as before.
+// A test run must not open a real file dialog either (it would take the keyboard), nor open a
+// file, folder or web page through shell (Finder, Terminal or the browser would come to the
+// front). Scripts that need a pick or an open replace these with their own stubs, as before.
 if (testMode) {
   dialog.showOpenDialog = (async () => ({ canceled: true, filePaths: [] })) as never
   dialog.showSaveDialog = (async () => ({ canceled: true, filePath: '' })) as never
   dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never
   dialog.showErrorBox = () => {}
+  shell.openPath = (async () => '') as never
+  shell.openExternal = (async () => {}) as never
+  shell.showItemInFolder = () => {}
 }
 const primary = app.requestSingleInstanceLock({ test: testMode })
 if (!primary) app.quit()
