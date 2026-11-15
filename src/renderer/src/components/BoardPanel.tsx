@@ -22,7 +22,7 @@ interface Props {
   crew: AgentSnapshot[]
   palette: Palette
   tabs: React.ReactNode
-  // Opens the Mission log (every task across the crew).
+  // Opens the Mission log (the managers' work across the crew).
   onMissions: () => void
   // Opens the usage history (the last 30 days).
   onUsage: () => void
@@ -67,7 +67,7 @@ export function BoardPanel({
         </div>
         <button
           onClick={onMissions}
-          title="Every task across the crew: queued, working, waiting for you, done"
+          title="The managers' work and to-do items: queued, working, waiting for you, done"
         >
           Mission log
         </button>

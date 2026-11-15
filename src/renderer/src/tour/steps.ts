@@ -668,8 +668,8 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Mission log & usage',
     say: () =>
-      'Mission log shows every task across the crew on one board: up next, working, waiting ' +
-      'for you, and done today.\n' +
+      "Mission log shows the managers' work and to-do items on one board: up next, working, " +
+      'waiting for you, and done today.\n' +
       'Usage charts the work of the last 30 days, day by day and teammate by teammate.',
     target: () => ['.briefing-head'],
     enter: (_, host) => host.setTab('board')

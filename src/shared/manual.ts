@@ -230,7 +230,8 @@ export const MANUAL: ManualSection[] = [
       "Board tab is the crew's notice board: what teammates are working on, the files they " +
       'have claimed so two of them do not change the same thing, and hand-offs. If two bump ' +
       'into each other, a "work conflict" chip appears at the top. Its Mission log button (also ' +
-      'in the command palette) shows every task across the crew on one board: Up next, ' +
+      "in the command palette) shows the managers' work and to-do items on one board (not " +
+      'your chats with the CEO): Up next, ' +
       'Working, Needs you, and what was done or failed today; click a card to open that ' +
       'teammate\'s Comms. On the map view, a standing hand-off (Config, "Then hand to") is ' +
       "drawn as a dotted line from one teammate's room to the other's, moving while the " +

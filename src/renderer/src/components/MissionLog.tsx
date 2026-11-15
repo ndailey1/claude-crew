@@ -1,11 +1,11 @@
-import type { AgentSnapshot, LogEntry } from '../../../shared/types'
+import { CEO_ID, GUIDE_ID, type AgentSnapshot, type LogEntry } from '../../../shared/types'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
 import { Modal } from './Modal'
 
-// Every task across the crew on one board: what is queued, being worked on, waiting for the
-// Owner, and what finished or failed in the last day. A card opens that teammate's Comms.
+// The managers' work on one board: what is queued, being worked on, waiting for the Owner, and
+// what finished or failed in the last day. A card opens that teammate's Comms.
 
 interface Card {
   key: string
@@ -52,12 +52,18 @@ function tasksOf(
   return out
 }
 
+// The board is for work, not chat: of the CEO's tasks only those started from the to-do list
+// count (not its replies to the Owner's messages or to managers' reports), and none of Guide's.
+const isWork = (agentId: string, from?: string): boolean =>
+  agentId === CEO_ID ? from === 'To-do' : agentId !== GUIDE_ID
+
 function columnsOf(crew: AgentSnapshot[], now = Date.now()): Record<Column, Card[]> {
   const cols: Record<Column, Card[]> = { next: [], working: [], you: [], done: [], failed: [] }
   for (const snap of crew) {
     const { agent } = snap
     for (const q of snap.queue ?? [])
-      cols.next.push({ key: `q:${agent.id}:${q.id}`, agent, text: q.text, ts: now, from: q.from })
+      if (isWork(agent.id, q.from))
+        cols.next.push({ key: `q:${agent.id}:${q.id}`, agent, text: q.text, ts: now, from: q.from })
     const tasks = tasksOf(snap.log)
     const current = tasks[tasks.length - 1]
     if (agent.running && current && current.ok === null) {
@@ -69,11 +75,12 @@ function columnsOf(crew: AgentSnapshot[], now = Date.now()): Record<Column, Card
         from: current.task.from,
         note: agent.activity
       }
+      // Whatever waits for the Owner shows, chat or not.
       if (agent.status === 'waiting_approval') cols.you.push(card)
-      else cols.working.push(card)
+      else if (isWork(agent.id, card.from)) cols.working.push(card)
     }
     for (const t of tasks)
-      if (t.ok !== null && now - t.endTs < DAY)
+      if (t.ok !== null && now - t.endTs < DAY && isWork(agent.id, t.task.from))
         (t.ok ? cols.done : cols.failed).push({
           key: `t:${agent.id}:${t.task.ts}`,
           agent,
