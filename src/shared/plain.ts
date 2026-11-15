@@ -54,7 +54,7 @@ const REWORDED: [RegExp, string][] = [
   ],
   [
     /no commits yet/i,
-    'Nothing has been saved in that project yet. Save a first checkpoint there, then try again.'
+    'Nothing has been saved in that project yet. Save a first point there, then try again.'
   ],
   [/doesn't work in a repo worktree/i, "That isn't available for a teammate's own copy."],
   [
@@ -63,14 +63,14 @@ const REWORDED: [RegExp, string][] = [
   ],
   [
     /worktree has uncommitted changes/i,
-    "That copy has changes that aren't saved in a checkpoint. Save a checkpoint first."
+    "That copy has changes that aren't in a saved point. Save a point first."
   ],
   [
     /uncommitted changes before rebasing/i,
-    "There are changes that aren't saved in a checkpoint. Save a checkpoint first, then get the latest."
+    "There are changes that aren't in a saved point. Save a point first, then get the latest."
   ],
   [/Write a commit message first/i, 'Write a short note on what changed first.'],
-  [/Nothing to commit/i, 'Nothing has changed since the last checkpoint.'],
+  [/Nothing to commit/i, 'Nothing has changed since the last saved point.'],
   [
     /gh needs signing in/i,
     "Claude Crew isn't signed in to GitHub on this computer yet. Ask the CEO how to sign in."
