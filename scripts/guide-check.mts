@@ -192,6 +192,7 @@ await launch(fresh)
     (await config.locator('select, input, textarea').count()) === 0
   )
   check('Config says Haiku', (await config.textContent())?.includes('Haiku') ?? false)
+  check('Config shows no cost', !((await config.textContent()) ?? '$').includes('$'))
   await page.screenshot({ path: join(shots, 'guide-config.png') })
   await page.locator('.panel-head .tabs button', { hasText: 'Comms' }).click()
 }
