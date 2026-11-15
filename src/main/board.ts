@@ -139,6 +139,32 @@ export function delegationLimitMessage(limit: number): string {
     'left, and that any new message from them lets you carry on.'
   )
 }
+// What a manager is handed for a delegated task: the CEO's task and context, plus what the CEO
+// can forget to say: the Owner's own words and what the others are doing for the same request.
+export function delegationBrief(
+  task: string,
+  context: string,
+  ownerRequest: string | undefined,
+  others: { name: string; task: string }[]
+): string {
+  const short = (t: string, n: number): string => {
+    const one = t.replace(/\s+/g, ' ').trim()
+    return one.length > n ? `${one.slice(0, n - 1)}…` : one
+  }
+  return [
+    task,
+    context && `Context from the CEO: ${context}`,
+    ownerRequest && `The Owner's request this is part of: "${short(ownerRequest, 1000)}"`,
+    others.length &&
+      'Others on the same request (do not redo their work; message_agent them if you depend on it):\n' +
+        others
+          .slice(-8)
+          .map((o) => `- ${o.name}: ${short(o.task, 200)}`)
+          .join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
 // Requests whose delegations are remembered; the oldest are forgotten past this.
 const MAX_REQUESTS = 50
 

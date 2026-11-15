@@ -14,7 +14,7 @@ import {
   type StoredSession,
   type TaskOutcome
 } from './agent'
-import { Board, delegationLimitMessage, writeJson, type BoardAgent } from './board'
+import { Board, delegationBrief, delegationLimitMessage, writeJson, type BoardAgent } from './board'
 import { cleanName } from './crews'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
@@ -539,7 +539,11 @@ function persona(a: StoredAgent, projectDirs: string[] = []): string {
     'The Owner (the user) is in charge; the CEO, an AI teammate, hands out most of the work on ' +
       'their behalf. Whoever gave you a task gets your final summary, so write it for them.',
     'The Owner watches your progress live and approves risky actions from the dashboard.',
-    'Work autonomously, keep messages short, and end each task with a brief summary of what changed.',
+    'Work autonomously and keep messages short. End each task with a short report (under 250 ' +
+      'words) with these parts, leaving out any that is empty: "Done:" what you finished and ' +
+      'checked; "Not done:" what is left and why; "Blocked / needs a decision:" what you need ' +
+      'and from whom; "Files / branch:" what you changed. The CEO and the Owner act on it, so ' +
+      'say plainly if the task is only part done.',
     'When the Owner should run a command themselves (to start the app, say), put it alone in a ' +
       '```bash block: the dashboard gives it a Run button that runs it in your folder, so they ' +
       'never have to type it.',
@@ -562,6 +566,8 @@ export class Crew {
   private sessions = new Map<string, AgentSession>()
   // Managers the CEO itself stopped (stop_work, removal): their stopped task needs no wake-up.
   private ceoStops = new Set<string>()
+  // What the Owner asked for, per request (since the app started), to brief the managers with.
+  private ownerRequests = new Map<string, string>()
   private file: string
   private briefingFile: string
   private briefing: Briefing | null = null
@@ -1487,6 +1493,12 @@ export class Crew {
     const running = this.session(from.id).runningTask
     if (running && !running.request) running.request = randomUUID()
     const request = running?.request ?? randomUUID()
+    // The Owner's own words, kept for the briefs; a wake-up (a report, a message) isn't them.
+    if (running && running.source !== 'dm' && !this.ownerRequests.has(request)) {
+      this.ownerRequests.set(request, (running.display ?? running.prompt).slice(0, 1000))
+      if (this.ownerRequests.size > 50)
+        this.ownerRequests.delete(this.ownerRequests.keys().next().value!)
+    }
     const done = this.board.delegated(request)
     if (this.board.hasDelegation(request, target.id, task))
       return (
@@ -1495,13 +1507,20 @@ export class Crew {
         'again). Check read_board or their report, tell the Owner and end your turn.'
       )
     if (done.length >= MAX_DELEGATIONS) return delegationLimitMessage(MAX_DELEGATIONS)
+    // What else is under way for this request, for the manager's brief (before this one is added).
+    const others = this.board.active(request).map((d) => {
+      const id = d.split('\n')[0]
+      return {
+        name: this.agents.find((a) => a.id === id)?.name ?? id,
+        task: d.slice(id.length + 1)
+      }
+    })
     const delegation = this.board.recordDelegation(request, target.id, task)
     // An item nobody had yet is now on the list of whoever the CEO gave it to.
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (todo && !todo.agentId) this.patchTodo(todo.id, { agentId: target.id })
-    const prompt = [task, context && `Context from the CEO: ${context}`]
-      .filter(Boolean)
-      .join('\n\n')
+    const ownerRequest = this.ownerRequests.get(request)
+    const prompt = delegationBrief(task, context, ownerRequest, others)
     const session = this.session(target.id)
     const pos = session.enqueue({
       prompt,
