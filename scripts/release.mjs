@@ -13,6 +13,7 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const out = 'dist-release'
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function run(cmd, args) {
   console.log(`\n> ${cmd} ${args.join(' ')}`)
   const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit' })
