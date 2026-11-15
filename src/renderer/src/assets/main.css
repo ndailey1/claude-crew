@@ -1742,12 +1742,6 @@ textarea:focus {
 .palette-empty {
   padding: 10px;
 }
-.palette-button {
-  cursor: pointer;
-}
-.palette-button:hover {
-  color: var(--text);
-}
 
 /* Add-agent dialog */
 .modal-backdrop {
@@ -2433,15 +2427,6 @@ textarea:focus {
 /* Only the inbox count pulses, and only while something waits on you. */
 .inbox-chip.active .approvals-count {
   animation: pulse 1.4s ease-in-out infinite;
-}
-.inbox-chip.quiet {
-  color: var(--muted);
-  background: transparent;
-}
-.inbox-chip.quiet:hover:not(:disabled),
-.inbox-chip.quiet.open {
-  color: var(--text);
-  background: var(--panel-2);
 }
 
 /* Top-bar popovers (approvals inbox, settings) */
@@ -3178,6 +3163,9 @@ textarea:focus {
   min-width: 0;
   padding: 4px 8px;
 }
+.crews-campus {
+  align-self: flex-start;
+}
 .crews-error {
   color: var(--bad);
   font-size: 12px;
@@ -3376,7 +3364,7 @@ button.ghost.crew-narrow {
 .approval-raw[open] > summary {
   margin-bottom: 4px;
 }
-/* The plan chip: label, meter, then "34% used · resets 3:20 pm". */
+/* The plan chip: label and meter; the figures are in its tooltip. */
 .chip.usage .meter {
   width: 56px;
 }

@@ -73,7 +73,13 @@ check(
 // On the Campus, asking for a view of the office brings the office back; and a free camera
 // (the map scrolled or dragged) does not outlive the trip.
 {
-  const campus = page.locator('.topbar button', { hasText: 'Campus' })
+  // The Campus switch is in the crew menu.
+  const campus = {
+    click: async (): Promise<void> => {
+      await page.click('.crew-switch')
+      await page.click('.crews-campus')
+    }
+  }
   await campus.click()
   await page.waitForSelector('.campus')
   await row('PM').dblclick()

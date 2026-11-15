@@ -662,7 +662,8 @@ await page.waitForFunction(
 await checkAlpha(page, 'one-crew upgrade → A')
 
 // ---- 9. Campus: every crew as a building ----
-await page.click('.topbar button:has-text("Campus")')
+await page.click('.crew-switch')
+await page.click('.crews-campus')
 await page.waitForSelector('.campus-lot')
 check('campus: a lot per crew and an empty one', (await page.locator('.campus-lot').count()) === 3)
 check(
@@ -680,7 +681,8 @@ await page.waitForFunction(
     !!document.querySelector('.cam-canvas')
 )
 check('campus: clicking a building goes into that crew', true)
-await page.click('.topbar button:has-text("Campus")')
+await page.click('.crew-switch')
+await page.click('.crews-campus')
 await page.click('.campus-lot:has-text("New project")')
 check(
   'campus: the empty lot starts a new project',

@@ -11,12 +11,21 @@ interface Props {
   managers: number
   // False when the Owner chose to stay (Build mode has layout changes not yet saved).
   mayLeave: () => boolean
+  // The Campus (every crew as a building, in place of the office) and its switch.
+  campus: boolean
+  onCampus: () => void
 }
 
 // The crew panel's title: the name of the crew on screen, opening the list of crews to switch
 // to, rename or remove. Every crew keeps working while another is on screen; the list shows who
 // is busy and who needs the Owner.
-export function CrewPicker({ crews, managers, mayLeave }: Props): React.JSX.Element {
+export function CrewPicker({
+  crews,
+  managers,
+  mayLeave,
+  campus,
+  onCampus
+}: Props): React.JSX.Element {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -182,6 +191,17 @@ export function CrewPicker({ crews, managers, mayLeave }: Props): React.JSX.Elem
               {error}
             </div>
           )}
+          <button
+            className="crews-campus"
+            aria-pressed={campus}
+            onClick={() => {
+              close()
+              onCampus()
+            }}
+            title="See every crew at once, each as a building: who is working and who needs you"
+          >
+            {campus ? 'Back to the office' : 'See all crews'}
+          </button>
           <p className="hint">
             Every crew keeps working while another is on screen. Start another with + New project or
             Import.

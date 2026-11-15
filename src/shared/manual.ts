@@ -37,9 +37,11 @@ export const MANUAL: ManualSection[] = [
     title: 'The screen at a glance',
     text:
       "Top bar, left to right: the CLAUDE CREW name, the crew menu (the current crew's name " +
-      'with a ▾, for saved crews), then on the right the approvals chip ("No approvals" or who ' +
-      'needs you), the Away switch, the Your plan meter, the command palette ' +
-      'button, the Settings button (sliders icon) and ' +
+      'with a ▾, for saved crews) and + New project, then on the right the approvals chip (only ' +
+      'while something waits for you: it names who ' +
+      'needs you), a work conflicts chip and Stop all (each only when there is something to act ' +
+      'on), the Away switch, the Plan meter (hover it for the figures; it spells them out when ' +
+      'the plan is nearly or fully used), the Settings button (sliders icon) and ' +
       'the ? Help button (Ask Guide, the tour, shortcuts). Left column: the crew list (the roster): You · Owner ' +
       'at the top, then the CEO, Guide, and the managers with their staff; Import and + Agent ' +
       'are at its top, and a « Collapse button at its bottom folds the list to a narrow strip of faces ' +
@@ -88,7 +90,7 @@ export const MANUAL: ManualSection[] = [
       'Teammates start on Auto access: a checker lets safe actions through, and a risky one ' +
       '(or anything a teammate set to Ask first wants to change, run or look up) asks the Owner. ' +
       'Its character shows a "!" on the map (and walks over to you if it waits a while), a card appears in its Comms, and the ' +
-      'approvals chip at the top counts what is waiting (click the chip to answer everything ' +
+      'approvals chip at the top (shown only while something waits) counts what is waiting (click the chip to answer everything ' +
       'in one place: each request is marked Low risk, Check or High risk, and with several ' +
       'waiting you can Allow all of them, or just the low-risk ones). The CEO adds a line saying what the request is for. Allow means yes, ' +
       'just this once. Always allow means yes, and do not ask again for the same kind of thing: ' +
@@ -196,7 +198,7 @@ export const MANUAL: ManualSection[] = [
       'work" figures (in each Comms, and the crew total at the bottom of the crew list) are an ' +
       'estimate of what that work would cost if paid by the hour; it is covered by your plan. ' +
       'They are useful for seeing which jobs are big; there are no turn or spend limits of ' +
-      "the app's own. The Your plan meter in the top bar shows how " +
+      "the app's own. The Plan meter in the top bar shows how " +
       "much of your plan's allowance is used and when it resets; when it is used up, the crew " +
       "waits until then. The Usage button on the Board tab (or Usage history in the command palette) shows the crew's ≈ $ of work for each of the last 30 days, and each teammate's share."
   },
@@ -259,7 +261,7 @@ export const MANUAL: ManualSection[] = [
   {
     title: 'Keyboard shortcuts and the command palette',
     text:
-      'Cmd+K (Ctrl+K on Windows and Linux), or the ⌘K button at the top right, opens the command ' +
+      'Cmd+K (Ctrl+K on Windows and Linux) opens the command ' +
       'palette: type a few letters of a teammate, a screen or an action (for example "board", ' +
       '"away" or "theme"), then press Enter. Cmd/Ctrl+1 to 9 jumps to a teammate by their place ' +
       'in the crew list. Alt+Y allows the oldest waiting approval, Alt+N denies it and Alt+A ' +
@@ -332,8 +334,8 @@ export const MANUAL: ManualSection[] = [
       'waiting in other crews). Switch to any crew at any time, or rename it; a crew can be ' +
       'removed once nobody in it is working. Notifications from a crew that is not on screen ' +
       'start with its name, and clicking one switches to it. Away mode and signing in apply ' +
-      'to every crew. The command palette (Cmd/Ctrl+K) can switch crews too. The Campus button ' +
-      '(top bar, next to the crew name) shows every crew at once as a building in place of the ' +
+      'to every crew. The command palette (Cmd/Ctrl+K) can switch crews too. See all crews, at ' +
+      'the bottom of the crew menu, opens the Campus: it shows every crew at once as a building in place of the ' +
       'office map: a window is lit for each teammate at work, a "!" over the roof means ' +
       'someone inside needs you, and the flag marks the crew on screen. Click a building to go ' +
       'into that crew, the empty lot to start a new project, or Back to the office to leave.'

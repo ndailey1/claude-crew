@@ -444,8 +444,10 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Approvals',
     say: (c) =>
-      'Anything waiting for your OK shows up in this chip at the top; right now ' +
-      (c.crew.some((a) => a.permission) ? 'something is waiting' : 'it says No approvals') +
+      'Anything waiting for your OK shows up in a chip up here' +
+      (c.crew.some((a) => a.permission)
+        ? '; right now something is waiting'
+        : '. Nothing is waiting right now, so there is no chip') +
       '. Click it to answer everything in one place.\n' +
       'Each request is marked Low risk, Check or High risk, and comes with my note on what ' +
       'the teammate is doing it for.\n' +
@@ -453,7 +455,7 @@ export const STEPS: Step[] = [
       "same thing. Deny means no, and they'll try another way.\n" +
       'Asking first keeps you safe: no files change and no commands run unless you say so, ' +
       'or a rule you saved does. Your saved rules live in Config.',
-    target: () => ['.inbox-chip'],
+    target: () => ['.inbox-chip', '.topbar-right'],
     camera: () => ({ room: 'ceo' })
   },
   {
@@ -558,12 +560,7 @@ export const STEPS: Step[] = [
       'Either way I set the crew up with you: a planning session of questions you click, or ' +
       'your own description. Nobody is hired until you click Hire this team.\n' +
       '« Collapse at the bottom of this list folds it into a strip of faces; » brings it back.',
-    // (Campus shares the button style; only it has aria-pressed.)
-    target: () => [
-      '.crew-panel .head-actions',
-      '.new-project-button:not([aria-pressed])',
-      '.crew-narrow'
-    ]
+    target: () => ['.crew-panel .head-actions', '.new-project-button', '.crew-narrow']
   },
   // ---- The rest: offered after the essentials, and skipped as a block by "Finish here" ----
   {
@@ -685,9 +682,9 @@ export const STEPS: Step[] = [
     say: () =>
       'Each project can have its own crew, and they all keep working at once. This menu ' +
       'switches between them; a number next to it means another crew needs you.\n' +
-      'Campus shows every crew as a building: a lit window is someone at work, and a ! over ' +
-      'the roof means someone inside needs you.',
-    target: () => ['.crew-switch', '.new-project-button[aria-pressed]'],
+      'See all crews, in the same menu, shows every crew as a building: a lit window is ' +
+      'someone at work, and a ! over the roof means someone inside needs you.',
+    target: () => ['.crew-switch'],
     enter: (_, host) => showCeo(host)
   },
   {
@@ -695,11 +692,11 @@ export const STEPS: Step[] = [
     section: 'more',
     title: 'Shortcuts',
     say: () =>
-      `In a hurry? ${MOD}K, or this button, opens the command palette: type a few letters ` +
+      `In a hurry? ${MOD}K opens the command palette: type a few letters ` +
       'of a teammate, a screen or an action, then press Enter.\n' +
       `${MOD}1 to 9 jump to a teammate. ${ALT}Y allows the oldest waiting request and ` +
-      `${ALT}N denies it. The ? key opens Guide.`,
-    target: () => ['.palette-button']
+      `${ALT}N denies it. The ? key opens Guide. This ? menu lists them all.`,
+    target: () => ['.help-button']
   },
   {
     id: 'trophies',

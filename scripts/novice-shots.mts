@@ -138,8 +138,8 @@ await send({
 await page.waitForTimeout(200)
 await shot('topbar-plan-and-away')
 check(
-  'plan chip says used and resets',
-  /% used · resets/.test(await page.locator('.chip.usage').innerText())
+  'plan chip says used and resets in its tooltip',
+  /% used · resets/.test((await page.locator('.chip.usage').getAttribute('title')) ?? '')
 )
 check(
   'away chip says since, things happened, needs you',

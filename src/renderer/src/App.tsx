@@ -105,14 +105,16 @@ function uiZoom(width: number, height: number): number {
   return Math.max(1, Math.min(byWidth, Math.floor((height / 800) * 100) / 100))
 }
 
-// How much of the Claude plan's allowance the crew has used, as Claude reports it.
+// How much of the Claude plan's allowance the crew has used, as Claude reports it: a small
+// meter, with the figures in its tooltip. The words come back when it is nearly or fully used.
 function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.Element {
   const about =
     "How much of your Claude plan's allowance has been used. It fills up as the crew works and empties again when it resets."
   if (!rateLimit)
     return (
       <div className="chip usage-chip" title={`${about} Nothing to show until the first task.`}>
-        Your plan · no data yet
+        <span className="chip-label">Plan</span>
+        <span className="meter" />
       </div>
     )
   const pct = rateLimit.utilization !== undefined ? Math.round(rateLimit.utilization * 100) : null
@@ -129,21 +131,25 @@ function UsageMeter({ rateLimit }: { rateLimit: RateLimit | null }): React.JSX.E
       : rateLimit.status === 'allowed_warning'
         ? 'nearly used up'
         : 'fine'
+  const figures = `${pct !== null ? `${pct}% used` : state}${resets ? ` · resets ${resets}` : ''}`
   return (
     <div
       className={`chip usage-chip usage usage-${rateLimit.status}`}
-      title={`${about} (${kind} limit${resets ? `, resets at ${resets}` : ''})`}
+      title={`${about} ${figures} (${kind} limit).`}
     >
-      <span className="chip-label">Your plan</span>
+      <span className="chip-label">Plan</span>
       {pct !== null && (
         <span className="meter">
           <span style={{ width: `${Math.min(pct, 100)}%` }} />
         </span>
       )}
-      <span className="chip-value">
-        {pct !== null ? `${pct}% used` : state}
-        {resets ? ` · resets ${resets}` : ''}
-      </span>
+      {(rateLimit.status !== 'allowed' || pct === null) && (
+        <span className="chip-value">
+          {rateLimit.status === 'allowed'
+            ? figures
+            : `${state}${resets ? ` · resets ${resets}` : ''}`}
+        </span>
+      )}
     </div>
   )
 }
@@ -616,15 +622,9 @@ function App(): React.JSX.Element {
             crews={state.crews}
             managers={team.filter((a) => a.agent.id !== CEO_ID).length}
             mayLeave={leaveBuild}
+            campus={onCampus}
+            onCampus={toggleCampus}
           />
-          <button
-            className={`new-project-button ${onCampus ? 'on' : ''}`}
-            onClick={toggleCampus}
-            aria-pressed={onCampus}
-            title="See every crew at once, each as a building: who is working and who needs you"
-          >
-            Campus
-          </button>
           <button
             className="new-project-button"
             onClick={() => setNewProject(true)}
@@ -660,13 +660,6 @@ function App(): React.JSX.Element {
           )}
           <AwayToggle away={state.away} />
           <UsageMeter rateLimit={state.rateLimit} />
-          <button
-            className="chip palette-button"
-            onClick={() => setCommanding(true)}
-            title={`Find a teammate, a screen or an action (${MOD}K)`}
-          >
-            {MOD}K
-          </button>
           <button
             className={`icon-button ${settings ? 'on' : ''}`}
             onClick={() => setSettings(true)}

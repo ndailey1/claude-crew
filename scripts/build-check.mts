@@ -230,7 +230,13 @@ const leaves: [string, () => Promise<unknown>][] = [
       await page.keyboard.press('Enter')
     }
   ],
-  ['the Campus button', () => page.click('.topbar button:text-is("Campus")')]
+  [
+    'See all crews in the crew menu',
+    async () => {
+      await page.click('.crew-switch')
+      await page.click('.crews-campus')
+    }
+  ]
 ]
 for (const [how, leave] of leaves) {
   const before = asked.length
