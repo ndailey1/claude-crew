@@ -193,7 +193,7 @@ function ReviewTab({
           <span
             title={
               details
-                ? `↑${info.ahead} ↓${info.behind} vs ${info.base}: commits not yet in ${info.base}, and commits in ${info.base} not yet here`
+                ? `↑${info.ahead} ↓${info.behind} vs ${info.base}: saved points not yet in ${info.base}, and saved points in ${info.base} not yet here`
                 : undefined
             }
           >
