@@ -52,10 +52,11 @@ function tasksOf(
   return out
 }
 
-// The board is for work, not chat: of the CEO's tasks only those started from the to-do list
-// count (not its replies to the Owner's messages or to managers' reports), and none of Guide's.
+// The board is for work, not chat: of the CEO's tasks only those started from the to-do list or
+// a schedule count (not its replies to the Owner's messages or to managers' reports), and none
+// of Guide's.
 const isWork = (agentId: string, from?: string): boolean =>
-  agentId === CEO_ID ? from === 'To-do' : agentId !== GUIDE_ID
+  agentId === CEO_ID ? from === 'To-do' || from === 'Schedule' : agentId !== GUIDE_ID
 
 function columnsOf(crew: AgentSnapshot[], now = Date.now()): Record<Column, Card[]> {
   const cols: Record<Column, Card[]> = { next: [], working: [], you: [], done: [], failed: [] }

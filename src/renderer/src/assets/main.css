@@ -3764,7 +3764,7 @@ button.ghost.crew-narrow {
   font-size: 12px;
 }
 
-/* Mission log: every task on one board. */
+/* Mission log: the managers' work on one board. */
 .modal.mission {
   display: flex;
   flex-direction: column;

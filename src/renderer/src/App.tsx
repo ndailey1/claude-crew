@@ -592,7 +592,7 @@ function App(): React.JSX.Element {
     { label: 'Open Board', run: openBoard },
     { label: 'Open the to-do list', run: openBoard },
     { label: 'Trophies and levels', run: () => setTrophies(true) },
-    { label: 'Mission log: every task', run: () => setMissions(true) },
+    { label: "Mission log: the managers' work", run: () => setMissions(true) },
     { label: 'Usage history: the last 30 days', run: () => setUsage(true) },
     {
       label: 'Start briefing',

@@ -119,9 +119,10 @@ await done('ceo', 'Where is the usage bar?')
 await done('ceo', 'This chat reply failed', undefined, false)
 await done('ceo', `${eng.name} reported back: finished the header`, eng.name)
 await done(guide.id, 'How do I add a teammate?')
-// Work: to-do items the CEO started, and what managers were given.
+// Work: to-do items and schedules the CEO started, and what managers were given.
 await done('ceo', 'To-do item 6: Remove dead budget-pause code', 'To-do')
 await done('ceo', 'To-do item 7: This one failed', 'To-do', false)
+await done('ceo', 'Daily check on the crew', 'Schedule')
 await done(eng.id, 'Fix the header spacing', 'CEO')
 await done(eng.id, 'Rename the tabs', 'CEO', false)
 await done(ops.id, 'Asked by the Owner directly: tidy the release notes')
@@ -162,6 +163,7 @@ const expected: Record<string, string[]> = {
   done: [
     'Asked by the Owner directly: tidy the release notes',
     'Fix the header spacing',
+    'Daily check on the crew',
     'To-do item 6: Remove dead budget-pause code'
   ],
   failed: ['Rename the tabs', 'To-do item 7: This one failed']
