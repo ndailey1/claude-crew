@@ -367,6 +367,23 @@ textarea:focus {
 .splitter:focus-visible {
   outline: none;
 }
+/* Chat view: the conversation has the middle of the window and the office sits beside it, on
+   the right. The office keeps at least the 420px the map needs. */
+.layout.chat-view {
+  grid-template-columns:
+    var(--crew-w) minmax(0, 1fr)
+    clamp(420px, 30vw, 520px);
+}
+.layout.chat-view > .side {
+  order: 1;
+}
+.layout.chat-view > .cam-panel {
+  order: 2;
+}
+/* What the panel holds stays in a column about as wide as a page, however wide the panel is. */
+.layout.chat-view > .side > .panel > :not(.panel-head) {
+  padding-inline: max(14px, calc((100% - 780px) / 2));
+}
 .resizing,
 .resizing * {
   cursor: col-resize !important;
@@ -4139,4 +4156,14 @@ button.ghost.crew-narrow {
 .composer-send button {
   padding-inline: 9px;
   white-space: nowrap;
+}
+
+/* Top bar: swaps Chat view and Office view. */
+.view-switch {
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+}
+.view-switch:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
 }

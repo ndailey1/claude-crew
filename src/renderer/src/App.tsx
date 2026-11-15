@@ -52,6 +52,8 @@ import { TechDetails, overlapText } from './components/details'
 const PALETTE_KEY = 'crew.palette'
 const COMMS_KEY = 'crew.commsWidth'
 const VIEW_KEY = 'crew.view'
+// Which panel has the middle of the window: the office (the default) or the conversation.
+const CHAT_VIEW_KEY = 'crew.chatView'
 const THEME_KEY = 'crew.theme'
 const AMBIENCE_KEY = 'crew.ambience'
 // Whether the chat also shows its technical side (Settings, Chat).
@@ -79,6 +81,14 @@ function loadView(): View {
     return saved === 'follow' ? { mode: 'follow' } : { mode: 'map' }
   } catch {
     return { mode: 'map' }
+  }
+}
+
+function loadChatView(): boolean {
+  try {
+    return localStorage.getItem(CHAT_VIEW_KEY) === 'on'
+  } catch {
+    return false
   }
 }
 
@@ -251,6 +261,17 @@ function App(): React.JSX.Element {
   // The campus (every crew as a building) takes the office's place on screen.
   const [campus, setCampus] = useState(false)
   const [commsWidth, setCommsWidth] = useState<number | null>(loadCommsWidth)
+  // Chat view: the conversation has the middle of the window and the office sits beside it.
+  const [chatView, setChatView] = useState(loadChatView)
+  const toggleChatView = (): void => {
+    const on = !chatView
+    setChatView(on)
+    try {
+      localStorage.setItem(CHAT_VIEW_KEY, on ? 'on' : 'off')
+    } catch {
+      // storage unavailable: the choice lasts for this session
+    }
+  }
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [attached, setAttached] = useState<Record<string, string[]>>({})
   const [efforts, setEfforts] = useState<Record<string, Effort | ''>>({})
@@ -632,6 +653,7 @@ function App(): React.JSX.Element {
       run: () => setTheme(t.id)
     })),
     { label: `Sound effects: turn ${sound ? 'off' : 'on'}`, run: () => toggleSound(!sound) },
+    { label: chatView ? 'Office view' : 'Chat view', run: toggleChatView },
     { label: 'Open Settings', run: () => setSettings(true) }
   ]
 
@@ -685,6 +707,18 @@ function App(): React.JSX.Element {
               Stop all
             </button>
           )}
+          <button
+            className={`chip view-switch ${chatView ? 'on' : ''}`}
+            onClick={toggleChatView}
+            aria-pressed={chatView}
+            title={
+              chatView
+                ? 'Put the office back in the middle, with the conversation on the right'
+                : 'Put the conversation in the middle, with the office beside it'
+            }
+          >
+            {chatView ? 'Office view' : 'Chat view'}
+          </button>
           <AwayToggle away={state.away} />
           <UsageMeter rateLimit={state.rateLimit} />
           <button
@@ -799,7 +833,7 @@ function App(): React.JSX.Element {
       )}
 
       <main
-        className="layout"
+        className={chatView ? 'layout chat-view' : 'layout'}
         style={commsWidth ? ({ '--comms-w': `${commsWidth}px` } as React.CSSProperties) : undefined}
       >
         <CrewList
@@ -858,7 +892,7 @@ function App(): React.JSX.Element {
           />
         )}
         <div className="side">
-          <CommsSplitter onWidth={setCommsWidth} />
+          {!chatView && <CommsSplitter onWidth={setCommsWidth} />}
           {tab === 'board' ? (
             <BoardPanel
               board={state.board}
