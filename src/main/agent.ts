@@ -563,6 +563,11 @@ export class AgentSession {
     return this.busy ? this.current : null
   }
 
+  // Whether something the Owner sent is waiting in the queue.
+  get ownerWaiting(): boolean {
+    return this.queue.some((t) => t.source === 'owner')
+  }
+
   // Whether a task for this request is running or waiting, other than `except`.
   hasWorkFor(request: string, except?: QueuedTask): boolean {
     return (

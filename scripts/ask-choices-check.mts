@@ -114,6 +114,12 @@ check(
     crewSrc
   )
 )
+check(
+  'no follow-up when the Owner has already sent something next',
+  /!this\.session\(CEO_ID\)\.ownerWaiting &&[\s\S]*?needsAskRetry\(/.test(crewSrc) &&
+    /get ownerWaiting\(\)[\s\S]*?t\.source === 'owner'/.test(agentSrc)
+)
+check('follow-up says not to repeat the last reply', /do not repeat/.test(ASK_RETRY_PROMPT))
 check('hidden tasks show no bubble', /!task\.shown && !task\.hidden/.test(agentSrc))
 check(
   'the session reports whether AskUserQuestion was used',

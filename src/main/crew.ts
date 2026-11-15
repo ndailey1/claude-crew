@@ -2157,9 +2157,11 @@ export class Crew {
       }
     }
     // The CEO ended on a plain-text question: one hidden follow-up asks for choices instead.
+    // Not when the Owner has already sent something next: that answers it, or moves on.
     if (
       isCeo(source) &&
       !this.runtime.away.on &&
+      !this.session(CEO_ID).ownerWaiting &&
       !outcome.stopped &&
       !outcome.unfinished &&
       needsAskRetry(outcome.ok, outcome.text, !!outcome.asked, !!task.hidden)

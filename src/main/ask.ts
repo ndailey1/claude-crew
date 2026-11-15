@@ -68,4 +68,5 @@ export function needsAskRetry(
 export const ASK_RETRY_PROMPT =
   'Your last reply ended with a question in plain text. If you need the Owner to answer it, ask ' +
   'it now with the AskUserQuestion tool, with two to four choices. If you do not need an answer, ' +
-  'restate it as a statement (or just do the obvious next step) and do not ask again.'
+  'restate it as a statement (or just do the obvious next step) and do not ask again. Either ' +
+  'way, do not repeat or sum up your last reply: the Owner has already read it.'
