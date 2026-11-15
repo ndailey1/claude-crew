@@ -515,6 +515,14 @@ export class AgentSession {
     return this.busy ? this.current : null
   }
 
+  // Whether a task for this request is running or waiting, other than `except`.
+  hasWorkFor(request: string, except?: QueuedTask): boolean {
+    return (
+      (this.busy && this.current !== except && this.current?.request === request) ||
+      this.queue.some((t) => t !== except && t.request === request)
+    )
+  }
+
   // Takes effect from the next task; the running one keeps its options.
   applyConfig(config: AgentConfig): void {
     this.config = { ...config, workdir: this.config.workdir }

@@ -22,6 +22,7 @@ import {
   type BoardAgent
 } from './board'
 import { cleanName } from './crews'
+import { todoDone } from './todo-flow'
 import { generateHQ, layoutProblem } from '../shared/layout'
 import { isDue } from '../shared/schedule'
 import { GUIDE_AGENT, GUIDE_EFFORT, GUIDE_TOOL, guidePrompt, pointServer } from './guide'
@@ -1098,16 +1099,31 @@ export class Crew {
     })
   }
 
-  // The work the CEO handed out for an item: a finished task counts towards it, and once every
-  // one is in, the item is done. A failed one puts the item back for the Owner to look at.
+  // The work the CEO handed out for an item: a finished task counts towards it. The item is done
+  // once all of it is in and the CEO has finished handling the request (see todoSettle). A
+  // failed task puts the item back for the Owner to look at.
   private todoTaskEnded(request: string | undefined, ok: boolean): void {
     const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
     if (!todo || !request) return
     if (!ok) return this.patchTodo(todo.id, { status: 'open', request: undefined })
-    const finished = (todo.finished ?? 0) + 1
-    if (finished >= this.board.active(request).length)
-      this.patchTodo(todo.id, { status: 'done', doneAt: Date.now(), finished })
-    else this.patchTodo(todo.id, { finished })
+    this.patchTodo(todo.id, { finished: (todo.finished ?? 0) + 1 })
+    this.todoSettle(request)
+  }
+
+  // Marks the item done if everything handed out has finished and the CEO is through with the
+  // request. `ending` is the CEO task that has just ended, if that is what called.
+  private todoSettle(request: string, ending?: QueuedTask): void {
+    const todo = this.runtime.todos.find((t) => t.request === request && t.status === 'doing')
+    if (!todo) return
+    const ceo = this.session(CEO_ID)
+    if (
+      todoDone(
+        todo.finished ?? 0,
+        this.board.active(request).length,
+        ceo.hasWorkFor(request, ending)
+      )
+    )
+      this.patchTodo(todo.id, { status: 'done', doneAt: Date.now() })
   }
 
   // The crew tools' add_todo: a manager's suggestion goes on its own list; the CEO may name
@@ -1943,8 +1959,11 @@ export class Crew {
       const todo = this.runtime.todos.find(
         (t) => t.request === task.request && t.status === 'doing'
       )
-      if (todo && task.request && !this.board.active(task.request).length)
-        this.patchTodo(todo.id, { status: 'open', request: undefined })
+      if (todo && task.request) {
+        if (!this.board.active(task.request).length || !outcome.ok)
+          this.patchTodo(todo.id, { status: 'open', request: undefined })
+        else this.todoSettle(task.request, task)
+      }
     }
     if (task.source === 'delegated')
       outcome.ok
