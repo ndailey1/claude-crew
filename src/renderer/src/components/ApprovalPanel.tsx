@@ -16,7 +16,7 @@ function Raw({ label, children }: { label: string; children: React.ReactNode }):
   )
 }
 
-function Preview({ request }: { request: PermissionRequest }): React.JSX.Element {
+export function Preview({ request }: { request: PermissionRequest }): React.JSX.Element {
   const input = request.input
   const str = (k: string): string | undefined =>
     typeof input[k] === 'string' ? (input[k] as string) : undefined

@@ -1,21 +1,13 @@
-import type { AgentSnapshot, PermissionDecision, PermissionRequest } from '../../../shared/types'
+import type { AgentSnapshot, PermissionDecision } from '../../../shared/types'
 import { RISK_LABEL, riskOf } from '../../../shared/risk'
 import type { Palette } from '../world/palette'
 import { lookOf } from '../world/sprites'
 import { Avatar } from './Avatar'
+import { Preview } from './ApprovalPanel'
 import { ceoFraming } from './ceo'
 import { describe } from '../../../shared/describe'
 import { questionsOf } from './questions'
 import { Popover } from './Popover'
-
-// Under the description: what it would write or run, if there is more to see.
-function preview(request: PermissionRequest): string | null {
-  const input = request.input
-  for (const key of ['content', 'new_string', 'command', 'prompt']) {
-    if (typeof input[key] === 'string') return input[key] as string
-  }
-  return null
-}
 
 interface Props {
   // Agents with a pending request, oldest request first.
@@ -114,8 +106,9 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                     ? (questionsOf(request)[0]?.question ?? null)
                     : plan
                       ? String(request.input.plan ?? '')
-                      : preview(request)
+                      : null
                   const said = describe(request.toolName, request.input, agent.workdir)
+                  const framing = ceoFraming(snap, request)
                   return (
                     <li
                       key={request.id}
@@ -129,11 +122,13 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                         size={28}
                       />
                       <div className="inbox-main">
-                        <div className="inbox-ceo" title="What your CEO knows about this request">
-                          <Avatar accent={0} look="ceo" palette={palette} size={18} />
-                          <span>{ceoFraming(snap, request)}</span>
-                        </div>
-                        <div className="inbox-who" title={request.toolName}>
+                        {framing && (
+                          <div className="inbox-ceo" title="What your CEO knows about this request">
+                            <Avatar accent={0} look="ceo" palette={palette} size={18} />
+                            <span>{framing}</span>
+                          </div>
+                        )}
+                        <div className="inbox-who">
                           <button
                             className="link"
                             onClick={() => go(agent.id)}
@@ -151,10 +146,12 @@ export function ApprovalsInbox({ pending, palette, onOpen }: Props): React.JSX.E
                           <span className={`risk-tag risk-${risk}`}>{RISK_LABEL[risk]}</span>
                         )}
                         {line && (
-                          <div className="inbox-preview mono" title={line}>
+                          <div className="inbox-preview" title={line}>
                             {line.slice(0, 300)}
                           </div>
                         )}
+                        {/* The exact command or change, folded as on the approval card. */}
+                        {!question && !plan && <Preview request={request} />}
                         <div className="inbox-actions">
                           {question ? (
                             <>

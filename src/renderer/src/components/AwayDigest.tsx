@@ -133,6 +133,13 @@ export function AwayDigest({
                   <span className="digest-text" title={`${i.toolName} ${i.summary}`}>
                     <strong>{i.agentName}</strong> wanted to{' '}
                     {describe(i.toolName, inputOf(i.toolName, i.summary), workdirs[i.agentId]).ask}
+                    {/* Approve now runs exactly this, so it stays one click away. */}
+                    {i.toolName === 'Bash' && (
+                      <details className="approval-raw">
+                        <summary>Show the exact command</summary>
+                        <pre className="mono approval-code">$ {i.summary}</pre>
+                      </details>
+                    )}
                   </span>
                   {i.approved ? (
                     <span className="saved">Queued</span>
