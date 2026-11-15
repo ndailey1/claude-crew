@@ -614,7 +614,7 @@ export function Comms({
               </button>
             </div>
           )}
-          <UsageBadge usage={snapshot.usage} caps={snapshot.policy.caps} details={details} />
+          <UsageBadge usage={snapshot.usage} details={details} />
           {agent.context && !guide && (
             <ContextMeter
               used={agent.context.used}

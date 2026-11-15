@@ -15,7 +15,6 @@ import type {
   AgentSnapshot,
   AgentUsage,
   ApprovalRule,
-  BudgetCaps,
   ChecklistItem,
   Effort,
   AgentStatus,
@@ -32,6 +31,7 @@ import type {
   TeamId,
   Usage
 } from '../shared/types'
+import { PAUSED_BUDGET } from '../shared/types'
 import type { Coordination } from './board'
 import {
   addUsage,
@@ -73,7 +73,6 @@ export interface AgentConfig {
   // The built-in tools the session may use; absent means Claude Code's usual set.
   tools?: string[]
   staff: StaffMember[]
-  caps: BudgetCaps
   rules: ApprovalRule[]
   // Guide only (see guide.ts): its own system prompt, built per task, and the point_at server
   // instead of Claude Code's prompt, settings and the crew tools; decide() allows nothing else.
@@ -333,7 +332,6 @@ export function usageLimitText(limit: RateLimit, detail: string): string {
   )
 }
 
-
 function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
@@ -439,7 +437,13 @@ export class AgentSession {
         context: restored.context ?? null,
         model: restored.model ?? null,
         queued: this.queue.length,
-        paused: this.queue.length ? (restored.paused ?? PAUSED_RESTART) : null,
+        // Older versions held the queue at a daily budget; there are no budgets now, so that
+        // hold comes back as an ordinary restart hold.
+        paused: this.queue.length
+          ? restored.paused && restored.paused !== PAUSED_BUDGET
+            ? restored.paused
+            : PAUSED_RESTART
+          : null,
         activity: this.queue.length ? 'Queue paused' : this.info.activity
       }
     }

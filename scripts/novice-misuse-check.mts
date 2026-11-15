@@ -183,43 +183,14 @@ await idle('ops')
   check('A second agent named "Ops" is refused', !!threw, threw.slice(0, 80) || 'accepted')
 }
 
-// ---- 8. Managers have default caps
+// ---- 8. Managers have no turn or spend limits
 {
   const caps = (await agentOf('engineer')).policy.caps
   check(
-    'Managers have budget caps by default',
-    Object.values(caps).some((v) => v !== null),
+    'Managers have no limits by default',
+    Object.values(caps).every((v) => v === null),
     JSON.stringify(caps)
   )
-}
-
-// ---- 9. "5 dollars" in a Budget field
-await page.click('.crew-row[data-agent="engineer"]')
-await page.click('.tabs button:has-text("Config")')
-{
-  const head = page.locator('.config-card-head:has-text("Budget")')
-  if (await head.count()) await head.click()
-  const input = page
-    .locator(
-      '.caps-grid label:has-text("$ per task") input, .caps-grid label:has-text("per task") input'
-    )
-    .first()
-  if (!(await input.count())) skip('"5 dollars" in a Budget field', 'no $ per task field found')
-  else {
-    const before = (await agentOf('engineer')).policy.caps.taskUsd
-    await input.click()
-    await page.keyboard.press('Meta+a')
-    await page.keyboard.type('5 dollars')
-    await input.blur()
-    await page.waitForTimeout(800)
-    const after = (await agentOf('engineer')).policy.caps.taskUsd
-    const shown = await input.inputValue()
-    check(
-      '"5 dollars" does not quietly become "No limit"',
-      !(after === null && before !== null) && !(shown === '' && after === null),
-      `before ${before}, after ${after}, field "${shown}"`
-    )
-  }
 }
 
 // ---- 10. Typing during a game keeps every character

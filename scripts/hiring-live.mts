@@ -1,6 +1,6 @@
 // Hiring on request with real agents (costs a little): the switch is turned on in a throwaway
 // data folder, Engineer calls request_hire for a QA manager, the CEO approves with hire, and the
-// new manager must appear with its own worktree and crew/<id> branch, the spend caps for hires,
+// new manager must appear with its own worktree and crew/<id> branch, no spend limits,
 // a line in the Hires list, and go again with Remove. Everything is stopped once the hire exists.
 //   npx electron-vite build && HIRING_TMP=<scratch> npx tsx scripts/hiring-live.mts
 import { _electron as electron } from 'playwright'
@@ -158,8 +158,10 @@ if (qa && rec) {
   const branch = sh(qa.agent.workdir, 'rev-parse', '--abbrev-ref', 'HEAD')
   check(`it is on branch crew/${qa.agent.id}`, branch === `crew/${qa.agent.id}`, branch)
   check(
-    'it has the spend caps for hires',
-    qa.policy.caps.taskTurns === 20 && qa.policy.caps.taskUsd === 1 && qa.policy.caps.dayUsd === 5,
+    'it has no turn or spend limits',
+    qa.policy.caps.taskTurns === null &&
+      qa.policy.caps.taskUsd === null &&
+      qa.policy.caps.dayUsd === null,
     JSON.stringify(qa.policy.caps)
   )
   check(

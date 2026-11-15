@@ -476,12 +476,9 @@ export const STEPS: Step[] = [
   {
     id: 'config-access',
     section: 'more',
-    title: 'Access & budget',
-    say: () =>
-      'Access decides what they may do without asking you first.\n' +
-      'Budget caps how much work one task, or one day, may take, so a job that runs too ' +
-      "long can't use up your Claude plan.",
-    target: () => ['.config-card[data-section="Access"]', '.config-card[data-section="Budget"]'],
+    title: 'Access',
+    say: () => 'Access decides what they may do without asking you first.',
+    target: () => ['.config-card[data-section="Access"]'],
     enter: (_, host) => host.setTab('config'),
     skip: (c) => !configAgent(c)
   },

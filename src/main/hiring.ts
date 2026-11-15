@@ -1,11 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type {
-  HireRecord,
-  HireRequest,
-  HireSpec,
-  HiringState,
-  TeamId
-} from '../shared/types'
+import type { HireRecord, HireRequest, HireSpec, HiringState, TeamId } from '../shared/types'
 
 // Hiring on request: the rules, kept apart from the crew so they can be checked without agents.
 // Everything here is enforced in code; the CEO's judgment is not the protection.

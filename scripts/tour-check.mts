@@ -322,10 +322,10 @@ async function live(): Promise<void> {
   check('Web Designer hired', !!demo, demo?.agent.workdir)
   check('Works in the demo folder', demo?.agent.workdir === siteDir, demo?.agent.workdir)
   check(
-    'Demo settings: Sonnet, ask first, small budget',
+    'Demo settings: Sonnet, ask first, no limits',
     demo?.settings.model === 'sonnet' &&
       demo?.settings.access === 'default' &&
-      demo?.policy.caps.taskUsd === 0.5
+      demo?.policy.caps.taskUsd === null
   )
   check('Demo folder is a git repo', existsSync(join(siteDir, '.git')))
   await shoot('demo-hired')
@@ -662,8 +662,8 @@ async function misuse(): Promise<void> {
   await page.keyboard.press('z')
   await read('config-access')
   await page.waitForTimeout(400)
-  let hidden = await shown(['Access', 'Budget'])
-  check('Small window: Access and Budget are in view', !hidden.length, hidden.join())
+  let hidden = await shown(['Access'])
+  check('Small window: Access is in view', !hidden.length, hidden.join())
   await page.keyboard.press('z')
   await read('config-rules')
   await page.waitForTimeout(400)

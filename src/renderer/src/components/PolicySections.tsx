@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { AgentSnapshot, BudgetCaps, HandoffRule } from '../../../shared/types'
+import { useState } from 'react'
+import type { AgentSnapshot, HandoffRule } from '../../../shared/types'
 import { ApprovalRules } from './ApprovalRules'
 import { ruleSummary } from './rules'
 import { useFlash, type SaveStatus } from './configDraft'
-import { errorText, usd } from './fmt'
+import { errorText } from './fmt'
 import { useCrewNames } from './useCrewNames'
 
 type SectionComponent = (props: {
@@ -12,105 +12,6 @@ type SectionComponent = (props: {
   status?: SaveStatus | null
   children: React.ReactNode
 }) => React.JSX.Element
-
-// Limits save a moment after the last keystroke, or when a field loses focus.
-const WAIT_MS = 1200
-const okField = (v: string, whole: boolean): boolean =>
-  v.trim() === '' || (whole ? /^\d+$/ : /^\d+(\.\d+)?$/).test(v.trim())
-const num = (v: string): number | null => (v.trim() === '' ? null : Number(v.trim()))
-
-function Caps({
-  agentId,
-  caps,
-  onStatus
-}: {
-  agentId: string
-  caps: BudgetCaps
-  onStatus: (status: SaveStatus) => void
-}): React.JSX.Element {
-  const field = (n: number | null): string => (n === null ? '' : String(n))
-  const [turns, setTurns] = useState(field(caps.taskTurns))
-  const [task, setTask] = useState(field(caps.taskUsd))
-  const [day, setDay] = useState(field(caps.dayUsd))
-  const bad = {
-    turns: !okField(turns, true),
-    task: !okField(task, false),
-    day: !okField(day, false)
-  }
-  const invalid = bad.turns || bad.task || bad.day
-  const dirty =
-    turns !== field(caps.taskTurns) || task !== field(caps.taskUsd) || day !== field(caps.dayUsd)
-
-  const save = useCallback(async (): Promise<void> => {
-    try {
-      await window.api.setPolicy(agentId, {
-        caps: { taskTurns: num(turns), taskUsd: num(task), dayUsd: num(day) }
-      })
-      onStatus({ ok: true, text: 'Saved' })
-    } catch (err) {
-      onStatus({ ok: false, text: `Not saved: ${errorText(err)}` })
-    }
-  }, [agentId, turns, task, day, onStatus])
-
-  useEffect(() => {
-    if (!dirty || invalid) return
-    const timer = setTimeout(() => void save(), WAIT_MS)
-    return () => clearTimeout(timer)
-  }, [dirty, invalid, save])
-  const blur = (): void => {
-    if (dirty && !invalid) void save()
-  }
-
-  return (
-    <div className="caps">
-      <div className="caps-grid">
-        <label>
-          Turns per task
-          <input
-            inputMode="numeric"
-            value={turns}
-            aria-invalid={bad.turns}
-            onChange={(e) => setTurns(e.target.value)}
-            onBlur={blur}
-            placeholder="No limit"
-            title="One turn is one step of the teammate's work, like reading a file or running a command"
-          />
-        </label>
-        <label>
-          Per task ($)
-          <input
-            inputMode="decimal"
-            value={task}
-            aria-invalid={bad.task}
-            onChange={(e) => setTask(e.target.value)}
-            onBlur={blur}
-            placeholder="No limit"
-          />
-        </label>
-        <label>
-          Per day ($)
-          <input
-            inputMode="decimal"
-            value={day}
-            aria-invalid={bad.day}
-            onChange={(e) => setDay(e.target.value)}
-            onBlur={blur}
-            placeholder="No limit"
-          />
-        </label>
-      </div>
-      {invalid && (
-        <span className="composer-error">
-          Numbers only, e.g. 0.50. Leave a box empty for no limit.
-        </span>
-      )}
-      <p className="hint">
-        A task stops at its limit. At the daily limit, tasks wait until tomorrow. Costs are
-        estimates; your plan covers them.
-      </p>
-    </div>
-  )
-}
 
 function Handoffs({
   agentId,
@@ -199,8 +100,8 @@ function Handoffs({
   )
 }
 
-// Budget, approval rules and hand-offs, as cards in the Config tab. Each saves by itself. The
-// CEO only has a budget: it never asks for approvals and delegates instead of handing off.
+// Approval rules and hand-offs, as cards in the Config tab. Each saves by itself. The CEO has
+// neither: it never asks for approvals and delegates instead of handing off.
 export function PolicySections({
   snapshot,
   Section,
@@ -212,21 +113,8 @@ export function PolicySections({
 }): React.JSX.Element {
   const { agent, policy } = snapshot
   const [status, flash] = useFlash()
-  const caps = policy.caps
-  const capText =
-    [
-      caps.taskUsd && `${usd(caps.taskUsd)} per task`,
-      caps.dayUsd && `${usd(caps.dayUsd)} per day`,
-      caps.taskTurns && `${caps.taskTurns} turns per task`
-    ]
-      .filter(Boolean)
-      .join(' · ') || 'No limits'
-  const onBudget = useCallback((s: SaveStatus) => flash('Budget', s), [flash])
   return (
     <>
-      <Section title="Budget" summary={capText} status={status['Budget']}>
-        <Caps key={JSON.stringify(caps)} agentId={agent.id} caps={caps} onStatus={onBudget} />
-      </Section>
       {ceo ? null : (
         <>
           <Section

@@ -47,13 +47,7 @@ import {
   worktreeStatus
 } from './git'
 import { LIMIT_REACHED, PLAN_ONLY, planBlock, planOk, planReady, refreshPlan } from './plan'
-import {
-  EMPTY_CAPS,
-  attachmentProblem,
-  cleanHandoffs,
-  cleanRules,
-  describeRule
-} from './policy'
+import { EMPTY_CAPS, attachmentProblem, cleanHandoffs, cleanRules, describeRule } from './policy'
 import {
   commitAll,
   findOrphans,
@@ -2830,7 +2824,6 @@ export class Crew {
       ],
       staff: isCeo(a) ? [] : a.staff,
       persona: persona(a, isCeo(a) ? this.projectDirs() : []),
-      caps: policyOf(a).caps,
       rules: policyOf(a).rules,
       ...(isGuide(a) && {
         tools: [],

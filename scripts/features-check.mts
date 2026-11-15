@@ -1,7 +1,7 @@
 // End-to-end check of the agent-management features: a manager's chat continues until Start
 // fresh (the CEO keeps the day), restart keeps sessions and queues,
 // "Always allow" saves a rule, rules auto-allow, away mode denies and the digest lists it,
-// budget caps stop tasks, hand-offs queue (and a loop is cut off), at most N managers at once,
+// hand-offs queue (and a loop is cut off), at most N managers at once,
 // paused / waiting-for-a-slot on the map, review & land, orphan cleanup.
 // Runs against a throwaway userData and git repo; live tasks are tiny and use Haiku.
 //   npx electron-vite build && FEATURES_TMP=/some/scratch npx tsx scripts/features-check.mts
@@ -369,62 +369,6 @@ check(
 )
 check('digest dismissed', (await snap()).away.digest === null)
 
-// ---------- 5. Budget caps ----------
-console.log('\n# Budget caps')
-await policy('researcher', {
-  caps: { taskTurns: 1, taskUsd: null, dayUsd: null },
-  rules: [{ tool: 'Bash', match: 'echo' }]
-})
-await run(
-  'researcher',
-  'Run `echo one` with Bash, then run `echo two` with Bash in a separate call, then reply DONE.'
-)
-await settle(['researcher'])
-let res = await agentOf('researcher')
-check(
-  'turn cap stops the task',
-  /^Stopped: reached the limit of 1 turn /.test(lastResult(res.log)?.result.text ?? ''),
-  lastResult(res.log)?.result.text
-)
-check(
-  'budget stop noted in the feed',
-  res.log.some((e) => e.kind === 'error' && e.text.startsWith('Budget stop:'))
-)
-await policy('researcher', { caps: { taskTurns: null, taskUsd: 0.001, dayUsd: null } })
-await run('researcher', 'Run `echo three` with Bash, then reply DONE.')
-await settle(['researcher'])
-res = await agentOf('researcher')
-check(
-  '$ per task cap stops the task',
-  /budget for one task/.test(lastResult(res.log)?.result.text ?? ''),
-  lastResult(res.log)?.result.text
-)
-await policy('researcher', { caps: { taskTurns: null, taskUsd: null, dayUsd: 0.0001 } })
-const before = (await agentOf('researcher')).log.length
-await run('researcher', 'Reply with just OK.')
-await page.waitForTimeout(800)
-res = await agentOf('researcher')
-check(
-  'daily cap refuses the next task and pauses the queue',
-  res.agent.paused === 'Daily budget reached' &&
-    res.agent.queued === 1 &&
-    !res.log.slice(before).some((e) => e.kind === 'task'),
-  `paused=${res.agent.paused} queued=${res.agent.queued}`
-)
-check(
-  'an out-of-budget manager shows an empty "$" at its desk',
-  !!(await mapShows('researcher', 'budget', '$')),
-  JSON.stringify(await mapState('researcher'))
-)
-const rosterLabel = await page
-  .locator('.crew-row[data-agent="researcher"] .crew-status')
-  .innerText()
-check('the roster says out of budget, not idle', /Out of budget/.test(rosterLabel), rosterLabel)
-await select('Researcher')
-await page.waitForTimeout(300)
-await shot('5-budget-stop')
-await page.evaluate(() => window.api.clearQueue('researcher'))
-
 // ---------- 6. Hand-offs: one-off from the composer, standing rules, loop cut-off ----------
 console.log('\n# Hand-offs')
 await policy('product', {
@@ -624,7 +568,7 @@ await page.keyboard.press('Escape')
 // ---------- Config screenshots ----------
 await select('Ops')
 await page.click('.tabs button:has-text("Config")')
-for (const t of ['Budget', 'Approval rules', 'Hand-offs'])
+for (const t of ['Approval rules', 'Hand-offs'])
   await page.click(`.config-card-head:has-text("${t}")`)
 await page.waitForTimeout(300)
 await shot('11-config-policy')

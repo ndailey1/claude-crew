@@ -2641,19 +2641,6 @@ textarea:focus {
   font: 11px var(--mono);
   color: var(--muted);
 }
-.usage-caps {
-  color: var(--accent);
-}
-.usage-meter {
-  width: 60px;
-  height: 5px;
-}
-.usage-meter > span {
-  background: var(--ok);
-}
-.usage-meter.full > span {
-  background: var(--bad);
-}
 .crew-spend {
   color: var(--text);
   white-space: nowrap;
@@ -2717,9 +2704,8 @@ textarea:focus {
   color: var(--warn);
 }
 
-/* Rules, caps and standing hand-offs (Config) */
-.rules,
-.caps {
+/* Rules and standing hand-offs (Config) */
+.rules {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2765,28 +2751,6 @@ textarea:focus {
 }
 .rule-add button {
   flex-shrink: 0;
-}
-.caps-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.caps-grid label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font: 500 12px var(--ui);
-  letter-spacing: 0.02em;
-  color: var(--muted);
-}
-.caps-grid input {
-  width: 100%;
-  min-width: 0;
-  padding: 5px 7px;
-  font:
-    12px -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
 }
 
 /* "Always allow…" rule offer in the approval card */
@@ -3321,11 +3285,6 @@ button.ghost.crew-narrow {
 }
 .config-foot .hint {
   margin-right: auto;
-}
-/* Limits: a box that isn't a number is marked until it is. */
-.caps-grid input[aria-invalid='true'] {
-  border-color: var(--bad);
-  outline: 1px solid var(--bad);
 }
 /* The roster footer: "working · ≈ $x of work · idle" may need two lines. */
 .crew-foot {

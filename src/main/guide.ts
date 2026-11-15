@@ -6,7 +6,7 @@ import { GUIDE_ID, type AgentPolicy, type AgentSettings } from '../shared/types'
 // Guide: a permanent helper at the Lobby's front desk that answers the Owner's questions
 // about the app. It is locked down for good: Haiku at low effort, no built-in tools, no crew
 // tools, a canUseTool that allows nothing but point_at (which only highlights part of the
-// screen), tiny budget caps, and an empty folder of its own. The crew never sees it: it is
+// screen) and an empty folder of its own. The crew never sees it: it is
 // not a manager, so the CEO can't delegate to it and nobody can hand off or message it.
 
 // Settings are fixed: the stored copy is replaced with these on every load, and the crew

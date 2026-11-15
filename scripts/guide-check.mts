@@ -105,8 +105,9 @@ await launch(fresh)
   )
   check('model is Haiku', g?.settings.model === 'haiku', g?.settings.model)
   check(
-    'small caps: 6 turns, $0.10 a task, $1 a day',
-    JSON.stringify(g?.policy.caps) === JSON.stringify({ taskTurns: 6, taskUsd: 0.1, dayUsd: 1 }),
+    'no turn or spend limits',
+    JSON.stringify(g?.policy.caps) ===
+      JSON.stringify({ taskTurns: null, taskUsd: null, dayUsd: null }),
     g?.policy.caps
   )
   check(
@@ -123,7 +124,7 @@ await launch(fresh)
     readJson(crewFile(fresh)).some((a: { id: string }) => a.id === 'guide')
   )
 
-  // Locked down: no settings, budget, folder or removal.
+  // Locked down: no settings, policy, folder or removal.
   check(
     'update refuses a model change',
     !!(await rejects(`() => window.api.updateAgent('guide', { model: 'opus' })`))
@@ -133,7 +134,7 @@ await launch(fresh)
     !!(await rejects(`() => window.api.updateAgent('guide', { access: 'auto' })`))
   )
   check(
-    'budget is read-only',
+    'policy is read-only',
     !!(await rejects(
       `() => window.api.setPolicy('guide', { caps: { taskTurns: 99, taskUsd: 9, dayUsd: 99 } })`
     ))
@@ -396,8 +397,10 @@ await launch(old)
   check('tampered Guide: back on Haiku', g.settings.model === 'haiku', g.settings.model)
   check('tampered Guide: "Ask first" access', g.settings.access === 'default', g.settings.access)
   check(
-    'tampered Guide: small caps again',
-    g.policy.caps.taskUsd === 0.1 && g.policy.caps.dayUsd === 1,
+    'tampered Guide: no limits again',
+    g.policy.caps.taskTurns === null &&
+      g.policy.caps.taskUsd === null &&
+      g.policy.caps.dayUsd === null,
     g.policy.caps
   )
   check('tampered Guide: own folder again', g.agent.workdir === join(old, 'guide'), g.agent.workdir)

@@ -42,12 +42,12 @@ await page.fill('.handoff-pick input', 'Turn them into a changelog page')
 await shot('a-composer-handoff')
 await page.fill('.composer textarea', '')
 
-// Config: budget, rules, hand-offs.
+// Config: rules, hand-offs.
 await select('Researcher')
 await page.click('.tabs button:has-text("Config")')
-for (const t of ['Budget', 'Approval rules', 'Hand-offs'])
+for (const t of ['Approval rules', 'Hand-offs'])
   await page.click(`.config-card-head:has-text("${t}")`)
-await page.locator('.config-card-head:has-text("Budget")').scrollIntoViewIfNeeded()
+await page.locator('.config-card-head:has-text("Approval rules")').scrollIntoViewIfNeeded()
 await shot('b-config-budget-rules')
 await select('PM')
 await page.locator('.config-card-head:has-text("Hand-offs")').scrollIntoViewIfNeeded()

@@ -178,7 +178,7 @@ export const MANUAL: ManualSection[] = [
       'at a time you pick, or every few hours; each can be switched off, deleted or sent with ' +
       'Run now; they run while the app is open, one missed while it was closed is sent once ' +
       'when it opens, and they are sent as if you had typed them, so approvals work as ' +
-      'usual), Budget, ' +
+      'usual), ' +
       'Approval rules (your saved Always allow answers), Hand-offs (pass every finished job to ' +
       'another teammate automatically, like a relay), Project notes (the CLAUDE.md in their ' +
       'folder, which Claude reads at the start of every task there: how to build and test, ' +
@@ -193,10 +193,8 @@ export const MANUAL: ManualSection[] = [
       'Claude Crew runs on your Claude plan, so you are not billed per task. The "≈ $0.12 of ' +
       'work" figures (in each Comms, and the crew total at the bottom of the crew list) are an ' +
       'estimate of what that work would cost if paid by the hour; it is covered by your plan. ' +
-      'They are useful for seeing which jobs are big. The Budget card in Config sets limits ' +
-      'per task (turns and $) and per day; a teammate that reaches its daily limit pauses its ' +
-      'queue until tomorrow, or until you raise the limit and click Resume. New managers start ' +
-      'at 40 turns, $2 per task and $10 per day. The Your plan meter in the top bar shows how ' +
+      'They are useful for seeing which jobs are big; there are no turn or spend limits of ' +
+      "the app's own. The Your plan meter in the top bar shows how " +
       "much of your plan's allowance is used and when it resets; when it is used up, the crew " +
       "waits until then. The Usage button on the Board tab (or Usage history in the command palette) shows the crew's ≈ $ of work for each of the last 30 days, and each teammate's share."
   },
@@ -318,7 +316,7 @@ export const MANUAL: ManualSection[] = [
       'up the crew with you, one of two ways (pick it in the dialog, or the CEO asks in the ' +
       'chat): a Planning session, where the CEO asks rounds of clickable questions about the ' +
       'project and your end goal and then walks you through the crew (who does what, staff, ' +
-      "the model, spend limits, how they come across); pick That's enough, propose the crew " +
+      "the model, how they come across); pick That's enough, propose the crew " +
       "to stop early. Or I'll describe it myself: write about the project in the message box " +
       'in your own words, and the CEO picks all of that for you. Either way the CEO shows a ' +
       "card with the plan and each manager's settings; click Hire this team, or tell the CEO " +

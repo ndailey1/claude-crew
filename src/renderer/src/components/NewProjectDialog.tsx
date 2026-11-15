@@ -160,13 +160,11 @@ export function NewProjectDialog({
   )
 }
 
-// One line of a proposed manager's settings: personality, model and the limits the CEO set.
+// One line of a proposed manager's settings: personality and model.
 function settings(m: PlannedManager): string {
   return [
     PERSONALITIES.find((p) => p.id === m.personality)?.label ?? m.personality,
-    m.model ? m.model.charAt(0).toUpperCase() + m.model.slice(1) : 'Usual model',
-    m.caps.taskUsd ? `up to $${m.caps.taskUsd} a task` : '',
-    m.caps.dayUsd ? `$${m.caps.dayUsd} a day` : ''
+    m.model ? m.model.charAt(0).toUpperCase() + m.model.slice(1) : 'Usual model'
   ]
     .filter(Boolean)
     .join(' · ')

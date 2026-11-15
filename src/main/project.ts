@@ -161,8 +161,8 @@ const SESSION = [
     'look or tone, deadlines or other limits.',
   '- Round 3, walk them through the crew: how the work splits between managers and what each ' +
     'owns; staff for repeated work (a tester, a reviewer); the model (Haiku: quick and cheap, ' +
-    'Sonnet: the everyday choice, Opus: the most capable and the most costly); a spend limit ' +
-    'per task and per day; and how they should come across (personality).',
+    'Sonnet: the everyday choice, Opus: the most capable and the most costly); and how they ' +
+    'should come across (personality).',
   'From round 2 on, add the choice "That\'s enough, propose the crew" to the first question: if ' +
     'the Owner picks it, stop asking and propose with what you have.'
 ].join('\n')
@@ -198,7 +198,7 @@ export function planningPrompt(
       '(what gets made, the main parts, the first steps) and ' +
       `${draft ? 'the managers' : 'one to five managers (a small project needs one or two)'}` +
       ', each owning a clear part of the work, with the settings you chose: instructions, ' +
-      `personality, model, staff, spend limits${draft ? ' and the repo paths they own' : ''}. ` +
+      `personality, model, staff${draft ? ' and the repo paths they own' : ''}. ` +
       (draft
         ? "Leave notes empty: Import doesn't change the folder, so put conventions in each " +
           "manager's instructions."

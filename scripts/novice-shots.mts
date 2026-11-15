@@ -422,7 +422,7 @@ for (const a of [ops, des]) {
   await send({ agentId: a.agent.id, type: 'agent', agent: a.agent })
 }
 
-// ---- Config: saved tick, limits check, rules, Advanced ----
+// ---- Config: saved tick, rules, Advanced ----
 await select('Engineer')
 await tab('Config')
 await page.click('.config-card-head:has-text("Identity")')
@@ -433,21 +433,11 @@ await shot('config-saved-tick')
 await nameInput.fill('Engineer')
 await page.waitForTimeout(1200)
 await page.click('.config-card-head:has-text("Identity")')
-await page.click('.config-card-head:has-text("Budget")')
-await page.fill('.caps-grid label:has-text("Per task") input', 'abc')
-await page.waitForSelector('.caps .composer-error')
-await shot('config-budget-numbers-only')
-check(
-  'a non-number keeps the field in error',
-  /Numbers only/.test(await page.locator('.caps').innerText())
-)
-await page.fill('.caps-grid label:has-text("Per task") input', '')
 await page.click('.config-card-head:has-text("Approval rules")')
 await page.click('.config-card-head:has-text("Access")')
 await shot('config-access-rules')
 await page.click('.config-card-head:has-text("Access")')
 await page.click('.config-card-head:has-text("Approval rules")')
-await page.click('.config-card-head:has-text("Budget")')
 await page.click('.config-card-head:has-text("Advanced")')
 await page.locator('.config-card-head:has-text("Advanced")').scrollIntoViewIfNeeded()
 await shot('config-advanced')
