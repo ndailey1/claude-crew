@@ -1,5 +1,4 @@
 import {
-  PAUSED_BUDGET,
   PAUSED_PLAN,
   PAUSED_RESTART,
   PAUSED_STOP,
@@ -29,9 +28,7 @@ function heldLabel(agent: AgentInfo, reason: string): string {
 
 export function stateOf(agent: AgentInfo): { key: string; label: string } {
   if (!agent.running && agent.paused)
-    return agent.paused === PAUSED_BUDGET
-      ? { key: 'budget', label: 'Out of budget' }
-      : { key: 'paused', label: heldLabel(agent, agent.paused) }
+    return { key: 'paused', label: heldLabel(agent, agent.paused) }
   return { key: agent.status, label: STATUS_LABEL[agent.status] }
 }
 

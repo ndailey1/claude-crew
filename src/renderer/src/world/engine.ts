@@ -1,7 +1,6 @@
 import {
   CEO_ID,
   GUIDE_ID,
-  PAUSED_BUDGET,
   type AgentInfo,
   type OfficeLayout,
   type RoomSpec,
@@ -38,10 +37,9 @@ export type ActionKind =
   | 'meeting'
   | 'game'
   | 'visit'
-  // A held queue (restart, plan, rollout step, usage limit), out of budget, or waiting for a
-  // run slot: each sits at its desk with its own bubble.
+  // A held queue (restart, plan, rollout step, usage limit) or waiting for a run slot: each
+  // sits at its desk with its own bubble.
   | 'paused'
-  | 'budget'
   | 'slot'
 
 export interface WorldAction {
@@ -209,7 +207,6 @@ const URGENT: ActionKind[] = [
   'game',
   'visit',
   'paused',
-  'budget',
   'slot'
 ]
 // A failed manager stays put with its red "?" until its next task, instead of hanging out.
@@ -217,7 +214,6 @@ const OFF_DUTY: ActionKind[] = ['idle', 'done']
 // Who sits at the desk, and the bubble it shows.
 const AT_DESK: Partial<Record<ActionKind, Emote>> = {
   paused: '‖',
-  budget: '$',
   slot: '⌛'
 }
 const OFF_DUTY_STATUS = ['idle', 'done', 'failed']
@@ -1010,8 +1006,7 @@ export class WorldEngine {
       info.status === 'waiting_approval' ? null : this.currentVisit(c, performance.now())
     if (visit) return { kind: 'visit', tool: visit.why, summary: this.chars.get(visit.to)!.name }
     if (info.status === 'waiting_slot') return { kind: 'slot' }
-    if (!info.running && info.paused)
-      return { kind: info.paused === PAUSED_BUDGET ? 'budget' : 'paused' }
+    if (!info.running && info.paused) return { kind: 'paused' }
     switch (info.status) {
       case 'waiting_approval': {
         const now = performance.now()

@@ -117,8 +117,6 @@ function dialogue(agent: AgentInfo, action: WorldAction): string {
     }
     case 'paused':
       return `${name} is on hold: ${(agent.paused ?? 'queue paused').toLowerCase()}.`
-    case 'budget':
-      return `${name} is out of budget for today.`
     case 'slot':
       return `${name} is waiting for a free run slot.`
   }

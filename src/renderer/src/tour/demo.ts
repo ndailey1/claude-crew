@@ -59,7 +59,6 @@ export type FailReason =
   | 'setup'
   | 'network'
   | 'limit'
-  | 'budget'
   | 'denied'
   | 'away'
   | 'stopped'
@@ -123,9 +122,6 @@ export const FAILURES: Record<FailReason, (detail?: string) => string> = {
   limit: () =>
     'Your Claude plan has reached its usage limit for now, so the job was stopped.\n' +
     'Wait a little while, then click Try again.',
-  budget: () =>
-    'The small budget set for this job ran out before it was finished. Click Try again for a ' +
-    'fresh start.',
   denied: () =>
     "You said no, so the file wasn't saved. That's the safety switch working!\n" +
     'Click Try again and choose Allow this time.',
@@ -173,8 +169,6 @@ export function classify(
   if (denials.length) return { reason: 'denied', stage }
   if (entries.some((e) => e.kind === 'error' && e.text === 'Task stopped'))
     return { reason: 'stopped', stage }
-  if (result && !result.result.ok && /^Stopped: reached/.test(result.result.text))
-    return { reason: 'budget', stage }
   if (rateLimit?.status === 'rejected' || /usage limit|rate limit|limit reached|quota/i.test(said))
     return { reason: 'limit', stage }
   if (

@@ -663,7 +663,7 @@ export const SPRITES = {
 } satisfies Record<string, Grid>
 
 // 'fail' is the failed manager's "?", drawn red (its 'a' pixels take the red).
-export type Emote = '!' | '?' | '♪' | '✓' | '…' | 'z' | '♥' | '‖' | '$' | '⌛' | 'fail'
+export type Emote = '!' | '?' | '♪' | '✓' | '…' | 'z' | '♥' | '‖' | '⌛' | 'fail'
 
 export const EMOTES: Record<Emote, Grid> = {
   '!': [
@@ -746,17 +746,6 @@ export const EMOTES: Record<Emote, Grid> = {
     '.33..33.',
     '.33..33.',
     '........'
-  ],
-  // An empty "$": out of budget.
-  $: [
-    '...3....',
-    '.33333..',
-    '3..3....',
-    '.333....',
-    '...333..',
-    '...3..3.',
-    '.33333..',
-    '...3....'
   ],
   '⌛': [
     '.333333.',

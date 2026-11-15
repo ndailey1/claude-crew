@@ -2,13 +2,7 @@
 // without the app: every reason reads differently and says how many tasks wait.
 // Usage: npx tsx scripts/paused-label-check.mts
 import { stateOf } from '../src/renderer/src/components/status'
-import {
-  PAUSED_BUDGET,
-  PAUSED_PLAN,
-  PAUSED_RESTART,
-  PAUSED_STOP,
-  type AgentInfo
-} from '../src/shared/types'
+import { PAUSED_PLAN, PAUSED_RESTART, PAUSED_STOP, type AgentInfo } from '../src/shared/types'
 
 let failed = 0
 const check = (label: string, got: unknown, want: unknown): void => {
@@ -34,8 +28,6 @@ check(
   held("Your plan's limit is reached until 3pm").label,
   "Paused: Your plan's limit is reached until 3pm · 1 waiting"
 )
-check('budget keeps its label', held(PAUSED_BUDGET).label, 'Out of budget')
-check('budget keeps its key', held(PAUSED_BUDGET).key, 'budget')
 check('held states share the paused key', held(PAUSED_STOP).key, 'paused')
 check('nothing waiting: no count', held(PAUSED_STOP, 0).label, 'Stopped')
 check('not held: unchanged', stateOf(agent({})).label, 'Idle')
