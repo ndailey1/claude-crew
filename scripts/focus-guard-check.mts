@@ -2,7 +2,8 @@
 // sources and fails when a script that launches the app does not import ./test-env.mts first, or
 // when the main process shows or focuses a window outside a testMode branch, posts a
 // notification or badge, or opens a dialog or a file, folder or web page (shell) in test mode,
-// or the test window or the Preview window starts on-screen.
+// or the test window or the Preview window starts on-screen or takes mouse events, or a window
+// ignores mouse events outside test mode.
 //   npx tsx scripts/focus-guard-check.mts
 import { readdirSync, readFileSync } from 'node:fs'
 
@@ -71,11 +72,34 @@ if (
   )
 )
   bad.push('src/main/preview.ts: test-mode Preview window is not hidden, off-screen and opacity 0')
+// macOS can pull an off-screen window back on-screen, so the invisible test windows must also let
+// clicks through, or they would swallow the Owner's clicks. Only in test mode: the real app
+// must still take clicks.
+const code = (f: string): string[] =>
+  read('src/main', f)
+    .split('\n')
+    .filter((l) => !l.trimStart().startsWith('//'))
+for (const [f, w] of [
+  ['index.ts', 'mainWindow'],
+  ['preview.ts', 'win']
+]) {
+  if (!code(f).some((l) => l.includes(`if (testMode) ${w}.setIgnoreMouseEvents(true)`)))
+    bad.push(`src/main/${f}: test-mode window does not ignore mouse events`)
+}
+for (const f of readdirSync(new URL('src/main', root)).filter((n) => n.endsWith('.ts'))) {
+  code(f).forEach((l) => {
+    if (
+      /setIgnoreMouseEvents\(/.test(l) &&
+      !/if \(testMode\) \w+\.setIgnoreMouseEvents\(true\)/.test(l)
+    )
+      bad.push(`src/main/${f}: setIgnoreMouseEvents outside an if (testMode) line: ${l.trim()}`)
+  })
+}
 
 if (bad.length) {
   console.error(bad.map((b) => `FAIL ${b}`).join('\n'))
   process.exit(1)
 }
 console.log(
-  'PASS test-env first everywhere; no show()/focus() outside testMode; notifications, badge and dialogs silent in testMode; shell opens stubbed in testMode; main and Preview windows start off-screen'
+  'PASS test-env first everywhere; no show()/focus() outside testMode; notifications, badge and dialogs silent in testMode; shell opens stubbed in testMode; main and Preview windows start off-screen and ignore the mouse in testMode only'
 )
