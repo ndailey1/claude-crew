@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.1
+
+### Test runs leave your keyboard alone
+- Automatic test runs no longer take your keyboard or jump in front of the window you are typing in. They stay hidden in the background, show no notifications and ignore your mouse clicks.
+
+### Clearer questions from the CEO
+- The CEO asks you with clickable choices, including when it offers to do something next.
+
+### Windows
+- No more "installed-Claude check" banner, and every banner now has a × to close it.
+- Safer builds: a Windows build now fails instead of producing a broken app if Claude's engine is missing.
+
+### Seeing what is going on
+- The Plan bar always shows its status.
+- The Board shows only your managers' work.
+
+### Releases
+- One command (`npm run release`) builds the Mac (Apple-Silicon and Intel) and Windows files.
+
 ## 1.3.0
 
 ### Managers finish what they start
