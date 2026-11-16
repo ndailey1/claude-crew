@@ -25,6 +25,7 @@ export function openPreview(raw: unknown): void {
       ...(testMode ? { show: false, focusable: false, x: -6000, y: -6000, opacity: 0 } : {}),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
+    if (testMode) win.setIgnoreMouseEvents(true)
     win.webContents.setWindowOpenHandler(({ url: next }) => {
       if (/^https?:\/\//i.test(next)) void shell.openExternal(next)
       return { action: 'deny' }

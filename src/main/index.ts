@@ -113,8 +113,8 @@ function createWindow(): void {
     show: false,
     // A test run's window never takes keyboard focus (see testMode.ts).
     // It also starts off-screen and fully transparent, so it never flashes mid-screen before a
-    // script moves it. (Mouse events are not ignored: that would risk blocking real clicks, and
-    // Playwright's clicks do not need the window to be visible anyway.)
+    // script moves it. Mouse events are ignored too (below), so an invisible window can never
+    // swallow the Owner's clicks; Playwright clicks go through CDP and are unaffected.
     ...(testMode ? { focusable: false, x: -6000, y: -6000, opacity: 0 } : {}),
     backgroundColor: '#0d1117',
     // macOS keeps its traffic lights inset in the top bar; Windows and Linux get their own
@@ -135,6 +135,7 @@ function createWindow(): void {
     }
   })
 
+  if (testMode) mainWindow.setIgnoreMouseEvents(true)
   mainWindow.on('ready-to-show', () => (testMode ? mainWindow?.showInactive() : mainWindow?.show()))
   mainWindow.on('closed', () => (mainWindow = null))
   // The dashboard loads the whole crew when it opens, so only a click on a notification
