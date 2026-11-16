@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.2
+
+### Test runs no longer catch your clicks
+- Automatic test runs now ignore your mouse as well as your keyboard, so a click meant for another window is never caught by a hidden test window.
+
+### Releases are checked first
+- A release is now refused unless the Reviewer has signed off on every change in it, so nothing unreviewed can be built into the app.
+
+### Behind the scenes
+- Fixes to the automatic tests so they stay out of your way and catch problems earlier. No other change to how the app looks or works.
+
 ## 1.3.1
 
 ### Test runs leave your keyboard alone
