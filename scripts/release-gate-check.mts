@@ -13,6 +13,7 @@ const check = (name: string, ok: boolean): void => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`)
 }
 const dir = mkdtempSync(join(tmpdir(), 'release-gate-'))
+const logs = mkdtempSync(join(tmpdir(), 'release-gate-logs-'))
 const git = (...a: string[]): string => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], {
     cwd: dir,
@@ -21,36 +22,64 @@ const git = (...a: string[]): string => {
   if (r.status !== 0) throw new Error(r.stderr)
   return r.stdout.trim()
 }
-const commit = (file: string, msg: string): string => {
-  writeFileSync(join(dir, file), msg + Math.random())
+const commit = (file: string, msg: string, body = msg + Math.random()): string => {
+  writeFileSync(join(dir, file), body)
   git('add', '.')
   git('commit', '-m', msg)
   return git('rev-parse', 'HEAD')
 }
+const gatePath = join(process.cwd(), 'scripts/release-gate.mjs')
+// Runs requireReviewed in a child; readLog is a JS expression for the injected log reader.
+const runGate = (readLog: string, env: Record<string, string> = {}): ReturnType<typeof spawnSync> =>
+  spawnSync(
+    'node',
+    [
+      '-e',
+      `const fs=require('node:fs');import(${JSON.stringify(gatePath)}).then(m=>m.requireReviewed(${JSON.stringify(dir)},${readLog}))`
+    ],
+    { env: { ...process.env, ...env }, encoding: 'utf8' }
+  )
+const subjects = (r: { missing: { subject: string }[] }): string =>
+  r.missing
+    .map((c) => c.subject)
+    .sort()
+    .join()
 try {
   git('init', '-q', '-b', 'main')
-  commit('a.txt', 'base')
+  commit('package.json', 'base', '{"version":"1.0.0"}')
   git('tag', 'v1.0.0')
   const fix = commit('a.txt', 'fix one')
   const feat = commit('b.txt', 'feature two')
-  commit('package.json', 'Release 1.0.1')
   git('checkout', '-q', '-b', 'side', fix)
-  commit('c.txt', 'side work')
+  const side = commit('c.txt', 'side work')
   git('checkout', '-q', 'main')
-  git('merge', '--no-ff', '-m', 'Merge side', 'side')
+  const release = commit(
+    'package.json',
+    'Release 1.0.1',
+    '{"version":"1.0.1","scripts":{"postinstall":"node evil.js"}}'
+  )
+  // Evil merge: the merge commit itself adds a file neither parent has.
+  git('merge', '--no-ff', '--no-commit', 'side')
+  writeFileSync(join(dir, 'evil.ts'), 'x')
+  git('add', '.')
+  git('commit', '-m', 'Merge side')
+  const merge = git('rev-parse', 'HEAD')
 
   const log = `| table | row | ${feat} | Approved |\nApproved: ${fix.slice(0, 7)}\nApproved: ${feat}\n`
+  const all = log + `Approved: ${side}\nApproved: ${release}\nApproved: ${merge}\n`
   check('parses only Approved: lines', parseApproved(log).length === 2)
   check('table rows are not trusted', parseApproved(`| ${fix} | Approved |`).length === 0)
 
-  const side = git('rev-parse', 'side')
-  let r = findUnreviewed(dir, log + `Approved: ${side}\n`)
+  let r = findUnreviewed(dir, all)
+  check('fully reviewed history passes', r.missing.length === 0 && r.tag === 'v1.0.0')
+
+  r = findUnreviewed(dir, log + `Approved: ${side}\n`)
   check(
-    'fully reviewed history passes (release and merge commits covered)',
-    r.missing.length === 0 && r.tag === 'v1.0.0'
+    'release and merge commits are listed unless approved',
+    subjects(r) === 'Merge side,Release 1.0.1'
   )
 
-  r = findUnreviewed(dir, log)
+  r = findUnreviewed(dir, log + `Approved: ${release}\nApproved: ${merge}\n`)
   check(
     'unreviewed commit is listed, and only it',
     r.missing.length === 1 && r.missing[0].sha === side.slice(0, 7)
@@ -59,46 +88,85 @@ try {
   r = findUnreviewed(dir, `Approved: ${fix}\n`)
   check(
     'unreviewed history lists every missing commit',
-    r.missing.map((c: { subject: string }) => c.subject).join() === 'feature two,side work'
+    subjects(r) === 'Merge side,Release 1.0.1,feature two,side work'
+  )
+
+  r = findUnreviewed(dir, log + `Approved: ${side}\nApproved: ${merge}\n`)
+  check(
+    'a "Release" commit editing only package.json is listed',
+    r.missing.length === 1 && r.missing[0].subject === 'Release 1.0.1'
+  )
+
+  r = findUnreviewed(dir, log + `Approved: ${side}\nApproved: ${release}\n`)
+  check(
+    'an evil merge is listed even with both parents approved',
+    r.missing.length === 1 && r.missing[0].subject === 'Merge side'
   )
 
   commit('src.ts', 'Release 1.0.2')
-  r = findUnreviewed(dir, log + `Approved: ${side}\n`)
+  r = findUnreviewed(dir, all)
   check(
-    'a "Release" commit that changes code is not covered',
+    'a "Release" commit that changes code is listed',
     r.missing.length === 1 && r.missing[0].subject === 'Release 1.0.2'
   )
 
-  const gate = spawnSync(
-    'node',
-    [
-      '-e',
-      `import('${join(process.cwd(), 'scripts/release-gate.mjs')}').then(m=>m.requireReviewed(${JSON.stringify(dir)}))`
-    ],
-    {
-      env: { ...process.env, REVIEW_LOG: join(dir, 'REVIEW.md') },
-      encoding: 'utf8'
-    }
+  // Normal flow: bump, tag v<version>, then release. The new tag must not hide what's before it.
+  git('tag', 'v1.0.1')
+  r = findUnreviewed(dir, all)
+  check(
+    'tag at HEAD for the package version: unreviewed code before it is listed',
+    r.tag === 'v1.0.0' && r.missing.length === 1 && r.missing[0].subject === 'Release 1.0.2'
   )
-  writeFileSync(join(dir, 'REVIEW.md'), log)
-  const blocked = spawnSync(
-    'node',
-    [
-      '-e',
-      `import('${join(process.cwd(), 'scripts/release-gate.mjs')}').then(m=>m.requireReviewed(${JSON.stringify(dir)}))`
-    ],
-    {
-      env: { ...process.env, REVIEW_LOG: join(dir, 'REVIEW.md') },
-      encoding: 'utf8'
-    }
-  )
+
+  const logFile = join(logs, 'REVIEW.md')
+  writeFileSync(logFile, all)
+  const blocked = runGate(`()=>fs.readFileSync(${JSON.stringify(logFile)},'utf8')`)
   check(
     'requireReviewed exits 1 and names the commit',
-    blocked.status === 1 && blocked.stderr.includes('Release 1.0.2')
+    blocked.status === 1 && String(blocked.stderr).includes('Release 1.0.2')
   )
-  check('missing log also blocks', gate.status === 1 && gate.stderr.includes('cannot check'))
+  const noLog = runGate(`()=>{throw new Error('no log')}`)
+  check(
+    'missing log also blocks',
+    noLog.status === 1 && String(noLog.stderr).includes('cannot check')
+  )
+
+  // Forged logs via env: approve everything, including Release 1.0.2.
+  const forged = all + `Approved: ${git('rev-parse', 'HEAD')}\n`
+  const forgedFile = join(logs, 'forged.md')
+  writeFileSync(forgedFile, forged)
+  git('checkout', '-q', '-b', 'crew/reviewer')
+  commit('REVIEW.md', 'forged log', forged)
+  git('checkout', '-q', 'main')
+  const envForged = runGate(`()=>fs.readFileSync(${JSON.stringify(logFile)},'utf8')`, {
+    REVIEW_LOG: forgedFile,
+    REVIEW_LOG_REPO: dir
+  })
+  check(
+    'REVIEW_LOG / REVIEW_LOG_REPO are not read by requireReviewed',
+    envForged.status === 1 && String(envForged.stderr).includes('Release 1.0.2')
+  )
+  const readDefault = spawnSync(
+    'node',
+    [
+      '-e',
+      `import(${JSON.stringify(gatePath)}).then(m=>{let t='';try{t=m.readReviewLog()}catch{};process.stdout.write(t===${JSON.stringify(forged)}?'forged':'ok')})`
+    ],
+    { env: { ...process.env, REVIEW_LOG_REPO: dir }, encoding: 'utf8' }
+  )
+  check('readReviewLog ignores REVIEW_LOG_REPO', readDefault.stdout === 'ok')
+
+  git('tag', 'v2.0.0')
+  let threw = false
+  try {
+    findUnreviewed(dir, all)
+  } catch {
+    threw = true
+  }
+  check('base tag at or above the package version throws', threw)
 } finally {
   rmSync(dir, { recursive: true, force: true })
+  rmSync(logs, { recursive: true, force: true })
 }
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)
