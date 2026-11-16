@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { requireReviewed } from './release-gate.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -23,6 +24,9 @@ function run(cmd, args) {
     process.exit(r.status ?? 1)
   }
 }
+
+// Refuse to build while any commit since the last release is unreviewed.
+requireReviewed(root)
 
 // Old builds in the output folder would be mistaken for this release's files.
 if (existsSync(join(root, out))) rmSync(join(root, out), { recursive: true, force: true })
