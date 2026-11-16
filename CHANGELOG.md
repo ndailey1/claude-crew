@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0
+
+### Chat view
+- A new optional **Chat view** button in the top bar puts the conversation in the middle of the window, like Claude's web app. The Office view is still the default, so nothing changes unless you switch.
+
+### Clearer tab names
+- The "Comms" tab is now called **Chat**, and "Config" is now called **Profile**. The manual, the tour and the README use the new names too.
+
+### Behind the scenes
+- Confirmation boxes now behave properly in automatic test runs, along with other test fixes. No other change to how the app works.
+
 ## 1.3.2
 
 ### Releases are checked first
