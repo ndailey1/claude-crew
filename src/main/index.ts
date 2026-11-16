@@ -515,11 +515,19 @@ if (testMode) app.dock?.hide()
 // A test run must not open a real file dialog either (it would take the keyboard), nor open a
 // file, folder or web page through shell (Finder, Terminal or the browser would come to the
 // front). Scripts that need a pick or an open replace these with their own stubs, as before.
+// Electron shows the page's confirm() and alert() through showMessageBox too, passing a signal
+// it aborts once the dialog is answered some other way. Those stay open (with no real box) for
+// the script to accept or dismiss, as Playwright does, instead of being answered OK at once.
 if (testMode) {
   dialog.showOpenDialog = (async () => ({ canceled: true, filePaths: [] })) as never
   dialog.showSaveDialog = (async () => ({ canceled: true, filePath: '' })) as never
-  dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never
   dialog.showErrorBox = () => {}
+  dialog.showMessageBox = (async (...args: unknown[]) => {
+    const signal = (args.at(-1) as { signal?: AbortSignal } | undefined)?.signal
+    if (signal && !signal.aborted)
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+    return { response: 0, checkboxChecked: false }
+  }) as never
   shell.openPath = (async () => '') as never
   shell.openExternal = (async () => {}) as never
   shell.showItemInFolder = () => {}
