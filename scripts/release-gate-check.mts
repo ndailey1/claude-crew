@@ -128,7 +128,7 @@ try {
   const noLog = runGate(`()=>{throw new Error('no log')}`)
   check(
     'missing log also blocks',
-    noLog.status === 1 && String(noLog.stderr).includes('cannot check')
+    noLog.status === 1 && String(noLog.stderr).includes('cannot run the release check')
   )
 
   // Forged logs via env: approve everything, including Release 1.0.2.
@@ -155,6 +155,21 @@ try {
     { env: { ...process.env, REVIEW_LOG_REPO: dir }, encoding: 'utf8' }
   )
   check('readReviewLog ignores REVIEW_LOG_REPO', readDefault.stdout === 'ok')
+
+  // A nearer tag that isn't the newest release (lower, or not plain vX.Y.Z) must not become the base.
+  for (const t of ['v0.0.9', 'v1.0.0-x', 'v1.0.0.1']) {
+    git('tag', t)
+    try {
+      r = findUnreviewed(dir, all)
+    } catch {
+      r = { tag: 'threw', missing: [] }
+    }
+    check(
+      `tag ${t} at HEAD: base stays v1.0.0 and the unreviewed commit is listed`,
+      r.tag === 'v1.0.0' && r.missing.length === 1 && r.missing[0].subject === 'Release 1.0.2'
+    )
+    git('tag', '-d', t)
+  }
 
   git('tag', 'v2.0.0')
   let threw = false
